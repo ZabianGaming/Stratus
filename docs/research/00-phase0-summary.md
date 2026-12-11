@@ -7,7 +7,7 @@ A **thin Go agent** supervises three components:
 
 | Device mode | Engine | Disk format |
 |---|---|---|
-| Full mirror (main PCs) | upstream **rclone bisync**, each run wrapped in an atomic pCloud **`createfolder` lease** | plain NTFS files (adopt `D:\pCloud Local Backup`) |
+| Full mirror (main PCs) | upstream **rclone bisync**, each run wrapped in an atomic pCloud **`createfolder` lease** | plain NTFS files in a new mirror folder |
 | Hybrid / on-demand (laptops) | **forked `rclone ondemand`** CFAPI engine, safety-patched | Cloud Files placeholders plus pinned folders |
 | Folder pairs (any PC) | rclone bisync or copy, using the same lease | plain files |
 | Cloud-only drive (optional) | rclone mount + WinFsp | VFS cache |
@@ -27,7 +27,7 @@ installed from upstream.
 | R06 conditional writes / revisions | ✅ `createfolder` atomic 25/25; ❌ revisions not available to OAuth apps | live results, ADR-0008 |
 | R07 events | ✅ `/diff` 0.13 s; events are hints only (no persisted cursor) | live results |
 | R08 Explorer | ◐ The official drive emits **0** notifications for 50 remote changes; CFAPI emits precise ones. Process Monitor needs elevation. | live results |
-| R09 / H07 adoption | ◐ bisync adoption works on fixtures (identical mtimes, or compare size + checksum); real adoption waits for `D:\pCloud Local Backup` to be complete | ADR-0010 |
+| R09 / H07 adoption | ◐ bisync adoption works on fixtures (identical mtimes, or compare size + checksum); the real mirror is a new folder; `D:\pCloud Local Backup` is production and off-limits | ADR-0010 |
 | R10 throughput | ◐ 23–29 MiB/s when healthy, but **intermittent stalls** (32 MiB took 183 s) on this connection; rerun on an idle connection | live results |
 | R11, R12, R13 | deferred (Phases 2, 5, 6) | ROADMAP |
 | R14 | designed (ADR-0005/0009); Phase 1 tests | — |
@@ -37,8 +37,8 @@ installed from upstream.
 | H06 fault safety | ❌ fork: a missing or empty root wipes local files, and there's no mass-delete guard (fixture-proven, fix in Phase 2); ⚠️ hydration completion error seen live | both |
 
 ## Remaining blockers / owner items
-1. **`D:\pCloud Local Backup`:** is anything still writing into it, such as the official
-   client's sync? Adoption waits until it's complete and quiescent.
+1. ~~`D:\pCloud Local Backup`~~ answered 2026-12-11: it is the owner's production synced
+   copy and is never touched. The full mirror is a new folder (ADR-0010).
 2. **Elevated session** (optional) for Process Monitor traces of Explorer on `P:`.
 3. **Production `/.pcs/` folder:** the lease folder must live in the real account at pilot
    time. That needs your approval when we get there.

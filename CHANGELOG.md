@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased — Phase 0 live (2026-12-11)
+- Owner decision: `D:\pCloud Local Backup` is production and off-limits. The full mirror is a new
+  folder seeded by download or an approved read-only copy (ADR-0002, ADR-0010).
 - Ran live sandbox tests (`poc/live/`): auth persistence, atomic `createfolder` lease, bisync race
   on real pCloud (lost without the lease, safe with it), mount dirty-cache recovery, CFAPI engine on
   real pCloud, and change-notification comparison with the official drive.

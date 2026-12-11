@@ -32,9 +32,10 @@ Each device runs **one storage mode for its main namespace**:
   - Mechanism: a per-user `subst` created by the agent at logon. Elevated processes
     can't see a per-user `subst`. If that matters, use a machine-wide DOS-device
     mapping, which needs admin once. That check is part of the Phase 2 H02 test.
-- **Full-mirror adoption:** `D:\pCloud Local Backup` (or a copy of it) becomes the
-  mirror root, after a dry-run comparison by size and SHA1. Matching files aren't
-  transferred (ADR-0010).
+- **Full-mirror seeding:** `D:\pCloud Local Backup` is the owner's production copy and is
+  never touched (owner decision 2026-12-11). The mirror is a new folder, seeded by
+  download or, with approval, a read-only local copy, then verified by a dry-run
+  comparison by size and SHA1 (ADR-0010).
 - Switching a device between modes is an explicit migration. Live drive letters are
   never swapped.
 

@@ -56,7 +56,7 @@ letter, deletion safety), official client baseline, ADR-0001…0010.
 - P3-1 Folder pairs with modes (two-way, upload-only, download-only, backup, mirror),
   overlap rejection (ADR-0004), alias remotes for MAX_PATH, `*.partial` filters.
 - P3-2 Cross-device `createfolder` lease (proven atomic, ADR-0008) around every full-mirror and folder-pair bisync run, including stale-lease breaking and renewal.
-- P3-2b Full-mirror adoption of `D:\pCloud Local Backup` (ADR-0010): dry-run report, owner approval, resync with size + SHA1.
+- P3-2b Full-mirror seeding into a new folder (ADR-0010; `D:\pCloud Local Backup` is production and off-limits): download or approved read-only copy, dry-run report, owner approval, resync with size + SHA1.
 - P3-3 Five-device matrix (2 physical PCs plus 3 VMs is acceptable): full mirror, two
   hybrid profiles, on-demand, folder-pair device. AC: no silent loss in the scripted
   matrix; every race either becomes a conflict copy or is revision-recoverable and
