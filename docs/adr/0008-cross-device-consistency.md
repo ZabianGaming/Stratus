@@ -38,6 +38,20 @@ Status: **Accepted (evidence-backed, 2026-12-11)**.
   - Tell users not to edit the same file from two places at once.
 - Conflicts are preserved with device name and timestamp. Never newest-wins.
 
+## Implementation (Phase 1, `internal/lease`)
+- Layout: `<root>/.pcs/leases/<tree>`, where `<tree>` is sanitized to `[a-z0-9-]`.
+- **Holder marker is a child folder** `h_<device>_<nonce>_<expiresUnix>`, not
+  `owner.json`. It is read in the same listing and renewed atomically with
+  `renamefolder`, so no file upload or download is needed.
+- Expiry uses **pCloud's clock** (HTTP `Date`), so clock skew between PCs can't break a
+  live lease. A lease without a marker expires `TTL` after its folder's creation time.
+- Breaking deletes the stale lease **by folder id**, so a slow breaker can never delete
+  a newer lease. A holder that loses its marker, or can't renew for one TTL, gets
+  `Lost()` and must stop.
+- A lost `createfolder` response is never treated as success; the orphan expires.
+- Live: 4 devices × 2 rounds, max 1 holder; a crashed holder's lease was broken after
+  27 s with TTL 20 s + margin 5 s.
+
 ## Consequences
 The lease lives in a hidden `/.pcs/` folder at the account root, outside every user
 folder and excluded from all syncs. Creating it in the production account needs owner

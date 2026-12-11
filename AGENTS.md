@@ -10,8 +10,11 @@ global instructions wherever the two differ.
   `docs/test-results/`.
 - Plan: `ROADMAP.md`. Tests: `TEST_PLAN.md`. Dependencies: `docs/research/dependency-inventory.md`.
 - Disposable proofs: `poc/`. Their fixtures go in `.poc-fixtures/` (git-ignored).
-- Current phase: **Phase 0 complete (including live sandbox tests).** Owner decisions are
-  recorded in ADR-0002/0003/0006. Next: Phase 1 (agent core).
+- Current phase: **Phase 1 complete (agent core).** Next: Phase 2 (storage: fork setup
+  and safety patches).
+- Code: `cmd/pcs-agent` (entry point), `internal/*` (one package per concern). Toolchain:
+  `. scripts/goenv.sh`. Full check: `bash scripts/check.sh`. Live tests are opt-in:
+  `PCS_LIVE=1` (sandbox only), `PCS_LIVE_TASK=1` (throwaway scheduled task).
 - **Live pCloud tests may only touch `/pCloud Sync Test`** (remote `pcs-sandbox:` is scoped
   by `root_folder_id`). Never touch `D:\pCloud Local Backup` (the owner's production synced copy) or any other folder without
   explicit approval. Never send invalid-token or burst traffic: it triggers pCloud IP blocks.

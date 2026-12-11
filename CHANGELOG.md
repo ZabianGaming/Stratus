@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — Phase 1 agent core (2026-12-11)
+- Added the Go agent `pcs-agent` (keeper + core): credential custody (rclone-compatible
+  encrypted config, DPAPI key, backups, corruption recovery, `credhelper`), auth state
+  machine that never clears tokens, supervisor with Job Objects, backoff and circuit
+  breaker, bbolt recovery journal, user-only named-pipe IPC, Task Scheduler logon task,
+  and the cross-device `createfolder` lease manager.
+- Added `scripts/check.sh` (fmt, vet, tests, build, govulncheck, license scan), CI
+  workflow, ADR-0011 (bbolt, no cgo), and Phase 1 test results including live sandbox
+  runs.
+
 ## Unreleased — Phase 0 live (2026-12-11)
 - Owner decision: `D:\pCloud Local Backup` is production and off-limits. The full mirror is a new
   folder seeded by download or an approved read-only copy (ADR-0002, ADR-0010).

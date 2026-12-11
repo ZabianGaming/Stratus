@@ -5,8 +5,10 @@ Status: **accepted direction** after Phase 0 (owner input and live sandbox tests
 
 ```mermaid
 flowchart TD
-  UI[Tray / GUI process<br/>closable] -->|named pipe, user-only DACL| A[pcs-agent.exe<br/>Go, per-user, Task Scheduler logon task]
-  A --> DB[(SQLite WAL<br/>pairs, policies, jobs, recovery log)]
+  T[Task Scheduler logon task] --> K[pcs-agent run<br/>keeper, kill-on-close job]
+  K -->|restart ~1 s| A
+  UI[Tray / GUI process<br/>closable] -->|named pipe, user-only DACL| A[pcs-agent core<br/>Go, per-user]
+  A --> DB[(bbolt state store<br/>recovery log; later pairs, policies, jobs)]
   A --> C[Credential custody<br/>rclone.conf + DPAPI]
   A --> LZ[Lease manager<br/>atomic createfolder /.pcs/leases]
   A -->|Job Object| B[rclone bisync<br/>full mirror + folder pairs]
@@ -23,7 +25,8 @@ flowchart TD
 | Full mirror and folder pairs | `rclone bisync` plus the agent's lease and guards | REUSE + thin BUILD |
 | Hybrid / on-demand | `rclone ondemand` CFAPI engine | FORK + safety patches |
 | Cloud-only drive | `rclone mount` + WinFsp | REUSE (optional) |
-| Supervisor, policy, lease, guards, IPC, credentials | `pcs-agent` (Go) | BUILD |
+| Supervisor, policy, lease, guards, IPC, credentials | `pcs-agent` (Go): `cmd/pcs-agent`, `internal/*` | BUILD (Phase 1 core done) |
+| State store | bbolt (ADR-0011) | REUSE |
 | GUI / tray | decided in Phase 4 | TBD |
 
 Invariants (enforced by tests):

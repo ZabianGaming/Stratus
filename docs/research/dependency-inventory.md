@@ -1,7 +1,17 @@
-# Dependency inventory (Phase 0, proofs only)
+# Dependency inventory
 
-Nothing below ships yet. Pin these versions when implementation starts. Binaries live
-outside Git (see `.gitignore`).
+Binaries live outside Git (see `.gitignore`). Go module hashes are pinned in `go.sum`.
+
+## Agent (Phase 1, linked into `pcs-agent.exe`)
+| Module | Version | License | Use |
+|---|---|---|---|
+| golang.org/x/sys | v0.49.0 | BSD-3-Clause | DPAPI, ACLs, job objects, MoveFileEx, mutex |
+| golang.org/x/crypto | v0.58.0 | BSD-3-Clause | `nacl/secretbox` for the rclone config format (advisory GO-2026-5932 affects only the unused `openpgp` package) |
+| github.com/Microsoft/go-winio | v0.6.2 | MIT | named pipes |
+| go.etcd.io/bbolt | v1.5.1 | MIT | state store (ADR-0011) |
+| golang.org/x/vuln (govulncheck, tool only) | v1.10.0 | BSD-3-Clause | CI scan |
+
+## Phase 0 proofs and engines
 
 | Dependency | Version / ref | Source | SHA256 | License | Use |
 |---|---|---|---|---|---|

@@ -1,6 +1,6 @@
 # ADR-0005: Credential persistence and authentication states
 
-Status: Proposed — live validation pending (R02, needs sandbox authorization).
+Status: **Accepted; implemented in Phase 1 (2026-12-11)**. Evidence: `docs/test-results/2026-12-11-phase1.md`.
 
 ## Decision
 - Authorize once per device with rclone's pCloud OAuth flow (correct region hostname saved).
@@ -31,3 +31,23 @@ patching rclone config loading — unnecessary given DPAPI-wrapped config passwo
 ## Open
 Verify rclone never rewrites the config on pCloud (no refresh token) — if it does, the agent must
 own that write path (`--config` + lock).
+
+## Implementation (Phase 1)
+- `internal/rcloneconf` implements rclone's `RCLONE_ENCRYPT_V0` format directly (SHA256 key
+  derivation + NaCl secretbox, from rclone v1.76.1 `fs/config/crypt.go`). Interop with the
+  real rclone binary is tested in both directions. This avoids driving rclone's
+  interactive `config encryption` commands and keeps the agent the only writer.
+- `internal/creds`: `%LOCALAPPDATA%\PcloudSync\agent\creds\` with a `D:P(user)(SYSTEM)`
+  DACL; `config.key` = DPAPI(CurrentUser, purpose entropy) of 32 random bytes
+  (base64url); `rclone.conf` + `.bak1`/`.bak2`; atomic `MoveFileEx(WRITE_THROUGH)`;
+  verify after write; corrupt main copy preserved as `.corrupt` and restored from the
+  newest readable backup; fail closed if no copy decrypts.
+- `pcs-agent credhelper` is rclone's `--password-command`. It refuses
+  `RCLONE_PASSWORD_CHANGE=1`. The child environment drops `RCLONE_CONFIG_PASS` and
+  `RCLONE_PASSWORD_COMMAND`.
+- Probe: `rclone lsjson <remote>: --max-depth 1` with retries off; the state machine
+  (`internal/auth`) owns pacing. On a confirmed region mismatch the agent rewrites only
+  the `hostname` line of the remote.
+- Any process running as the same user can run `credhelper`, which is the same trust
+  boundary as DPAPI CurrentUser itself. Malware running as the user is out of scope.
+- Not yet: interactive first-run OAuth (Phase 4 UI). Phase 1 imports a config.

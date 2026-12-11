@@ -1,0 +1,47 @@
+// Command pcs-agent is the pCloud Sync per-user agent.
+//
+//	pcs-agent run                 keeper: supervises the agent core (Task Scheduler entry point)
+//	pcs-agent core                agent core (started by the keeper)
+//	pcs-agent status              print agent status as JSON (via the named pipe)
+//	pcs-agent credhelper          print the rclone config password (rclone --password-command only)
+//	pcs-agent creds init|import <file>|verify|logout --yes
+//	pcs-agent task install|uninstall
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+var version = "0.1.0-dev"
+
+func usage() int {
+	fmt.Fprintln(os.Stderr, "usage: pcs-agent run|core|status|credhelper|creds|task|version")
+	return 2
+}
+
+func main() {
+	if len(os.Args) < 2 {
+		os.Exit(usage())
+	}
+	var code int
+	switch os.Args[1] {
+	case "run":
+		code = keeper()
+	case "core":
+		code = core()
+	case "status":
+		code = statusCmd()
+	case "credhelper":
+		code = credhelper()
+	case "creds":
+		code = credsCmd(os.Args[2:])
+	case "task":
+		code = taskCmd(os.Args[2:])
+	case "version":
+		fmt.Println(version)
+	default:
+		code = usage()
+	}
+	os.Exit(code)
+}

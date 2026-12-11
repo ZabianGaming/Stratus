@@ -23,6 +23,10 @@ letter, deletion safety), official client baseline, ADR-0001…0010.
 </details>
 
 ## Phase 1 — Core agent
+**Done 2026-12-11** (`docs/test-results/2026-12-11-phase1.md`). Deviations:
+keeper crash recovery is ≥ 1 min (Task Scheduler minimum), while the core recovers in
+~1 s. The race detector runs in CI only. Interactive OAuth moves to Phase 4. The
+lease manager (planned P3-2) was built early and tested live.
 - P1-1 Go module, CI (lint, unit tests, Windows build, `govulncheck`, license scan).
 - P1-2 Credential custody (ADR-0005): encrypted config, DPAPI helper, atomic writer,
   backups. AC: corrupt-config recovery test; no secret appears in logs or the process

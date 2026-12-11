@@ -1,0 +1,167 @@
+package supervisor
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"sync"
+	"testing"
+	"time"
+)
+
+func TestMain(m *testing.M) {
+	switch os.Getenv("PCS_SUP_ROLE") {
+	case "sleep":
+		time.Sleep(time.Minute)
+		os.Exit(0)
+	case "crash":
+		os.Exit(3)
+	}
+	os.Exit(m.Run())
+}
+
+func helper(role string) func(context.Context) *exec.Cmd {
+	return func(ctx context.Context) *exec.Cmd {
+		c := exec.CommandContext(ctx, os.Args[0])
+		c.Env = append(os.Environ(), "PCS_SUP_ROLE="+role)
+		return c
+	}
+}
+
+type memLog struct {
+	mu sync.Mutex
+	ev []string
+}
+
+func (l *memLog) Record(kind, subject, detail string) {
+	l.mu.Lock()
+	l.ev = append(l.ev, kind)
+	l.mu.Unlock()
+}
+
+func (l *memLog) count(kind string) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	n := 0
+	for _, k := range l.ev {
+		if k == kind {
+			n++
+		}
+	}
+	return n
+}
+
+func fast() Policy {
+	return Policy{InitialBackoff: 200 * time.Millisecond, MaxBackoff: time.Second, StableAfter: 10 * time.Second,
+		BreakerFailures: 3, BreakerWindow: time.Minute, Cooldown: time.Hour,
+		HealthEvery: 200 * time.Millisecond, HealthTimeout: 100 * time.Millisecond}
+}
+
+func waitFor(t *testing.T, d time.Duration, cond func() bool, what string) {
+	t.Helper()
+	end := time.Now().Add(d)
+	for !cond() {
+		if time.Now().After(end) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestKilledWorkerIsRestartedQuickly(t *testing.T) {
+	log := &memLog{}
+	s := New(fast(), log)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go s.Run(ctx, Spec{Name: "w", Command: helper("sleep")})
+	waitFor(t, 5*time.Second, func() bool { return s.Status()["w"].PID != 0 }, "first start")
+	first := s.Status()["w"].PID
+	p, _ := os.FindProcess(first)
+	killed := time.Now()
+	p.Kill()
+	waitFor(t, 15*time.Second, func() bool { st := s.Status()["w"]; return st.PID != 0 && st.PID != first }, "restart")
+	if d := time.Since(killed); d > 15*time.Second {
+		t.Fatalf("recovery took %v", d)
+	}
+	if log.count("worker-exit") != 1 || s.Status()["w"].Restarts != 1 {
+		t.Fatalf("exit not recorded once: %v restarts=%d", log.ev, s.Status()["w"].Restarts)
+	}
+}
+
+func TestCrashLoopTripsBreakerAndStopsRestarting(t *testing.T) {
+	log := &memLog{}
+	s := New(fast(), log)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go s.Run(ctx, Spec{Name: "w", Command: helper("crash")})
+	waitFor(t, 10*time.Second, func() bool { return s.Status()["w"].State == Degraded }, "breaker")
+	starts := log.count("worker-start")
+	time.Sleep(1500 * time.Millisecond)
+	if log.count("worker-start") != starts {
+		t.Fatal("restarted while the breaker was open")
+	}
+	if log.count("breaker-open") != 1 {
+		t.Fatalf("breaker trip not recorded: %v", log.ev)
+	}
+}
+
+func TestHungWorkerIsKilledAndRestarted(t *testing.T) {
+	log := &memLog{}
+	s := New(fast(), log)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var mu sync.Mutex
+	healthy := true
+	go s.Run(ctx, Spec{Name: "w", Command: helper("sleep"), Health: func(context.Context) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if healthy {
+			return nil
+		}
+		return errors.New("no progress")
+	}})
+	waitFor(t, 5*time.Second, func() bool { return s.Status()["w"].PID != 0 }, "start")
+	first := s.Status()["w"].PID
+	mu.Lock()
+	healthy = false
+	mu.Unlock()
+	waitFor(t, 10*time.Second, func() bool { return log.count("worker-unhealthy") > 0 }, "unhealthy detection")
+	mu.Lock()
+	healthy = true
+	mu.Unlock()
+	waitFor(t, 10*time.Second, func() bool { st := s.Status()["w"]; return st.PID != 0 && st.PID != first }, "restart")
+}
+
+func TestCancelStopsWorkerWithoutRestart(t *testing.T) {
+	log := &memLog{}
+	s := New(fast(), log)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { s.Run(ctx, Spec{Name: "w", Command: helper("sleep")}); close(done) }()
+	waitFor(t, 5*time.Second, func() bool { return s.Status()["w"].PID != 0 }, "start")
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not return after cancel")
+	}
+	if s.Status()["w"].State != Stopped || log.count("worker-start") != 1 {
+		t.Fatalf("state %s starts %d", s.Status()["w"].State, log.count("worker-start"))
+	}
+}
+
+func TestBackoffGrowsWithJitterAndCaps(t *testing.T) {
+	p := Policy{InitialBackoff: time.Second, MaxBackoff: 8 * time.Second}
+	prev := time.Duration(0)
+	for i := 0; i < 10; i++ {
+		d := p.backoff(i)
+		if d < time.Duration(float64(p.InitialBackoff)*0.8) || d > time.Duration(float64(p.MaxBackoff)*1.2) {
+			t.Fatalf("backoff(%d) = %v out of range", i, d)
+		}
+		if i == 3 && d <= prev/2 {
+			t.Fatalf("backoff not growing: %v after %v", d, prev)
+		}
+		prev = d
+	}
+}

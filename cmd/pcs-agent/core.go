@@ -1,0 +1,228 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"pcloudsync/internal/auth"
+	"pcloudsync/internal/creds"
+	"pcloudsync/internal/ipc"
+	"pcloudsync/internal/jobobj"
+	"pcloudsync/internal/journal"
+	"pcloudsync/internal/rclone"
+	"pcloudsync/internal/rcloneconf"
+	"pcloudsync/internal/single"
+)
+
+type journalRecorder struct {
+	j   *journal.Journal
+	log *fileLog
+}
+
+func (r journalRecorder) Record(kind, subject, detail string) {
+	r.j.Append(journal.Event{Time: time.Now(), Kind: kind, Subject: subject, Detail: detail})
+	r.log.Record(kind, subject, detail)
+}
+
+type coreState struct {
+	mu    sync.Mutex
+	auth  string
+	since time.Time
+}
+
+func (s *coreState) setAuth(rec journalRecorder, v string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.auth != v {
+		rec.Record("auth-state", v, s.auth)
+		s.auth, s.since = v, time.Now()
+	}
+}
+
+func core() int {
+	release, err := single.Acquire("pcs-core" + suffix())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "pcs-agent:", err)
+		return 3
+	}
+	defer release()
+	// The core's own job: if the core dies, its workers die with it, so the
+	// restarted core never finds orphans holding sync roots or files.
+	if _, err := jobobj.JoinNew(); err != nil {
+		fmt.Fprintln(os.Stderr, "pcs-agent: job object:", err)
+		return 1
+	}
+	if err := os.MkdirAll(home(), 0o700); err != nil {
+		return 1
+	}
+	j, err := journal.Open(filepath.Join(home(), "state.db"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "pcs-agent: journal:", err)
+		return 1
+	}
+	defer j.Close()
+	rec := journalRecorder{j: j, log: openLog("agent.log")}
+	rec.Record("core-start", "", version)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	st := &coreState{}
+	go authLoop(ctx, st, rec)
+
+	pipe, err := ipc.AgentPipeName()
+	if err != nil {
+		return 1
+	}
+	srv, err := ipc.Listen(pipe+suffix(), map[string]ipc.Handler{
+		"status": func(json.RawMessage) (any, error) {
+			st.mu.Lock()
+			defer st.mu.Unlock()
+			return map[string]any{"pid": os.Getpid(), "version": version, "auth": st.auth,
+				"since": st.since.Format(time.RFC3339)}, nil
+		},
+		"journal": func(json.RawMessage) (any, error) { return j.Recent(100) },
+	})
+	if err != nil {
+		rec.Record("ipc-error", "", err.Error())
+		return 1
+	}
+	go func() { <-ctx.Done(); srv.Close() }()
+	srv.Serve()
+	rec.Record("core-stop", "", "")
+	return 0
+}
+
+// authLoop drives the auth state machine with real probes. It never deletes
+// or rewrites the token; the only config change it makes is correcting the
+// region hostname after the other region answered successfully.
+func authLoop(ctx context.Context, st *coreState, rec journalRecorder) {
+	cfg := loadSettings()
+	var m *auth.Machine
+	for ctx.Err() == nil {
+		store, err := credStore()
+		var remote map[string]string
+		if err == nil {
+			remote, err = store.Remote(cfg.Remote)
+		}
+		if err != nil {
+			if errorsIs(err, creds.ErrNotConfigured) || strings.Contains(err.Error(), "not configured") {
+				st.setAuth(rec, "unconfigured")
+			} else {
+				st.setAuth(rec, "credential-error")
+				rec.Record("credential-error", "", err.Error())
+			}
+			m = nil
+			if !sleepCtx(ctx, 30*time.Second) {
+				return
+			}
+			continue
+		}
+		home := remote["hostname"]
+		if home == "" {
+			home = "api.pcloud.com"
+		}
+		if m == nil {
+			m = auth.New(home, time.Now())
+		}
+		at, host := m.Next(time.Now())
+		if at.IsZero() || !sleepCtx(ctx, time.Until(at)) {
+			return
+		}
+		override := ""
+		if host != home {
+			override = host
+		}
+		exe, _ := os.Executable()
+		r := rclone.Runner{Bin: cfg.Rclone, Config: store.ConfigPath(), PasswordCommand: []string{exe, "credhelper"}}
+		res := r.Probe(ctx, cfg.Remote+":", override)
+		if ctx.Err() != nil {
+			return
+		}
+		m.Apply(res, host, time.Now())
+		if res.Class != auth.OK {
+			rec.Record("auth-probe", host, fmt.Sprintf("%s %d", res.Class, res.Code))
+		}
+		st.setAuth(rec, string(m.State()))
+		if mm := m.RegionMismatch(); mm != "" && mm != home {
+			if err := setHostname(store, cfg.Remote, mm); err != nil {
+				rec.Record("region-fix-failed", mm, err.Error())
+			} else {
+				rec.Record("region-fixed", mm, home)
+				m = nil
+			}
+		}
+	}
+}
+
+func setHostname(s *creds.Store, remote, host string) error {
+	plain, err := s.Load()
+	if err != nil && !errors.Is(err, creds.ErrRecoveredFromBackup) {
+		return err
+	}
+	secs, err := rcloneconf.Parse(plain)
+	if err != nil {
+		return err
+	}
+	if _, ok := secs[remote]; !ok {
+		return errors.New("remote missing")
+	}
+	var out []string
+	cur := ""
+	done := false
+	for _, line := range strings.Split(string(plain), "\n") {
+		t := strings.TrimSpace(line)
+		if strings.HasPrefix(t, "[") && strings.HasSuffix(t, "]") {
+			if cur == remote && !done {
+				out = append(out, "hostname = "+host)
+				done = true
+			}
+			cur = t[1 : len(t)-1]
+		}
+		if k, _, ok := strings.Cut(t, "="); ok && cur == remote && strings.TrimSpace(k) == "hostname" {
+			line, done = "hostname = "+host, true
+		}
+		out = append(out, line)
+	}
+	if !done {
+		out = append(out, "hostname = "+host)
+	}
+	return s.Save([]byte(strings.Join(out, "\n")))
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) bool {
+	if d <= 0 {
+		return ctx.Err() == nil
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
+}
+
+func statusCmd() int {
+	pipe, err := ipc.AgentPipeName()
+	if err != nil {
+		return 1
+	}
+	var out map[string]any
+	if err := ipc.Call(context.Background(), pipe+suffix(), "status", nil, &out); err != nil {
+		fmt.Fprintln(os.Stderr, "pcs-agent: agent not reachable:", err)
+		return 1
+	}
+	b, _ := json.Marshal(out)
+	fmt.Println(string(b))
+	return 0
+}

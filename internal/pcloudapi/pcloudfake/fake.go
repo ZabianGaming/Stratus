@@ -1,0 +1,152 @@
+// Package pcloudfake is an in-memory pCloud API subset for tests.
+package pcloudfake
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"sync"
+	"time"
+)
+
+// Cloud is an in-memory pCloud subset with the semantics proven live in
+// Phase 0: createfolder is atomic and returns 2004 when the name exists.
+type Cloud struct {
+	mu      sync.Mutex
+	nextID  uint64
+	folders map[uint64]*folder
+	Now     func() time.Time
+	Calls   map[string]int
+	Drop    map[string]int // method -> number of responses to drop after applying
+	Token   string
+}
+
+type folder struct {
+	id, parent uint64
+	name       string
+	created    time.Time
+}
+
+// New returns the fake and a running server; callers close the server.
+func New() (*Cloud, *httptest.Server) {
+	f := &Cloud{nextID: 100, folders: map[uint64]*folder{0: {id: 0, name: "/"}},
+		Now: time.Now, Calls: map[string]int{}, Drop: map[string]int{}, Token: "good"}
+	srv := httptest.NewServer(http.HandlerFunc(f.serve))
+	return f, srv
+}
+
+func (f *Cloud) child(parent uint64, name string) *folder {
+	for _, c := range f.folders {
+		if c.parent == parent && c.name == name && c.id != 0 {
+			return c
+		}
+	}
+	return nil
+}
+
+func (f *Cloud) meta(c *folder, withContents bool) map[string]any {
+	m := map[string]any{"folderid": c.id, "name": c.name, "isfolder": true,
+		"created": c.created.UTC().Format(time.RFC1123Z)}
+	if withContents {
+		var kids []any
+		for _, k := range f.folders {
+			if k.parent == c.id && k.id != 0 {
+				kids = append(kids, f.meta(k, false))
+			}
+		}
+		m["contents"] = kids
+	}
+	return m
+}
+
+func (f *Cloud) deleteTree(id uint64) {
+	for _, c := range f.folders {
+		if c.parent == id && c.id != 0 {
+			f.deleteTree(c.id)
+		}
+	}
+	delete(f.folders, id)
+}
+
+func (f *Cloud) serve(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	method := r.URL.Path[1:]
+	f.Calls[method]++
+	w.Header().Set("Date", f.Now().UTC().Format(http.TimeFormat))
+	out := map[string]any{"result": 0}
+	write := func() {
+		if f.Drop[method] > 0 {
+			f.Drop[method]--
+			hj, _ := w.(http.Hijacker)
+			c, _, _ := hj.Hijack()
+			c.Close()
+			return
+		}
+		json.NewEncoder(w).Encode(out)
+	}
+	if r.Header.Get("Authorization") != "Bearer "+f.Token {
+		out = map[string]any{"result": 2094, "error": "Invalid 'access_token' provided."}
+		write()
+		return
+	}
+	isWrite := method != "listfolder"
+	if isWrite && r.Method != http.MethodPost {
+		out = map[string]any{"result": 9999, "error": "test fake: writes must be POST"}
+		write()
+		return
+	}
+	id, _ := strconv.ParseUint(r.URL.Query().Get("folderid"), 10, 64)
+	name := r.URL.Query().Get("name")
+	cur, ok := f.folders[id]
+	if !ok {
+		out = map[string]any{"result": 2005, "error": "Directory does not exist."}
+		write()
+		return
+	}
+	switch method {
+	case "createfolder", "createfolderifnotexists":
+		if c := f.child(id, name); c != nil {
+			if method == "createfolder" {
+				out = map[string]any{"result": 2004, "error": "File or folder alredy exists."}
+			} else {
+				out["metadata"] = f.meta(c, false)
+			}
+			break
+		}
+		f.nextID++
+		c := &folder{id: f.nextID, parent: id, name: name, created: f.Now()}
+		f.folders[c.id] = c
+		out["metadata"] = f.meta(c, false)
+	case "listfolder":
+		out["metadata"] = f.meta(cur, true)
+	case "deletefolderrecursive":
+		f.deleteTree(id)
+	case "renamefolder":
+		cur.name = r.URL.Query().Get("toname")
+		out["metadata"] = f.meta(cur, false)
+	default:
+		out = map[string]any{"result": 9998, "error": "test fake: unsupported " + method}
+	}
+	write()
+}
+
+// Lock runs fn with the fake's state locked (for test-side mutation).
+func (f *Cloud) Lock(fn func()) { f.mu.Lock(); defer f.mu.Unlock(); fn() }
+
+// Count returns how many calls of method were made.
+func (f *Cloud) Count(method string) int { f.mu.Lock(); defer f.mu.Unlock(); return f.Calls[method] }
+
+// Children returns the names of folder id's children.
+func (f *Cloud) Children(id uint64) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for _, c := range f.folders {
+		if c.parent == id && c.id != 0 {
+			out = append(out, c.name)
+		}
+	}
+	return out
+}
