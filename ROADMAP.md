@@ -1,0 +1,76 @@
+# Roadmap and implementation backlog
+
+Each item lists its acceptance criteria (AC). "Gate" items must pass before the next
+phase starts. The specification is `cloud-client-design.md`. Decisions are in `docs/adr/`.
+
+## Phase 0 — Discovery (this delivery)
+Done: candidate audit, local-fixture proofs (bisync multi-device, CFAPI hybrid, drive
+letter, deletion safety), official client baseline, ADR-0001…0010.
+**Still open: live sandbox research (needs authorization)**
+- P0-L1 (R02): Authorize a *test* pCloud account or a sandbox folder; test restart, kill
+  and offline; test revoked-token error codes; test a region mismatch. AC: the token is
+  kept through every non-revocation failure, and revocation is detected.
+- P0-L2 (R06/R15): Test `createfolder` concurrency atomicity from 2 clients ×1000 trials;
+  check that an overwrite creates a revision; measure revision and trash retention.
+  AC: a documented yes/no answer for the lease and the revision safety net.
+- P0-L3 (R07/R10): Measure `/diff` latency and a read-only ListR of the real tree
+  (count, duration, rate-limit errors). AC: numbers recorded; no writes.
+- P0-L4 (R08): Process Monitor/ETW notification trace of Explorer on `P:` (official
+  client) compared with a CFAPI fixture root. AC: churn quantified.
+- P0-L5 (WinFsp): Admin install in a VM; mount proof; dirty-cache kill test (R03).
+
+## Phase 1 — Core agent
+- P1-1 Go module, CI (lint, unit tests, Windows build, `govulncheck`, license scan).
+- P1-2 Credential custody (ADR-0005): encrypted config, DPAPI helper, atomic writer,
+  backups. AC: corrupt-config recovery test; no secret appears in logs or the process
+  list (R14 scan).
+- P1-3 Auth state machine with an independent probe. AC: fault injection (DNS, TLS,
+  4000, 5000, 1000/2000, 401) never clears the token; only confirmed revocation leads
+  to `authorization-required`.
+- P1-4 Supervisor (ADR-0006): Task Scheduler logon task, Job Object, watchdog,
+  backoff, circuit breaker, SQLite recovery log. AC: kill agent/worker/GUI →
+  recovery < 15 s, no orphans, no duplicate jobs.
+- P1-5 Named-pipe IPC (ADR-0009). AC: another user and a remote client are rejected.
+
+## Phase 2 — Storage (gate: H01–H04, H06 partial)
+- P2-1 Fork setup: rebase the `ondemand` commit onto an rclone v1.76.x tag; Windows-only
+  build; reproducible build with checksums.
+- P2-2 **Safety patches** (ADR-0003 items 1–6), each with a regression test that
+  reproduces the Phase 0 failure. AC: S-1, S-2 and S-3 from `poc/cfapi_delete_safety.ps1`
+  all keep their data and pause.
+- P2-3 Policy mapping (full/hybrid/on-demand/online-only/excluded) and the
+  desired-vs-actual state reporting.
+- P2-4 Stable path: `subst` at logon compared with a machine-wide DOS device; test
+  elevated apps, reboot, logoff, Office, ZIP tools. AC: H02 matrix passes.
+- P2-5 Cache policy tests (ADR-0007): dirty, open and pinned files are never evicted;
+  low-disk behavior.
+- P2-6 Adoption proof (H07) on a 50 GB fixture: existing local files become in-sync
+  placeholders with no download (bytes transferred measured).
+- P2-7 Optional cloud-only mount mode (WinFsp), separate drive letter.
+
+## Phase 3 — Sync (gate: five-device safety, H05)
+- P3-1 Folder pairs with modes (two-way, upload-only, download-only, backup, mirror),
+  overlap rejection (ADR-0004), alias remotes for MAX_PATH, `*.partial` filters.
+- P3-2 Cross-device lease, only if P0-L2 is positive; otherwise enforce single-writer.
+- P3-3 Five-device matrix (2 physical PCs plus 3 VMs is acceptable): full mirror, two
+  hybrid profiles, on-demand, folder-pair device. AC: no silent loss in the scripted
+  matrix; every race either becomes a conflict copy or is revision-recoverable and
+  shown in the UI.
+
+## Phase 4 — UX
+Tray (connected/offline/degraded/recovering/attention), dashboard, pairs, conflicts,
+previous-version recovery, migration wizard, redacted diagnostics. AC: closing the GUI
+leaves jobs running; statuses are accurate under fault injection.
+
+## Phase 5 — Hardening
+Fault-injection suite, benchmarks against native NTFS and the official client
+(H07/H08), 7-day soak, security review.
+
+## Phase 6–7 — Pilot and release
+Installer (per-user, pinned binaries, checksums), a small-folder pilot, then staged
+migration (ADR-0010). The owner approves each stage.
+
+## Estimated custom code
+Agent about 4–6k lines of Go, fork patches about 1–2k, GUI depends on the Phase 4
+choice. Rough calendar for one developer: Phase 1 at 2–3 weeks, Phase 2 at 4–6
+weeks, Phase 3 at 3–4 weeks.

@@ -228,3 +228,7 @@ Persist device-local policy overrides, desired and observed hydration state, sta
 - H08: Measure Explorer notification frequency, scroll resets, background resources, cache eviction and sync latency; validate optional status overlays and no mandatory shell extension beyond required native integration.
 
 Phase 0 must run H01–H04 proofs alongside authentication and recovery research; phase 2 implements selected storage backend; phase 3 validates folder pairs and H05–H06; phase 5 completes H07–H08 and soak tests. No production pilot until critical data safety gates pass. If a feature is technically blocked, record the blocker and obtain owner approval before changing scope.
+
+## 20. Phase 0 outcome (2026-12-11)
+
+Phase 0 findings and proposed decisions are recorded in `docs/research/00-phase0-summary.md` and `docs/adr/0001`–`0010`; they are proposals pending owner review. Corrections to Section 3: `rclone/rclone-tray` does not exist; `rclone-webui-react` is archived; RcloneBrowser is unmaintained since 2024; Orbit exists (Apache-2.0, created 2026-10) but lacks CFAPI/bisync/pCloud workflows. Rust/Tauri is not selected for the agent: ADR-0001 proposes Go to share the toolchain of the forked `rclone ondemand` CFAPI engine (ADR-0003). Section 19's CFAPI candidate is proposed as the single per-device namespace engine (ADR-0002), with Bisync limited to independent folder pairs (ADR-0004).

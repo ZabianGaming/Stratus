@@ -1,0 +1,20 @@
+# Dependency inventory (Phase 0, proofs only)
+
+Nothing below ships yet. Pin these versions when implementation starts. Binaries live
+outside Git (see `.gitignore`).
+
+| Dependency | Version / ref | Source | SHA256 | License | Use |
+|---|---|---|---|---|---|
+| rclone | v1.76.1 | https://downloads.rclone.org/v1.76.1/rclone-v1.76.1-windows-amd64.zip | `dd427474e0cdb8bf1461c742340c893f153ec7bede92e5c1c80659248ec1dfa8` (matches the official SHA256SUMS) | MIT | bisync, backend, mount |
+| rclone fork (ondemand) | `alan16742/rclone@0f02a321c44e3b2472f596207252ce6f13c269e0` | GitHub, branch `dev` | built locally (not reproducible yet; unstripped 121 MB) | MIT | CFAPI engine proof |
+| Go toolchain | go1.27.5 windows-amd64 | https://go.dev/dl/ | `d32fac0b088b92c35df5c230fd5e8a71f3b68c5196c5c53dd349cbcb989e1847` (matches go.dev JSON) | BSD-3-Clause | builds |
+| WinFsp | v2.2 (2026-11-19) | github.com/winfsp/winfsp releases | not downloaded | GPLv3 + FLOSS exception | optional cloud-only mount (needs admin) |
+| Python | 3.13.3 (pre-installed) | — | — | PSF | proof harness only |
+
+Notes:
+- The WinFsp FLOSS exception covers redistributing the *unmodified* installer only,
+  and only by software under an OSI/FSF license. If this project ships privately or
+  under a non-OSI license, have the user install WinFsp from upstream instead of
+  bundling it.
+- The fork branch carries unrelated commits (`baidudrive`, `chunkstore`). Our fork
+  should rebase only the `ondemand` commit onto an upstream release tag.

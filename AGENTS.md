@@ -1,0 +1,73 @@
+# AGENTS.md: pCloud Sync client
+
+Instructions for every coding agent working in this repository. They take precedence over
+global instructions wherever the two differ.
+
+## Project map
+- Specification: `cloud-client-design.md`. Sections 18–19 supersede earlier storage
+  sections. Original brief: `cloud-client-codex-prompt.md`.
+- Architecture: `ARCHITECTURE.md`. Decisions: `docs/adr/`. Evidence: `docs/research/`,
+  `docs/test-results/`.
+- Plan: `ROADMAP.md`. Tests: `TEST_PLAN.md`. Dependencies: `docs/research/dependency-inventory.md`.
+- Disposable proofs: `poc/`. Their fixtures go in `.poc-fixtures/` (git-ignored).
+- Current phase: **Phase 0 complete, awaiting owner review.** Don't start Phase 1
+  implementation until the owner approves ADR-0002 and ADR-0003.
+
+## Reuse first
+- Before building anything, search upstream (rclone, the `ondemand` fork, existing
+  libraries) and this repository. Classify each component as REUSE, EXTEND, FORK or
+  BUILD, and record the decision in an ADR with evidence, license, maintenance status
+  and alternatives.
+- Verify a project before claiming anything about it: repository URL, commit or tag,
+  license, actual source paths. Pin versions and record SHA256 checksums.
+- Never copy GPL code (Nextcloud, ownCloud, Proton) into this project. Use it as a
+  reference only.
+- Keep fork changes confined to `cmd/ondemand` and keep them rebasable onto rclone
+  release tags.
+
+## Data safety (non-negotiable)
+- Never access, modify or mount the owner's production pCloud library, or the official
+  client's roots, without explicit authorization for that specific action.
+- Never treat a failed enumeration, missing or empty root, disconnected disk, revoked
+  authorization or empty API response as a deletion. Fail closed.
+- Never silently overwrite conflicting edits. Preserve both versions.
+- Never evict dirty, open, pinned or unverified files. Never let a policy change delete
+  remote data.
+- Deletions above the count or percentage threshold pause for review.
+- Only one engine may own a remote subtree on a device. Reject overlapping roots, aliases
+  and junctions before any write.
+- Never run destructive tests on real data. Use fixtures, then a sandbox, and only with
+  authorization.
+- Never call `--resync`, `--force` or any baseline reset automatically.
+- Exclude `*.partial` and engine temp files from every sync.
+
+## Security
+- No credentials in source, logs, command lines, screenshots or telemetry. Redact
+  tokens in diagnostics.
+- Never clear tokens because of a transient error. Logout is explicit and separate
+  from the offline state.
+- Local IPC uses user-only named pipes. rclone rc stays on loopback with random
+  credentials, never `--rc-no-auth`.
+- Don't run elevated by default.
+
+## Engineering
+- Language: Go for the agent and the fork (ADR-0001). The GUI stack is decided in
+  Phase 4.
+- Keep changes small. Every change needs tests, documented failure behavior and a
+  rollback.
+- Use events as hints only. Periodic full reconciliation is mandatory.
+- Don't claim a capability that hasn't been tested. Record observed evidence, including
+  failures, in `docs/test-results/`.
+- Measure before optimizing. Keep background resource use minimal. No mandatory shell
+  overlays, Explorer extensions or telemetry.
+- Windows PowerShell 5.1 pitfalls are listed in `TEST_PLAN.md`.
+
+## Documentation
+- Update the relevant ADR, `ROADMAP.md`, `TEST_PLAN.md` and `CHANGELOG.md` with each
+  change. Propose deviations from the specification in an ADR. Never assume them.
+- Keep development status out of the UI. It belongs in these Markdown files.
+
+## Workflow
+- Git: feature branches from `main`. Never commit secrets, fixtures, binaries or logs.
+  Never force-push. Escalate unresolved destructive or security-sensitive choices to
+  the owner.

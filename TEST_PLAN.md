@@ -1,0 +1,40 @@
+# Test plan
+
+## Principles
+- Default to fakes: local-directory remotes and generated datasets. CI never touches
+  pCloud.
+- Live tests are opt-in, run only against a **separate test account or a dedicated
+  sandbox folder**, and need owner authorization. Credentials come through a secure
+  prompt and are never stored in the repository.
+- Every result records the OS build, rclone/fork version, flags, dataset, repetitions
+  and the median/p95.
+- No test may run against the production library or the official client's roots.
+
+## Suites
+| Suite | Scope | Where |
+|---|---|---|
+| Unit | Agent policy, overlap canonicalization, auth state machine, guards | CI |
+| Engine regression | Fork patches: missing root, empty root, mass delete, partial files, ChangeNotify gap | CI (Windows runner, CFAPI available) |
+| Integration (fixtures) | `poc/*` evolved into repeatable tests: bisync matrix, race, CFAPI hybrid, drive letter, kill/restart | CI + local |
+| Fault injection | Kill GUI/agent/engine/bisync; network loss, DNS failure, 4000/5000 errors, revoked token, disk full, locked file, sleep/resume, clock skew, corrupted DB/config | Local + VM |
+| Multi-device | 5-device matrix (H05): concurrent edits, delete vs edit, rename vs edit, offline reconnect, stale-listing race | VMs + sandbox |
+| Performance | Idle CPU/RAM, enumeration latency, bulk ZIP, photo scan, random reads, throughput vs native NTFS and the official client | Bench PC |
+| Explorer | Notification churn and scroll stability (Process Monitor/ETW) | Bench PC |
+| Security | Secret redaction scan of logs and process command lines, pipe ACLs, rc auth, config ACLs | CI + local |
+| Soak | 7 days, then a 30-day pilot; leaks, recovery counts | Pilot PC |
+
+## Pass rules
+- No silent loss: every byte-distinct version that existed before a scenario exists
+  afterwards (on a device, in the cloud, as a conflict copy, or as a verified pCloud
+  revision).
+- No false "up to date" state, no automatic token clearing, no deletion propagated
+  from an unavailable or empty root.
+- Proposed targets (not guarantees): idle CPU < 1%, idle RAM < 150 MB with the GUI
+  closed, local change detection 1–5 s, worker recovery < 15 s.
+
+## Known harness pitfalls (from Phase 0)
+- Windows PowerShell 5.1: positional `Set-Content -NoNewline <path> <value>` silently
+  wrote nothing. Use `[IO.File]::WriteAllText`. Quote arguments with spaces for
+  `Start-Process`, and avoid a trailing `\` inside quotes.
+- Python on Windows: `write_text` translates newlines. Write bytes when hashes matter.
+- bisync needs short paths for its workdir and listing names.
