@@ -33,8 +33,8 @@
   closed, local change detection 1–5 s, worker recovery < 15 s.
 
 ## Known harness pitfalls (from Phase 0)
-- Windows PowerShell 5.1: positional `Set-Content -NoNewline <path> <value>` silently
-  wrote nothing. Use `[IO.File]::WriteAllText`. Quote arguments with spaces for
+- Windows PowerShell 5.1: positional `Set-Content -NoNewline <path> <value>` did not
+  write the intended path; it created files named after the value in the current directory. Use `[IO.File]::WriteAllText`. Quote arguments with spaces for
   `Start-Process`, and avoid a trailing `\` inside quotes.
 - Python on Windows: `write_text` translates newlines. Write bytes when hashes matter.
 - bisync needs short paths for its workdir and listing names.

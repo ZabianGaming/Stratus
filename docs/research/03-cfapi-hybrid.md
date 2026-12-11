@@ -32,7 +32,7 @@ Raw results: `docs/test-results/2026-12-11-phase0-poc.md`.
 
 Harness note: the first two runs reported false failures for checks 05 and 07. The
 cause was a PowerShell 5.1 harness bug: positional `Set-Content -NoNewline <path> <value>`
-wrote nothing, and the unchanged mtimes confirmed it. After switching to
+did not write the target file (unchanged mtimes confirmed it); it created stray files named after the value in the working directory. After switching to
 `[IO.File]::WriteAllText`, both checks pass. The engine was not at fault.
 
 ## Root cause of the safety failures (source)
