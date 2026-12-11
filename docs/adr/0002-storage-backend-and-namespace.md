@@ -1,37 +1,57 @@
 # ADR-0002: Storage backend and stable namespace
 
-Status: Proposed — **owner decision required on "full mirror" form** (see Open questions).
+Status: **Accepted with owner input (2026-12-11)**. Live validation is in
+`docs/test-results/2026-12-11-phase0-live.md`.
 
 ## Context
-V1 needs full mirror, selective hybrid and on-demand under one stable path per device, plus
-offline access. Proofs: CFAPI hydrated files stay readable/writable with the provider killed;
-CFAPI cannot register a drive root but works through a drive-letter alias
-(`docs/research/03-cfapi-hybrid.md`).
+V1 needs full mirror, selective hybrid and on-demand storage, each at a stable path,
+plus offline access. Owner answers:
+- **Full mirror** must be plain local files on a local drive that "function exactly like
+  a local drive". A pinned Cloud Files placeholder is a real local file, but it carries
+  cloud metadata, so it is not plain enough.
+- Library: about 350 GB and 85,000 files. A plain local copy is already being built at
+  `D:\pCloud Local Backup`.
+- Don't reuse `P:`. Logged-out sync isn't required.
 
 ## Decision
-- **One CFAPI sync root per device** on a local NTFS folder (e.g. `D:\pCloud`), owned by the
-  forked `ondemand` engine, mapping the pCloud account root (or a chosen remote root).
-- **Policies are CFAPI pin states**, set per device: full mirror = recursive pin of the root;
-  hybrid = pinned folders; on-demand = unpinned with bounded cache (ADR-0007); online-only =
-  unpinned + immediate dehydration; excluded = engine filter (never deletes remote).
-- **Stable path:** expose the root at a drive letter via an alias. Prototype per-user `subst`
-  created at logon by the agent; evaluate machine-wide DOS-device mapping (admin, visible to
-  elevated apps) in Phase 2 (H02). Applications see `P:\<folders>` as today.
-- **Cloud-only mount** (`rclone mount` + WinFsp) remains an optional separate mode on a
-  different letter; never swapped live with the CFAPI letter.
+Each device runs **one storage mode for its main namespace**:
 
-## Alternatives
-- Full mirror as plain NTFS + bisync (no CFAPI): strongest "ordinary files" guarantee, proven
-  guards; but full ListR + local walk of 680 GB per run, a second engine with different conflict
-  naming, and no way to switch a folder to on-demand. Kept as **fallback** for full-mirror
-  devices if the owner requires non-placeholder files or the fork fails safety gates.
-- Dedicated volume letter with root `P:\pCloud`: changes paths (`P:\pCloud\…`).
+| Mode | Engine | On disk | Typical device |
+|---|---|---|---|
+| **Full mirror** | upstream `rclone bisync`, run by the agent (ADR-0004 guards plus a cross-device lease, ADR-0008) | **Plain NTFS files** in a local folder (e.g. `D:\pCloud Mirror`). No Cloud Files involvement, no driver, no reparse data. | Main PCs |
+| **Hybrid** (per-folder "keep on this device") | forked `rclone ondemand` CFAPI engine (ADR-0003) | Cloud Files sync root folder. Pinned folders are fully downloaded; everything else is a placeholder. | Laptops with limited disk |
+| **On-demand** | the same CFAPI engine, nothing pinned, bounded cache (ADR-0007) | Placeholders, plus clean cached files that get evicted | Low-disk devices |
+| Cloud-only drive (optional) | `rclone mount` + WinFsp | Nothing durable. VFS cache only. | Occasional access |
 
-## Open questions (owner)
-1. Accept pinned CFAPI files (NTFS files with cloud reparse data, served by inbox `cldflt.sys`)
-   as "full mirror", or require plain NTFS files on full-mirror PCs?
-2. Keep drive letter `P:` after cutover (official client currently owns it)?
+- **Stable path:** a per-device drive letter (default **`L:`**, configurable; never `P:`)
+  points at the mode's root folder. The agent recreates it at logon and refuses to
+  start if the letter is taken.
+  - Full mirror: a plain folder can be aliased directly.
+  - CFAPI: the root must be a folder, because a drive root is rejected (proven). An
+    alias to that folder works (proven).
+  - Mechanism: a per-user `subst` created by the agent at logon. Elevated processes
+    can't see a per-user `subst`. If that matters, use a machine-wide DOS-device
+    mapping, which needs admin once. That check is part of the Phase 2 H02 test.
+- **Full-mirror adoption:** `D:\pCloud Local Backup` (or a copy of it) becomes the
+  mirror root, after a dry-run comparison by size and SHA1. Matching files aren't
+  transferred (ADR-0010).
+- Switching a device between modes is an explicit migration. Live drive letters are
+  never swapped.
+
+## Why bisync for full mirror (and not CFAPI with everything pinned)
+- It matches the owner's requirement literally: ordinary files, and no running
+  component or filter driver is needed to use them.
+- It's mature upstream code. Its safety guards are proven in Phase 0: the mass-delete
+  abort and the missing- or empty-root abort.
+- At 85k files, one recursive pCloud listing plus a local walk costs seconds per run
+  (measured in R10), so frequent runs are affordable.
+- It can adopt the existing local copy in place.
 
 ## Consequences
-CFAPI requires an interactive user session → no logged-out sync for the main namespace (ADR-0006).
-Backup tools that skip reparse points must be checked against pinned placeholders (Phase 5).
+- Two engines to configure: bisync for full mirror and folder pairs, CFAPI for hybrid
+  and on-demand. They never share a subtree on the same device (ADR-0004). Across
+  devices they meet only in pCloud, and both must tolerate concurrent remote changes
+  (ADR-0008).
+- On full-mirror devices, bisync reconciles on a schedule and when the local watcher
+  or pCloud events trigger it. Changes made on other devices arrive with a delay of
+  seconds to minutes, not instantly.

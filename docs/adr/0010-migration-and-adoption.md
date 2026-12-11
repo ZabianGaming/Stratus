@@ -1,19 +1,26 @@
 # ADR-0010: Migration from the official client and adoption of existing data
 
-Status: Proposed — depends on owner inventory (where the 680 GB currently resides).
+Status: Proposed. Owner inventory 2026-12-11: ~350 GB / ~85k files, currently accessed through the official client at `P:`; a plain local copy is being built at `D:\pCloud Local Backup`.
 
 ## Decision
 1. Inventory (read-only): official sync pairs, local roots, `P:` usage, region, plan, device list.
 2. Pilot on disposable data, then one small non-critical folder, then staged folders.
 3. Per device cutover: pause official sync → wait for idle → record manifest (path, size, SHA1)
-   of local data and remote listing (`rclone lsjson --hash`) → stop official client and release
-   `P:` → register CFAPI root → **adopt existing local files** using the engine's resync with
-   size + SHA1 comparison (no transfer for matches) → dry-run report of uploads, downloads,
-   deletes, conflicts → explicit owner confirmation → enable writes → recreate `P:` alias.
+   of local data and remote listing (`rclone lsjson --hash`) → set up the device's mode root
+   (full mirror: plain folder + bisync; hybrid/on-demand: CFAPI root) → **adopt existing local
+   files** with size + SHA1 comparison (no transfer for matches) → dry-run report of uploads,
+   downloads, deletes, conflicts → explicit owner confirmation → enable writes → create the
+   device drive letter (default `L:`; `P:` stays with the official client until retired).
 4. Discrepancies (same path, different content) become conflict copies, never overwrites.
 5. Never run the official client and this client against the same roots concurrently.
 6. Rollback: stop workers, keep state/cache, verify pending uploads are zero, unregister root
    (leaves hydrated files), restart official client.
+
+## Full-mirror adoption plan (owner data)
+- Wait until the owner reports `D:\pCloud Local Backup` complete and confirms nothing else writes to it.
+- Read-only dry run: `rclone bisync <local> pcloud: --resync --dry-run --compare size,checksum` style comparison (exact flags fixed in Phase 3) producing a report of matches, uploads, downloads and conflicts; no transfer for matching files.
+- Owner reviews and approves, then the agent performs the real resync and enables the drive letter (default `L:`).
+- The official client keeps `P:` until every device has cut over; neither client syncs the same local folder.
 
 ## Open
 - Where existing bytes live determines whether adoption is "local files → placeholders in place"

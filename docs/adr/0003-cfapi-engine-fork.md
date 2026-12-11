@@ -1,6 +1,6 @@
 # ADR-0003: Fork and harden the `rclone ondemand` CFAPI engine
 
-Status: Proposed — **owner approval required** (we take ownership of AI-written third-party code).
+Status: **Accepted** by owner 2026-12-11 (we maintain the fork; upstream author does not plan to). Scope narrowed by ADR-0002: hybrid and on-demand devices only.
 
 ## Context
 `alan16742/rclone@0f02a321` passed 9/9 hybrid checks but failed fail-closed safety: a missing

@@ -19,5 +19,5 @@ Status: Proposed.
 - Hydrated/pinned files remain usable while any or all processes are down (proven).
 
 ## Logged-out sync
-Not supported in V1 for the CFAPI namespace. Folder pairs could run under a service account in
+**Accepted by owner 2026-12-11:** not supported in V1 (sync runs while the user is logged in). Folder pairs could run under a service account in
 a later version if the owner needs it (needs machine-scoped credential decision).
