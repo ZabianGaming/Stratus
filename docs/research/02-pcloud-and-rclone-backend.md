@@ -61,7 +61,10 @@ tests have been run yet.**
   revision. **Must be proven against a sandbox (R06/R15) before we rely on it.**
 - `file_open` flags (`O_EXCL`) could not be confirmed from the docs. Open question.
 
-## Open questions requiring a live sandbox (authorization needed)
+## Live answers (2026-12-11, sandbox)
+See `docs/test-results/2026-12-11-phase0-live.md`. Region: US. `createfolder` is atomic (25/25). `listrevisions` is refused for OAuth tokens (1000). A wrong-region host returns 2094, the same as an invalid token. `/diff` latency is 0.13 s. Abusive request patterns trigger a temporary IP block (about 3 min). Uploads stalled intermittently on this connection.
+
+## Original open questions
 
 1. R02: Does the token survive restarts and crashes? What do a revoked token and a
    wrong region return exactly (error codes)?

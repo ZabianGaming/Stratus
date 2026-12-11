@@ -1,37 +1,40 @@
 # Architecture
 
-This is the recommended architecture after Phase 0. Status: **proposed** and awaiting
-owner review. Details and evidence are in `docs/adr/` and `docs/research/`.
+Status: **accepted direction** after Phase 0 (owner input and live sandbox tests,
+2026-12-11). Evidence: `docs/research/00-phase0-summary.md`. Decisions: `docs/adr/`.
 
 ```mermaid
 flowchart TD
   UI[Tray / GUI process<br/>closable] -->|named pipe, user-only DACL| A[pcs-agent.exe<br/>Go, per-user, Task Scheduler logon task]
-  A --> DB[(SQLite WAL<br/>jobs, pairs, policies, recovery log)]
-  A --> C[Credential custody<br/>encrypted rclone.conf + DPAPI password]
-  A -->|Job Object| O[pcs-rclone ondemand<br/>forked CFAPI engine, one per device root]
-  A -->|Job Object| B[rclone bisync / copy<br/>folder pairs, short runs]
-  A -.->|optional| M[rclone mount + WinFsp<br/>cloud-only mode]
-  O --> R[(D:\pCloud CFAPI sync root<br/>alias P:)]
-  O --> P[pCloud API]
-  B --> P
-  M --> P
-  L[Arbitrary local folders] --- B
+  A --> DB[(SQLite WAL<br/>pairs, policies, jobs, recovery log)]
+  A --> C[Credential custody<br/>rclone.conf + DPAPI]
+  A --> LZ[Lease manager<br/>atomic createfolder /.pcs/leases]
+  A -->|Job Object| B[rclone bisync<br/>full mirror + folder pairs]
+  A -->|Job Object| O[pcs-rclone ondemand<br/>CFAPI hybrid / on-demand]
+  A -.->|optional| M[rclone mount + WinFsp]
+  B --> F[(Plain NTFS mirror folder<br/>alias L:)]
+  O --> H[(CFAPI sync root folder<br/>alias L:)]
+  B & O & M & LZ --> P[pCloud API]
 ```
 
 | Layer | Component | Disposition |
 |---|---|---|
-| Transport, OAuth, hashes, events | rclone v1.76.x pCloud backend | REUSE |
-| Main namespace (full mirror / hybrid / on-demand) | `rclone ondemand` CFAPI engine | FORK + safety patches |
-| Folder pairs | `rclone bisync` / `copy` | REUSE |
+| Transport, OAuth, hashes, events | rclone v1.76.x | REUSE |
+| Full mirror and folder pairs | `rclone bisync` plus the agent's lease and guards | REUSE + thin BUILD |
+| Hybrid / on-demand | `rclone ondemand` CFAPI engine | FORK + safety patches |
 | Cloud-only drive | `rclone mount` + WinFsp | REUSE (optional) |
-| Supervisor, policy, guards, IPC, credentials | `pcs-agent` (Go) | BUILD (thin) |
+| Supervisor, policy, lease, guards, IPC, credentials | `pcs-agent` (Go) | BUILD |
 | GUI / tray | decided in Phase 4 | TBD |
 
 Invariants (enforced by tests):
-1. Only one engine owns a given remote subtree on a given device.
-2. A missing or empty root, or a failed listing, is never treated as a deletion.
-   Deletions over the threshold pause for review.
-3. Tokens are never cleared automatically.
-4. Hydrated and pinned files stay usable with every process stopped.
-5. Conflicting edits are preserved, never resolved silently by newest-wins.
-6. State, cache, temp files and logs live outside the synced trees.
+1. Each device runs one main mode. Only one engine owns a remote subtree on a device.
+2. Every writer that shares a tree serializes through the atomic lease. Without the lease,
+   bisync loses edits (proven).
+3. A missing or empty root, or a failed listing, is never treated as a deletion. Deletions
+   over the threshold pause for review.
+4. Tokens are never cleared automatically. A 2094 error is cross-checked against the other
+   region with slow backoff.
+5. Full-mirror files are plain NTFS files and stay usable with every process stopped.
+   Hydrated CFAPI files also stay usable with the provider stopped.
+6. Conflicts are preserved. `*.partial` files are excluded everywhere. State, cache and
+   logs live outside synced trees.

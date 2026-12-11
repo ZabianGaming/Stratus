@@ -1,24 +1,44 @@
 # ADR-0008: Cross-device consistency (4–5 PCs)
 
-Status: Proposed — R06 sandbox validation required before pilot.
+Status: **Accepted (evidence-backed, 2026-12-11)**.
 
 ## Context
-pCloud offers no hash/revision-conditional writes. Proof: rclone bisync silently lost an edit in
-10/10 deterministic stale-listing races; `--backup-dir2` did not capture it. Bisync locks are
-device-local.
+- pCloud has no hash- or revision-conditional writes.
+- bisync silently lost an edit when another device synced between its listing and its
+  transfer: 10/10 runs on local fixtures and **2/2 runs on real pCloud**.
+  `--backup-dir2` did not help.
+- **pCloud file revisions are not accessible to OAuth apps** (`listrevisions` →
+  `1000 Log in required`). They can't be an automated safety net.
+- `createfolder` is atomic: 25/25 trials with 4 concurrent callers had exactly one
+  winner. **Wrapping bisync runs in a `createfolder` lease eliminated the loss (0/3 on
+  real pCloud).**
 
 ## Decision
-- Consistency model: **eventual**, conflict-preserving, no distributed locking promised.
-- Narrow windows: CFAPI engine re-checks the remote fingerprint immediately before each upload
-  (present in fork: `prevRev`); folder-pair runs are short, frequent and event-triggered.
-- **Safety net:** rely on pCloud file revisions to retain overwritten versions — only after R06
-  proves overwrite-by-upload creates a revision and measures retention. Add a "recover previous
-  version" action using `listrevisions`/`revisionrestore` (Phase 4).
-- **Remote lease for folder pairs written by multiple devices:** a lease folder
-  `/.pcs-locks/<pair-id>` created via `createfolder` (2004 = held) with owner/expiry metadata;
-  adopted only if R06 shows creation is atomic under concurrency. Otherwise restrict such pairs
-  to single-writer and disclose.
-- Conflict names include device name + timestamp; never newest-wins automatically.
-- Documented supported workflow: concurrent editing of the same file on two PCs produces
-  conflict copies (best case) or a revision-recoverable overwrite (race window); it is not a
-  collaborative-editing system.
+- **Account lease for writers that sync the same tree.** Before any bisync run on a
+  full-mirror device or a folder pair, the agent acquires the lease
+  `/.pcs/leases/<tree-id>` with `createfolder`. On `2004` (held) it waits with jitter.
+  It deletes the folder after the run.
+  - Stale leases: the holder writes a small `owner.json` (device, pid, start time,
+    expiry) inside the lease folder. Another device may break the lease only after
+    expiry plus a margin, by deleting the folder and re-acquiring. Expiry is
+    `max(10 min, 3 × last run duration)`, and the holder renews long runs by
+    rewriting `owner.json`.
+  - Each bisync run is short (about 85k entries). Serializing 4–5 devices therefore
+    adds seconds of latency, not minutes. Measure in Phase 3.
+- The **CFAPI engine** narrows its window by re-checking the remote fingerprint before
+  each upload (present in the fork). It also takes the same lease around its upload
+  batches for any tree it shares with bisync devices. This is fork backlog work and
+  must be proven in the H05 five-device test.
+- Writers that don't take the lease (the pCloud web UI, mobile apps, the official
+  client during migration) can still race. The window is small but nonzero.
+  Mitigations:
+  - an independent versioned backup (sync is not backup), and
+  - pCloud's own history, restorable manually from the web UI (retention depends on
+    the plan).
+  - Tell users not to edit the same file from two places at once.
+- Conflicts are preserved with device name and timestamp. Never newest-wins.
+
+## Consequences
+The lease lives in a hidden `/.pcs/` folder at the account root, outside every user
+folder and excluded from all syncs. Creating it in the production account needs owner
+approval at pilot time. In Phase 0 it existed only inside the sandbox.

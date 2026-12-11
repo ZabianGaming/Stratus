@@ -13,17 +13,45 @@ import sandbox as sb  # noqa: E402
 
 FIX = Path(sys.argv[1]).resolve()
 TRIALS = int(sys.argv[2]) if len(sys.argv) > 2 else 3
+LEASE = len(sys.argv) > 3 and sys.argv[3] == "lease"  # serialize runs with an atomic createfolder lease
 FLAGS = ["--compare", "size,modtime,checksum", "--resilient", "--recover", "--max-lock", "2m",
          "--conflict-resolve", "none", "--conflict-loser", "num", "--exclude", "*.partial"]
 NL = b"\n"
 results = []
 
 
+LEASE_PARENT = None
+
+
+def acquire(name):
+    """Atomic cross-device lease: createfolder succeeds for exactly one caller (proven R06)."""
+    while True:
+        r = sb.api("createfolder", folderid=LEASE_PARENT, name=name)
+        if r["result"] == 0:
+            return r["metadata"]["folderid"]
+        if r["result"] != 2004:
+            raise RuntimeError(f"lease error {r}")
+        time.sleep(1)
+
+
 def bisync(remote, d, extra=()):
+    if LEASE and LEASE_PARENT:
+        lid = acquire("lease-" + remote.rsplit("/", 1)[-1])
+        try:
+            return _bisync(remote, d, extra)
+        finally:
+            sb.api("deletefolder", folderid=lid)
+    return _bisync(remote, d, extra)
+
+
+def _bisync(remote, d, extra=()):
     return sb.rclone("bisync", str(FIX / d), remote, "--workdir", str(FIX / f"st-{d}"), *FLAGS, *extra,
                      check=False).returncode
 
 
+if LEASE:
+    sb.rclone("mkdir", sb.REMOTE + "phase0-live/leases")
+    LEASE_PARENT = sb.folder_id("phase0-live/leases")
 for t in range(TRIALS):
     remote = sb.REMOTE + f"phase0-live/race-{t}"
     sb.rclone("purge", remote, check=False)
@@ -54,22 +82,9 @@ for t in range(TRIALS):
         if n.startswith("doc.txt"):
             present.add(sb.rclone("cat", f"{remote}/{n}").stdout.encode())
     lost = [v for v in (va, vb) if v not in present]
-    recoverable = []
-    if lost:
-        fid = int(json.loads(sb.rclone("lsjson", "--stat", f"{remote}/doc.txt").stdout)["ID"])
-        revs = sb.api("listrevisions", fileid=fid).get("revisions", [])
-        rev_sha = {r.get("hash") for r in revs} | {str(r.get("hash")) for r in revs}
-        # pCloud revision "hash" is an internal 64-bit hash, so compare by downloading revisions:
-        for r in revs:
-            link = sb.api("getfilelink", fileid=fid, revisionid=r["revisionid"])
-            if link.get("result") == 0:
-                url = "https://" + link["hosts"][0] + link["path"]
-                import urllib.request
-                data = urllib.request.urlopen(url, timeout=60).read()
-                if data in lost:
-                    recoverable.append(data.decode().strip())
-    res = {"trial": t, "b_rc": rcb, "lost": [v.decode().strip() for v in lost],
+    recoverable = "n/a: listrevisions not permitted for OAuth tokens (result 1000)"
+    res = {"trial": t, "lease": LEASE, "b_rc": rcb, "lost": [v.decode().strip() for v in lost],
            "recoverable_from_revisions": recoverable, "doc_variants_present": sorted(x.decode().strip() for x in present)}
     results.append(res)
     print(json.dumps(res))
-(FIX / "live_bisync_race.json").write_text(json.dumps(results, indent=2))
+(FIX / f"live_bisync_race{'_lease' if LEASE else ''}.json").write_text(json.dumps(results, indent=2))

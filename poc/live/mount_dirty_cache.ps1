@@ -1,10 +1,10 @@
 # LIVE R03: does a dirty rclone VFS cache (WinFsp mount) survive a hard kill and upload on restart?
 # Confined to pcs-sandbox:phase0-live/mount.
 param([Parameter(Mandatory)] [string] $Bin, [Parameter(Mandatory)] [string] $Base, [string] $Letter = 'M:')
-$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Continue'  # native stderr must not abort (PS 5.1); checks are explicit
 $Conf = Join-Path $env:LOCALAPPDATA 'PcloudSync\sandbox\rclone.conf'
 $R = Join-Path $Bin 'rclone.exe'; $remote = 'pcs-sandbox:phase0-live/mount'
-function Rc { & $R --config $Conf @args 2>&1 }
+function Rc { $ErrorActionPreference = 'Continue'; & $R --config $Conf @args 2>&1 | ForEach-Object { "$_" } }
 function Record($k, $v) { Write-Host ("{0,-50} {1}" -f $k, $v) }
 function Start-Mount($log) {
     $a = @('--config', $Conf, 'mount', $remote, $Letter, '--vfs-cache-mode', 'full', '--vfs-write-back', '30s',

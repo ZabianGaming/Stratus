@@ -10,8 +10,11 @@ global instructions wherever the two differ.
   `docs/test-results/`.
 - Plan: `ROADMAP.md`. Tests: `TEST_PLAN.md`. Dependencies: `docs/research/dependency-inventory.md`.
 - Disposable proofs: `poc/`. Their fixtures go in `.poc-fixtures/` (git-ignored).
-- Current phase: **Phase 0 complete, awaiting owner review.** Don't start Phase 1
-  implementation until the owner approves ADR-0002 and ADR-0003.
+- Current phase: **Phase 0 complete (including live sandbox tests).** Owner decisions are
+  recorded in ADR-0002/0003/0006. Next: Phase 1 (agent core).
+- **Live pCloud tests may only touch `/pCloud Sync Test`** (remote `pcs-sandbox:` is scoped
+  by `root_folder_id`). Never touch `D:\pCloud Local Backup` or any other folder without
+  explicit approval. Never send invalid-token or burst traffic: it triggers pCloud IP blocks.
 
 ## Reuse first
 - Before building anything, search upstream (rclone, the `ondemand` fork, existing

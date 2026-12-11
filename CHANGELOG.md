@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased — Phase 0 (2026-12-11)
+## Unreleased — Phase 0 live (2026-12-11)
+- Ran live sandbox tests (`poc/live/`): auth persistence, atomic `createfolder` lease, bisync race
+  on real pCloud (lost without the lease, safe with it), mount dirty-cache recovery, CFAPI engine on
+  real pCloud, and change-notification comparison with the official drive.
+- Applied owner decisions: full mirror = plain NTFS + bisync; CFAPI fork for hybrid/on-demand only;
+  default drive letter `L:`; no logged-out sync; personal distribution.
+
+## Phase 0 (2026-12-11)
 - Added the research audit, the ranked feature matrix and REUSE/EXTEND/FORK/BUILD dispositions.
 - Added disposable local-fixture proofs: bisync across five devices, a stale-listing race,
   CFAPI hybrid (pin, hydrate, evict, offline, conflict), drive-letter alias, and deletion safety.

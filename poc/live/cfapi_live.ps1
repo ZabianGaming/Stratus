@@ -2,15 +2,15 @@
 # <sandbox>/phase0-live/cfapi via the root_folder_id-scoped remote `pcs-sandbox:`.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File poc\live\cfapi_live.ps1 -Bin <dir> -Base <local dir>
 param([Parameter(Mandatory)] [string] $Bin, [Parameter(Mandatory)] [string] $Base)
-$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Continue'  # native stderr must not abort (PS 5.1); checks are explicit
 $Conf = Join-Path $env:LOCALAPPDATA 'PcloudSync\sandbox\rclone.conf'
 $R = Join-Path $Bin 'rclone.exe'; $OD = Join-Path $Bin 'rclone-ondemand.exe'
 $remote = 'pcs-sandbox:phase0-live/cfapi'
 $root = "$Base\root"; $state = "$Base\state"; $log = "$Base\ondemand.log"
 $results = [ordered]@{}
-function Rc { & $R --config $Conf @args 2>&1 }
-function RcCat($rel, $text) { $text | & $R --config $Conf rcat "$remote/$rel" 2>&1 | Out-Null }
-function RcGet($rel) { (& $R --config $Conf cat "$remote/$rel" 2>$null) -join "`n" }
+function Rc { $ErrorActionPreference = 'Continue'; & $R --config $Conf @args 2>&1 | ForEach-Object { "$_" } }
+function RcCat($rel, $text) { $ErrorActionPreference = 'Continue'; $text | & $R --config $Conf rcat "$remote/$rel" 2>&1 | Out-Null }
+function RcGet($rel) { $ErrorActionPreference = 'Continue'; (& $R --config $Conf cat "$remote/$rel" 2>$null) -join "`n" }
 function Dehydrated($p) { $a = [int](Get-Item -LiteralPath $p -Force).Attributes; (($a -band 0x400000) -ne 0) -or (($a -band 0x1000) -ne 0) }
 function Record($k, $v) { $results[$k] = $v; Write-Host ("{0,-50} {1}" -f $k, $v) }
 function Wait-For([scriptblock] $c, [int] $s = 60) { $sw = [Diagnostics.Stopwatch]::StartNew(); while ($sw.Elapsed.TotalSeconds -lt $s) { try { if (& $c) { return [math]::Round($sw.Elapsed.TotalSeconds, 1) } } catch {}; Start-Sleep -Milliseconds 300 }; return $null }

@@ -6,7 +6,9 @@ phase starts. The specification is `cloud-client-design.md`. Decisions are in `d
 ## Phase 0 — Discovery (this delivery)
 Done: candidate audit, local-fixture proofs (bisync multi-device, CFAPI hybrid, drive
 letter, deletion safety), official client baseline, ADR-0001…0010.
-**Still open: live sandbox research (needs authorization)**
+**Live sandbox research: done 2026-12-11** (`docs/test-results/2026-12-11-phase0-live.md`). Still open: Process Monitor traces (need an elevated session) and a throughput baseline on an idle connection.
+<details><summary>Original live items</summary>
+
 - P0-L1 (R02): Authorize a *test* pCloud account or a sandbox folder; test restart, kill
   and offline; test revoked-token error codes; test a region mismatch. AC: the token is
   kept through every non-revocation failure, and revocation is detected.
@@ -18,6 +20,7 @@ letter, deletion safety), official client baseline, ADR-0001…0010.
 - P0-L4 (R08): Process Monitor/ETW notification trace of Explorer on `P:` (official
   client) compared with a CFAPI fixture root. AC: churn quantified.
 - P0-L5 (WinFsp): Admin install in a VM; mount proof; dirty-cache kill test (R03).
+</details>
 
 ## Phase 1 — Core agent
 - P1-1 Go module, CI (lint, unit tests, Windows build, `govulncheck`, license scan).
@@ -35,6 +38,7 @@ letter, deletion safety), official client baseline, ADR-0001…0010.
 ## Phase 2 — Storage (gate: H01–H04, H06 partial)
 - P2-1 Fork setup: rebase the `ondemand` commit onto an rclone v1.76.x tag; Windows-only
   build; reproducible build with checksums.
+- P2-2a Fix the hydration-completion error (`Overlapped I/O event is not in a signaled state`) seen during a recursive pin on real pCloud.
 - P2-2 **Safety patches** (ADR-0003 items 1–6), each with a regression test that
   reproduces the Phase 0 failure. AC: S-1, S-2 and S-3 from `poc/cfapi_delete_safety.ps1`
   all keep their data and pause.
@@ -51,7 +55,8 @@ letter, deletion safety), official client baseline, ADR-0001…0010.
 ## Phase 3 — Sync (gate: five-device safety, H05)
 - P3-1 Folder pairs with modes (two-way, upload-only, download-only, backup, mirror),
   overlap rejection (ADR-0004), alias remotes for MAX_PATH, `*.partial` filters.
-- P3-2 Cross-device lease, only if P0-L2 is positive; otherwise enforce single-writer.
+- P3-2 Cross-device `createfolder` lease (proven atomic, ADR-0008) around every full-mirror and folder-pair bisync run, including stale-lease breaking and renewal.
+- P3-2b Full-mirror adoption of `D:\pCloud Local Backup` (ADR-0010): dry-run report, owner approval, resync with size + SHA1.
 - P3-3 Five-device matrix (2 physical PCs plus 3 VMs is acceptable): full mirror, two
   hybrid profiles, on-demand, folder-pair device. AC: no silent loss in the scripted
   matrix; every race either becomes a conflict copy or is revision-recoverable and

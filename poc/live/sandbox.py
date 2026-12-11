@@ -33,12 +33,23 @@ def host() -> str:
     return _section().get("hostname", "api.pcloud.com")
 
 
+WRITE_METHODS = {"createfolder", "deletefolder", "deletefile", "renamefile", "copyfile"}
+
+
 def api(method: str, **params):
-    """GET https://<host>/<method>; bearer token in header (never in URL or logs)."""
+    """Call https://<host>/<method>; bearer token in header (never in URL or logs).
+    Writes use POST (as rclone does); pCloud closes the connection for GET writes."""
     url = f"https://{host()}/{method}?" + urllib.parse.urlencode(params)
-    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {_token()}"})
-    with urllib.request.urlopen(req, timeout=120) as r:
-        return json.loads(r.read())
+    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {_token()}"},
+                                 method="POST" if method in WRITE_METHODS else "GET")
+    for attempt in range(3):  # bounded retry with backoff on transport errors only
+        try:
+            with urllib.request.urlopen(req, timeout=90) as r:
+                return json.loads(r.read())
+        except (TimeoutError, OSError) as e:
+            if attempt == 2:
+                raise
+            time.sleep(10 * (attempt + 1))
 
 
 def assert_in_sandbox(folderid: int):
@@ -60,11 +71,19 @@ def assert_in_sandbox(folderid: int):
         raise RuntimeError(f"folder {folderid} is NOT inside the sandbox; refusing")
 
 
-def folder_id(path: str) -> int:
-    """id of a folder addressed relative to the sandbox via rclone."""
-    out = subprocess.run([RCLONE, "--config", str(CONF), "lsjson", "--stat", REMOTE + path],
+def entry_id(path: str) -> int:
+    """pCloud id of a file or folder addressed relative to the sandbox (lists only its parent)."""
+    parent, _, name = path.rstrip("/").rpartition("/")
+    out = subprocess.run([RCLONE, "--config", str(CONF), "lsjson", REMOTE + parent],
                          capture_output=True, text=True, check=True).stdout
-    fid = int(json.loads(out)["ID"].lstrip("d"))
+    for e in json.loads(out):
+        if e["Name"] == name:
+            return int(e["ID"].lstrip("df"))
+    raise FileNotFoundError(path)
+
+
+def folder_id(path: str) -> int:
+    fid = entry_id(path)
     assert_in_sandbox(fid)
     return fid
 

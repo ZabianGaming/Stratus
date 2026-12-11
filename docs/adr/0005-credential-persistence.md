@@ -17,6 +17,12 @@ Status: Proposed — live validation pending (R02, needs sandbox authorization).
   failures across ≥ 10 minutes with healthy network move to `authorization-required`, which
   pauses jobs and notifies — token retained until the user re-authorizes or logs out.
 - Explicit logout: drain/flag pending uploads, stop workers, then delete credentials.
+- **Live findings (2026-12-11):** a wrong-region host returns the same `2094 Invalid
+  'access_token'` as a revoked token, so on 2094 the agent probes the *other* region once before
+  declaring `authorization-required`. rclone never rewrote or cleared the config on network or
+  auth errors. Repeated invalid-token requests plus a write burst triggered a ~3-minute pCloud
+  IP-level connection block on `api.pcloud.com`: auth confirmation probes are rate-limited
+  (≥ 5 min apart, exponential to 1 h) and all agent API traffic shares one global budget.
 
 ## Alternatives
 Windows Credential Manager for the token itself: rclone cannot read it natively; would require

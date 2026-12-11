@@ -62,37 +62,38 @@ ok = all(sb.rclone("lsjson", sb.REMOTE + BASE, check=False).returncode == 0 for 
 record("R02 5 independent processes authenticated", ok)
 record("R02 config unchanged by normal runs", conf_hash() == h0)
 
-env = dict(os.environ, HTTPS_PROXY="http://127.0.0.1:9", HTTP_PROXY="http://127.0.0.1:9")
-p = rclone_with(sb.CONF, "lsjson", sb.REMOTE + BASE, env=env)
-record("R02 network down: rc", p.returncode)
-record("R02 network down: error", last_err(p))
-record("R02 network down: config unchanged (token kept)", conf_hash() == h0)
+if os.environ.get("PCS_NEGATIVE_AUTH") == "1":  # invalid-token probes can trigger pCloud IP blocks
+    env = dict(os.environ, HTTPS_PROXY="http://127.0.0.1:9", HTTP_PROXY="http://127.0.0.1:9")
+    p = rclone_with(sb.CONF, "lsjson", sb.REMOTE + BASE, env=env)
+    record("R02 network down: rc", p.returncode)
+    record("R02 network down: error", last_err(p))
+    record("R02 network down: config unchanged (token kept)", conf_hash() == h0)
 
 
-def bad_token(s):
-    t = json.loads(s["token"]); t["access_token"] = t["access_token"][::-1]; s["token"] = json.dumps(t)
+    def bad_token(s):
+        t = json.loads(s["token"]); t["access_token"] = t["access_token"][::-1]; s["token"] = json.dumps(t)
 
 
-vp = variant("badtoken", bad_token)
-vh = hashlib.sha256(vp.read_bytes()).hexdigest()
-p = rclone_with(vp, "lsjson", sb.REMOTE + BASE)
-record("R02 invalid token: rc", p.returncode)
-record("R02 invalid token: error", last_err(p))
-record("R02 invalid token: rclone rewrote/cleared config?", hashlib.sha256(vp.read_bytes()).hexdigest() != vh)
-vp.unlink()
+    vp = variant("badtoken", bad_token)
+    vh = hashlib.sha256(vp.read_bytes()).hexdigest()
+    p = rclone_with(vp, "lsjson", sb.REMOTE + BASE)
+    record("R02 invalid token: rc", p.returncode)
+    record("R02 invalid token: error", last_err(p))
+    record("R02 invalid token: rclone rewrote/cleared config?", hashlib.sha256(vp.read_bytes()).hexdigest() != vh)
+    vp.unlink()
 
-other = "eapi.pcloud.com" if sb.host() == "api.pcloud.com" else "api.pcloud.com"
-vp = variant("region", lambda s: s.__setitem__("hostname", other))
-p = rclone_with(vp, "lsjson", sb.REMOTE + BASE)
-record(f"R02 wrong region ({other}): rc", p.returncode)
-record("R02 wrong region: error", last_err(p))
-vp.unlink()
-record("R02 direct API invalid token result code",
-       __import__("urllib.request").request.urlopen(
-           f"https://{sb.host()}/userinfo?access_token=invalid", timeout=30).read()[:120].decode())
+    other = "eapi.pcloud.com" if sb.host() == "api.pcloud.com" else "api.pcloud.com"
+    vp = variant("region", lambda s: s.__setitem__("hostname", other))
+    p = rclone_with(vp, "lsjson", sb.REMOTE + BASE)
+    record(f"R02 wrong region ({other}): rc", p.returncode)
+    record("R02 wrong region: error", last_err(p))
+    vp.unlink()
+    record("R02 direct API invalid token result code",
+           __import__("urllib.request").request.urlopen(
+               f"https://{sb.host()}/userinfo?access_token=invalid", timeout=30).read()[:120].decode())
 
 # ---------- R06 createfolder atomicity ----------
-TRIALS, THREADS = 60, 4
+TRIALS, THREADS = 20, 4
 violations, errors = 0, {}
 for t in range(TRIALS):
     res, bar = [], threading.Barrier(THREADS)
@@ -111,6 +112,9 @@ for t in range(TRIALS):
     for r in res:
         if r != 0:
             errors[str(r)] = errors.get(str(r), 0) + 1
+    if sum(1 for r in res if str(r).startswith("exc:")) >= 2:
+        record("R06 aborted: network errors (possible rate limit)", res); break
+    time.sleep(2)  # be gentle with the API
 record(f"R06 createfolder race {TRIALS}x{THREADS}: trials with !=1 winner", violations)
 record("R06 createfolder loser result codes", errors)
 for t in range(TRIALS):
@@ -122,7 +126,7 @@ for i in range(3):
     src.write_bytes(f"revision content {i}\n".encode())
     sb.rclone("copyto", str(src), sb.REMOTE + f"{BASE}/rev.txt")
     time.sleep(1)
-fid = json.loads(sb.rclone("lsjson", "--stat", sb.REMOTE + f"{BASE}/rev.txt").stdout)["ID"]
+fid = sb.entry_id(f"{BASE}/rev.txt")
 revs = sb.api("listrevisions", fileid=int(fid))
 record("R06 overwrite x2 -> listrevisions result", revs.get("result"))
 record("R06 revisions retained (expect 2 older)", len(revs.get("revisions", [])))
