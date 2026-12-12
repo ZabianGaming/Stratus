@@ -79,6 +79,9 @@ attributes or offline "local.db"; on Windows it dehydrates via CFAPI.`,
 		ctx := context.Background()
 
 		if rel != "" {
+			if engine.PinnedOrUnderPinned(plat, absRoot, rel) {
+				return engine.ErrPinned
+			}
 			if err := plat.Dehydrate(ctx, absRoot, rel); err != nil {
 				return err
 			}
@@ -95,7 +98,7 @@ attributes or offline "local.db"; on Windows it dehydrates via CFAPI.`,
 			if e.IsDir || e.IsSymlink || !e.IsPlaceholder || e.OnDisk == 0 {
 				continue
 			}
-			if !e.IsClean() {
+			if !e.IsClean() || engine.PinnedOrUnderPinned(plat, absRoot, e.RelPath) {
 				skipped++
 				continue
 			}

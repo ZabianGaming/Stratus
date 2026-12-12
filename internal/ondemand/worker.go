@@ -204,3 +204,9 @@ func (w *Worker) Unregister(ctx context.Context) error {
 	}
 	return nil
 }
+
+// Free dehydrates one clean, synchronized file to reclaim space. The engine
+// refuses dirty, open and pinned files; the cloud copy is never touched.
+func (w *Worker) Free(ctx context.Context, relPath string) error {
+	return w.call(ctx, "ondemand/free", map[string]string{"rel_path": relPath}, nil)
+}

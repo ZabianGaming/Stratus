@@ -2,6 +2,7 @@ package ondemand
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -21,6 +22,9 @@ type noopPlatform struct {
 }
 
 func (noopPlatform) VolumeSerial(string) (uint64, error) { return 42, nil }
+
+// Stat: nothing is pinned in this stub (pcs P-06 checks pins before freeing).
+func (*noopPlatform) Stat(string, string) (cfapi.Entry, error) { return cfapi.Entry{}, os.ErrNotExist }
 
 func (p *noopPlatform) Hydrate(_ context.Context, _, relPath string) error {
 	p.hydrated = append(p.hydrated, relPath)

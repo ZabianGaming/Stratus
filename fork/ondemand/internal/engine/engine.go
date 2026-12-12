@@ -352,7 +352,11 @@ func (e *Engine) consumeStaleFetch(relPath string) bool {
 
 // Dehydrate releases on-disk bytes of a clean synchronized file through the active platform.
 func (e *Engine) Dehydrate(ctx context.Context, relPath string) error {
-	return e.platform.Dehydrate(ctx, e.cfg.LocalPath, NormalizeRelPath(relPath))
+	rel := NormalizeRelPath(relPath)
+	if e.pinnedOrUnderPinned(rel) {
+		return ErrPinned
+	}
+	return e.platform.Dehydrate(ctx, e.cfg.LocalPath, rel)
 }
 
 // DehydrateAll releases on-disk bytes for all clean synchronized placeholder files under the sync root.
@@ -365,7 +369,7 @@ func (e *Engine) DehydrateAll(ctx context.Context) (freed, skipped int, err erro
 		if ent.IsDir || ent.IsSymlink || !ent.IsPlaceholder || ent.OnDisk == 0 {
 			continue
 		}
-		if !ent.IsClean() {
+		if !ent.IsClean() || ent.Pin == replica.PinPinned || e.pinnedOrUnderPinned(ent.RelPath) {
 			skipped++
 			continue
 		}

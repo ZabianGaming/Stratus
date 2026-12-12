@@ -26,6 +26,8 @@ var (
 	ErrPartialContent = errors.New("replica: file is not fully hydrated on disk")
 	// ErrBusy is returned when another process or handle holds a conflicting lock on a local file.
 	ErrBusy = errors.New("replica: local file is in use")
+	// ErrPinned is returned when freeing space would evict pinned content (pcs P-06).
+	ErrPinned = errors.New("replica: file is set to always keep on this device; unpin it to free space")
 	// ErrRangeUnsupported is returned when the remote backend does not honor byte-range reads.
 	ErrRangeUnsupported = errors.New("replica: remote backend does not honor byte-range reads")
 )

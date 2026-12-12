@@ -222,3 +222,38 @@ func TestApproveDeletesQueuesFullPass(t *testing.T) {
 	_, full := r.eng.drainRemoteChanges()
 	assert.True(t, full, "approval did not request a full pass")
 }
+
+// pcs P-06: freeing space never evicts pinned ("always keep") content.
+func TestFreeRefusesPinnedFiles(t *testing.T) {
+	ctx := context.Background()
+	f, err := fs.NewFs(ctx, ":memory:pcs-free-pinned")
+	require.NoError(t, err)
+	now := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
+	putRemoteFile(t, f, "keep.txt", []byte("keep"), now)
+	putRemoteFile(t, f, "dir/inner.txt", []byte("inner"), now)
+	putRemoteFile(t, f, "loose.txt", []byte("loose"), now)
+	plat := newFakePlatform()
+	localRoot := filepath.Join(t.TempDir(), "root")
+	eng, err := newTestEngine(t, ":memory:pcs-free-pinned", plat, f, localRoot, filepath.Join(t.TempDir(), "state"), nil)
+	require.NoError(t, err)
+	defer func() { _ = eng.Close() }()
+	require.NoError(t, plat.EnsureRegistered(ctx, cfapi.Registration{Path: localRoot, RootID: "r1"}))
+	require.NoError(t, eng.SyncOnce(ctx))
+	for _, rel := range []string{"keep.txt", "dir/inner.txt", "loose.txt"} {
+		require.NoError(t, eng.Hydrate(ctx, rel))
+	}
+	plat.setPin("keep.txt", cfapi.PinPinned)
+	plat.setPin("dir", cfapi.PinPinned)
+
+	assert.ErrorIs(t, eng.Dehydrate(ctx, "keep.txt"), ErrPinned)
+	assert.ErrorIs(t, eng.Dehydrate(ctx, "dir/inner.txt"), ErrPinned, "file under a pinned folder")
+	freed, skipped, err := eng.DehydrateAll(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, 1, freed)
+	assert.Equal(t, 2, skipped)
+	for _, rel := range []string{"keep.txt", "dir/inner.txt"} {
+		st, err := plat.Stat(localRoot, rel)
+		require.NoError(t, err)
+		assert.Greater(t, st.OnDisk, int64(0), "%s evicted", rel)
+	}
+}

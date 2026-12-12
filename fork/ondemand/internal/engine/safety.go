@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/rclone/rclone/cmd/ondemand/internal/remote"
+	"github.com/rclone/rclone/cmd/ondemand/internal/replica"
 	"github.com/rclone/rclone/fs"
 )
 
@@ -206,4 +207,24 @@ func (e *Engine) fullSyncInterval() time.Duration {
 		return e.cfg.FullSyncInterval
 	}
 	return DefaultFullSyncInterval
+}
+
+// ErrPinned: freeing space never evicts pinned content (pcs P-06).
+var ErrPinned = replica.ErrPinned
+
+// pinnedOrUnderPinned reports whether rel or any ancestor folder is pinned.
+// Used by user-facing "free space" paths only; explicit unpin and corrupt-data
+// repair dehydrate through the platform directly.
+func (e *Engine) pinnedOrUnderPinned(rel string) bool {
+	return PinnedOrUnderPinned(e.platform, e.cfg.LocalPath, rel)
+}
+
+// PinnedOrUnderPinned is the platform-level form, for the offline `free` command.
+func PinnedOrUnderPinned(plat replica.Platform, root, rel string) bool {
+	for p := NormalizeRelPath(rel); p != "" && p != "."; p = path.Dir(p) {
+		if st, err := plat.Stat(root, p); err == nil && st.Pin == replica.PinPinned {
+			return true
+		}
+	}
+	return false
 }
