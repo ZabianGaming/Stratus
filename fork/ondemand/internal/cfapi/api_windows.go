@@ -204,6 +204,22 @@ type protectedFile struct {
 	h         windows.Handle
 	event     windows.Handle
 	offset    int64
+	// ov is heap-allocated and owned by the handle. An OVERLAPPED must not live on
+	// a goroutine stack: the kernel writes completion status to its address, and
+	// Go may move the stack while the I/O is pending (pcs patch P-01).
+	ov *windows.Overlapped
+}
+
+// overlapped resets and returns the handle's OVERLAPPED for a new operation at offset.
+func (f *protectedFile) overlapped(offset int64) (*windows.Overlapped, error) {
+	if err := windows.ResetEvent(f.event); err != nil {
+		return nil, err
+	}
+	if f.ov == nil {
+		f.ov = new(windows.Overlapped)
+	}
+	*f.ov = windows.Overlapped{Offset: uint32(offset), OffsetHigh: uint32(offset >> 32), HEvent: f.event}
+	return f.ov, nil
 }
 
 func openProtected(path string, flags CF_OPEN_FILE_FLAGS) (*protectedFile, error) {
@@ -233,19 +249,15 @@ func (f *protectedFile) ReadContext(ctx context.Context, p []byte) (int, error) 
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
-	if err := windows.ResetEvent(f.event); err != nil {
+	// CfOpenFileWithOplock returns an asynchronous handle even for ordinary files.
+	ov, err := f.overlapped(f.offset)
+	if err != nil {
 		return 0, err
 	}
-	// CfOpenFileWithOplock returns an asynchronous handle even for ordinary files.
-	ov := windows.Overlapped{
-		Offset:     uint32(f.offset),
-		OffsetHigh: uint32(f.offset >> 32),
-		HEvent:     f.event,
-	}
 	var n uint32
-	err := windows.ReadFile(f.h, p, &n, &ov)
+	err = windows.ReadFile(f.h, p, &n, ov)
 	if errors.Is(err, windows.ERROR_IO_PENDING) {
-		n, err = waitOverlapped(ctx, f.h, &ov)
+		n, err = waitOverlapped(ctx, f.h, ov)
 	}
 	f.offset += int64(n)
 	if errors.Is(err, windows.ERROR_HANDLE_EOF) {
@@ -272,7 +284,14 @@ func (f *protectedFile) Close() error {
 	return err
 }
 
+// testHookWaitOverlapped lets tests run code (e.g. force a stack move) while an
+// overlapped operation is in flight.
+var testHookWaitOverlapped func()
+
 func waitOverlapped(ctx context.Context, h windows.Handle, ov *windows.Overlapped) (uint32, error) {
+	if testHookWaitOverlapped != nil {
+		testHookWaitOverlapped()
+	}
 	for {
 		status, err := windows.WaitForSingleObject(ov.HEvent, 100)
 		if err != nil {

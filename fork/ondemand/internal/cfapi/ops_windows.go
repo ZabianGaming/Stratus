@@ -828,10 +828,13 @@ func (WindowsPlatform) Hydrate(ctx context.Context, rootPath, relPath string) er
 	if !cur.IsPlaceholder || cur.IsDir || cur.IsFullyHydrated() {
 		return nil
 	}
-	ov := windows.Overlapped{HEvent: pf.event}
-	err = CfHydratePlaceholder(pf.h, 0, cur.Size, CF_HYDRATE_FLAG_NONE, &ov)
+	ov, err := pf.overlapped(0)
+	if err != nil {
+		return err
+	}
+	err = CfHydratePlaceholder(pf.h, 0, cur.Size, CF_HYDRATE_FLAG_NONE, ov)
 	if errors.Is(err, windows.ERROR_IO_PENDING) {
-		_, err = waitOverlapped(ctx, pf.h, &ov)
+		_, err = waitOverlapped(ctx, pf.h, ov)
 	}
 	return err
 }
@@ -867,10 +870,13 @@ func (WindowsPlatform) Dehydrate(ctx context.Context, rootPath, relPath string) 
 				return err
 			}
 		}
-		ov := windows.Overlapped{HEvent: pf.event}
-		err = CfDehydratePlaceholder(pf.h, 0, -1, CF_DEHYDRATE_FLAG_NONE, &ov)
+		ov, oerr := pf.overlapped(0)
+		if oerr != nil {
+			return oerr
+		}
+		err = CfDehydratePlaceholder(pf.h, 0, -1, CF_DEHYDRATE_FLAG_NONE, ov)
 		if errors.Is(err, windows.ERROR_IO_PENDING) {
-			_, err = waitOverlapped(ctx, pf.h, &ov)
+			_, err = waitOverlapped(ctx, pf.h, ov)
 		}
 		if err != nil {
 			return wrapBusy(err)
