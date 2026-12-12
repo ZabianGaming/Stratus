@@ -1,6 +1,6 @@
 # ADR-0007: Cache and eviction policy
 
-Status: Proposed.
+Status: **Accepted, corrected in Phase 2 (2026-12-11)**.
 
 ## Decision
 - Pinned content and full-mirror roots are never evicted automatically.
@@ -13,3 +13,11 @@ Status: Proposed.
 - Engine state, temp buffers, logs and SQLite live under `%LOCALAPPDATA%\PcloudSync`, never
   inside a synced tree.
 - Changing policy or freeing space never deletes remote data (proven for unpin/free).
+
+## Phase 2 correction
+- The engine has **no automatic LRU eviction on Windows**: `--cache-max-size` only bounds
+  transfer buffers there (eviction exists only in the Linux FUSE platform). Space is freed
+  by explicit unpin (`online-only` policy), `free`, or Windows Storage Sense (which honours
+  pins). An agent-driven LRU over `rc ondemand/free` is a Phase 5 candidate.
+- Proven on real CFAPI: `free` refuses dirty, open and (after fork P-06) pinned files.
+- Space forecast implemented for `keep` policies: need + 5% + 256 MiB must be free.

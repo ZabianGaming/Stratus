@@ -56,3 +56,15 @@ Each device runs **one storage mode for its main namespace**:
 - On full-mirror devices, bisync reconciles on a schedule and when the local watcher
   or pCloud events trigger it. Changes made on other devices arrive with a delay of
   seconds to minutes, not instantly.
+
+## Phase 2 implementation (2026-12-11)
+- `internal/drive`: per-user DOS-device mapping (same as `subst`), created by the agent at
+  start, idempotent, never takes a letter in use; `P` is refused in configuration.
+- `internal/cfroot`: refuses drive roots and folders inside another provider's sync root.
+- Hybrid/on-demand roots run as supervised `pcs-rclone ondemand` workers with
+  `--root-sentinel .pcs-root`; folder policies via `internal/policy`.
+- Optional cloud-only drive: `internal/mount` (official rclone + WinFsp, own letter).
+- **Limitation found:** Windows `tar.exe` (bsdtar) rejects subst/DOS-device drives
+  (`GetVolumePathName failed: 123`). PowerShell archive cmdlets and Explorer work. Users
+  of tar-like tools should use the real folder path. Elevated-process visibility and
+  reboot behaviour remain to be tested (H02).

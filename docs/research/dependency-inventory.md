@@ -11,6 +11,13 @@ Binaries live outside Git (see `.gitignore`). Go module hashes are pinned in `go
 | go.etcd.io/bbolt | v1.5.1 | MIT | state store (ADR-0011) |
 | golang.org/x/vuln (govulncheck, tool only) | v1.10.0 | BSD-3-Clause | CI scan |
 
+## Engines (Phase 2)
+| Component | Version / ref | License | Use |
+|---|---|---|---|
+| rclone source | tag v1.76.1, commit `90b51bb9bccc1df9ab0edb9524b30345315ab00b` (shallow clone in `.tools/`) | MIT | base for pcs-rclone |
+| pcs-rclone | v1.76.1 + `fork/ondemand` (import of `alan16742/rclone@0f02a321`, patches P-01…) built by `fork/build.sh`; SHA-256 printed per build | MIT | CFAPI engine |
+| rclone (official binary) | v1.76.1 (checksum below) | MIT | bisync, mount |
+
 ## Phase 0 proofs and engines
 
 | Dependency | Version / ref | Source | SHA256 | License | Use |

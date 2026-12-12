@@ -39,6 +39,9 @@
 - rclone-backed tests use `.poc-fixtures/bin/rclone.exe` or `PCS_RCLONE`, and skip if
   it is absent.
 - The race detector needs cgo; CI runs `go test -race`.
+- Fork suite: `bash fork/build.sh test`. Real-CFAPI agent tests (`internal/ondemand`,
+  `internal/policy`, `cmd/pcs-agent` e2e) need `.tools/out/pcs-rclone.exe` and skip without it.
+- Live engine check (sandbox only): `python -u poc/live/p2_ondemand_live.py`.
 - E2E tests set `PCS_HOME`, which also suffixes the pipe and mutex names, so they never
   collide with a real agent.
 
@@ -51,3 +54,8 @@
 
 - Task Scheduler omits the default `RunLevel` (`LeastPrivilege`) when exporting a task.
   Assert that `HighestAvailable` is absent instead.
+
+- Windows `tar.exe` cannot read subst/DOS-device drives; use real paths or PowerShell
+  archive cmdlets in harnesses.
+- A test stub that embeds a nil interface (e.g. `cfapi.LocalPlatform`) panics when new
+  code calls a method it doesn't override; give stubs explicit methods.

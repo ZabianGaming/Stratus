@@ -1,6 +1,6 @@
 # ADR-0003: Fork and harden the `rclone ondemand` CFAPI engine
 
-Status: **Accepted** by owner 2026-12-11 (we maintain the fork; upstream author does not plan to). Scope narrowed by ADR-0002: hybrid and on-demand devices only.
+Status: **Accepted and implemented (Phase 2, 2026-12-11)**. Owner accepted maintaining the fork. Scope narrowed by ADR-0002: hybrid and on-demand devices only. Patches and evidence: `fork/PATCHES.md`, `docs/test-results/2026-12-11-phase2.md`.
 
 ## Context
 `alan16742/rclone@0f02a321` passed 9/9 hybrid checks but failed fail-closed safety: a missing
@@ -30,3 +30,15 @@ audit in Phase 2 finds structural problems (planner correctness, store corruptio
 ## Consequences
 Maintenance ownership of ~10–12k lines of Windows-relevant Go. Rebase cost per rclone release.
 Mitigated by keeping the fork confined to `cmd/ondemand` and by our own test suite.
+
+## Implementation (Phase 2)
+- The upstream fork is a single squashed commit of the whole tree. We keep only
+  `cmd/ondemand` as `fork/ondemand/` (verbatim import commit, then our patches) and assemble
+  it into a pinned rclone release checkout with `fork/build.sh`, plus a minimal `main`
+  (`fork/pcsrclone`). No upstream file is modified, so new rclone releases are a re-pin.
+- Patches P-01…P-06 landed, each with a regression test that fails on the import
+  (`fork/PATCHES.md`). Items 1–5 of the decision are done (item 5 as a 15-minute full
+  reconcile plus full retry, not a persisted `diffid`). Item 6 (remove Linux code) is
+  deferred to Phase 5.
+- Two bugs found beyond Phase 0: the hydration error was a stack-allocated OVERLAPPED
+  (memory-safety bug), and `free` evicted pinned files.

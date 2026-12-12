@@ -10,8 +10,11 @@ global instructions wherever the two differ.
   `docs/test-results/`.
 - Plan: `ROADMAP.md`. Tests: `TEST_PLAN.md`. Dependencies: `docs/research/dependency-inventory.md`.
 - Disposable proofs: `poc/`. Their fixtures go in `.poc-fixtures/` (git-ignored).
-- Current phase: **Phase 1 complete (agent core).** Next: Phase 2 (storage: fork setup
-  and safety patches).
+- Current phase: **Phase 2 complete (storage).** Next: Phase 3 (sync: folder pairs,
+  bisync full mirror with the lease, five-device matrix).
+- Fork: edit only `fork/ondemand/`. Every change gets a regression test and a row in
+  `fork/PATCHES.md`. Build and test with `bash fork/build.sh test` (also run by
+  `scripts/check.sh`). Never edit the pinned checkout in `.tools/` by hand.
 - Code: `cmd/pcs-agent` (entry point), `internal/*` (one package per concern). Toolchain:
   `. scripts/goenv.sh`. Full check: `bash scripts/check.sh`. Live tests are opt-in:
   `PCS_LIVE=1` (sandbox only), `PCS_LIVE_TASK=1` (throwaway scheduled task).

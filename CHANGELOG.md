@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased — Phase 2 storage (2026-12-11)
+- Forked the `ondemand` CFAPI engine into `fork/` (verbatim import + patches, assembled onto
+  rclone v1.76.1 by `fork/build.sh`). Patches: P-01 OVERLAPPED memory-safety fix (the
+  Phase 0 hydration error), P-02 root inspection and upstream e2e fix, P-03 fail-closed
+  deletion safety (missing root, sentinel, thresholds with review/approve, `.partial`
+  exclusion), P-04 15-minute full reconcile, P-05 full retry and approval wake, P-06 never
+  free pinned files.
+- Agent: hybrid/on-demand roots as supervised engine workers (loopback rc with per-launch
+  credentials), root validation, stable drive letters, folder policies with desired-vs-actual
+  report, `approve-deletes` and `policy-report` commands, optional cloud-only mount.
+- Proofs: live sandbox engine run (12/12), cache safety, adoption without transfer,
+  archive tools through the drive letter (Windows `tar.exe` limitation recorded).
+
 ## Unreleased — Phase 1 agent core (2026-12-11)
 - Added the Go agent `pcs-agent` (keeper + core): credential custody (rclone-compatible
   encrypted config, DPAPI key, backups, corruption recovery, `credhelper`), auth state

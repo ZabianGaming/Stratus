@@ -40,6 +40,10 @@ lease manager (planned P3-2) was built early and tested live.
 - P1-5 Named-pipe IPC (ADR-0009). AC: another user and a remote client are rejected.
 
 ## Phase 2 — Storage (gate: H01–H04, H06 partial)
+**Done 2026-12-11** (`docs/test-results/2026-12-11-phase2.md`): fork set up and patched
+(P-01…P-06), hydration error fixed, safety patches proven on fixtures and live, policies,
+stable path, cache safety, adoption proof, optional mount. Open: fork Linux-code removal
+(Phase 5), H02 elevated/reboot/Office checks, large-scale adoption timing.
 - P2-1 Fork setup: rebase the `ondemand` commit onto an rclone v1.76.x tag; Windows-only
   build; reproducible build with checksums.
 - P2-2a Fix the hydration-completion error (`Overlapped I/O event is not in a signaled state`) seen during a recursive pin on real pCloud.

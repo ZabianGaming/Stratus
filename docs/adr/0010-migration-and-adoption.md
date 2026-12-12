@@ -28,7 +28,7 @@ Status: Proposed. Owner inventory 2026-12-11: ~350 GB / ~85k files, currently ac
 - The official client keeps `P:` until every device has cut over; neither client syncs the same local folder.
 
 ## Open
-- Where existing bytes live determines whether adoption is "local files → placeholders in place"
-  (needs H07 proof that the engine can convert existing full files into in-sync placeholders
-  without re-download) or "fresh hydration from cloud" (download cost).
+- H07 proved for hybrid roots (Phase 2): existing local copies become in-sync placeholders
+  in place, verified by hash, with no transfer; differing files keep both versions. Scale
+  (350 GB) is bounded by local hashing speed and is untested.
 - Official client cache (CBFS) content is not reusable.

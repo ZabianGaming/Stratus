@@ -23,8 +23,9 @@ flowchart TD
 |---|---|---|
 | Transport, OAuth, hashes, events | rclone v1.76.x | REUSE |
 | Full mirror and folder pairs | `rclone bisync` plus the agent's lease and guards | REUSE + thin BUILD |
-| Hybrid / on-demand | `rclone ondemand` CFAPI engine | FORK + safety patches |
-| Cloud-only drive | `rclone mount` + WinFsp | REUSE (optional) |
+| Hybrid / on-demand | `pcs-rclone ondemand` (fork/ondemand on rclone v1.76.1) | FORK, patches P-01…P-06 |
+| Cloud-only drive | `rclone mount` + WinFsp (`internal/mount`) | REUSE (optional) |
+| Stable path, root checks, policies | `internal/drive`, `internal/cfroot`, `internal/policy` | BUILD |
 | Supervisor, policy, lease, guards, IPC, credentials | `pcs-agent` (Go): `cmd/pcs-agent`, `internal/*` | BUILD (Phase 1 core done) |
 | State store | bbolt (ADR-0011) | REUSE |
 | GUI / tray | decided in Phase 4 | TBD |
