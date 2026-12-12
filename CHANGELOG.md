@@ -12,6 +12,9 @@
   cleared), a file held open by another program (retried instead of "needs first sync"),
   a network outage, and damaged sync history (falls back to bisync's backup listings).
 - Fork P-09: Linux-only files removed (binary unchanged).
+- The agent (keeper and core) runs at below-normal CPU, low I/O and low memory priority;
+  every process it starts (bisync, Cloud Files engine, mounts) inherits all three, so games
+  and other foreground programs always come first. The tray and dashboard stay normal.
 - Fault-injection tests, live matrix scenario S7, scaling benchmark (85k files: 1.6 s
   local work per no-change check) and `scripts/soak.ps1`
   (`docs/test-results/2026-12-12-phase5.md`).

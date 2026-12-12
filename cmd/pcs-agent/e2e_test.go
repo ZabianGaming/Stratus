@@ -158,6 +158,15 @@ func TestKeeperRestartsCoreAndLeavesNoOrphans(t *testing.T) {
 		t.Fatalf("second keeper: err=%v out=%q", err, out)
 	}
 
+	// The core runs below normal so games and foreground programs come first.
+	if h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(s.PID)); err == nil {
+		class, _ := windows.GetPriorityClass(h)
+		windows.CloseHandle(h)
+		if class != windows.BELOW_NORMAL_PRIORITY_CLASS {
+			t.Fatalf("core priority class %#x, want below normal", class)
+		}
+	}
+
 	// Kill the core: the keeper must bring it back within 15 s.
 	first := s.PID
 	p, _ := os.FindProcess(first)

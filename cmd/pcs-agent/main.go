@@ -14,6 +14,8 @@ package main
 import (
 	"fmt"
 	"os"
+
+	"pcloudsync/internal/lowprio"
 )
 
 var version = "0.1.0-dev"
@@ -30,8 +32,10 @@ func main() {
 	var code int
 	switch os.Args[1] {
 	case "run":
+		lowprio.Self() // background work yields to games and other foreground programs
 		code = keeper()
 	case "core":
+		lowprio.Self()
 		code = core()
 	case "status":
 		code = statusCmd()
