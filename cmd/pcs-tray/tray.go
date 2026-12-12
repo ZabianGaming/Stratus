@@ -40,7 +40,7 @@ func openDashboard(tab string) {
 
 func onReady() {
 	systray.SetIcon(cloudIcon("agent-down"))
-	systray.SetTooltip("pCloud Sync")
+	systray.SetTooltip("Stratus")
 	mState := systray.AddMenuItem("Checking…", "")
 	mState.Disable()
 	mReason := systray.AddMenuItem("", "")
@@ -86,7 +86,7 @@ func onReady() {
 		if label == "" {
 			label = state
 		}
-		systray.SetTooltip(truncate("pCloud Sync: "+label, 120))
+		systray.SetTooltip(truncate("Stratus: "+label, 120))
 		mState.SetTitle(label)
 		if reason != "" {
 			mReason.SetTitle(truncate(reason, 80))

@@ -17,7 +17,7 @@ import (
 //go:embed ui/index.html
 var indexHTML string
 
-const windowTitle = "pCloud Sync"
+const windowTitle = "Stratus"
 
 // runWindow shows the dashboard. One window per user; a second launch brings
 // the existing one forward. Closing it ends this process and frees WebView2.

@@ -15,13 +15,17 @@ import (
 )
 
 const (
-	Name     = `PcloudSync Agent`
-	TrayName = `PcloudSync Tray`
+	Name     = `Stratus Agent`
+	TrayName = `Stratus Tray`
+
+	// Names used before the Stratus rename (Phase 6); the installer removes them.
+	LegacyName     = `PcloudSync Agent`
+	LegacyTrayName = `PcloudSync Tray`
 )
 
 const tmpl = `<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>pCloud Sync agent (per-user)</Description></RegistrationInfo>
+  <RegistrationInfo><Description>Stratus agent (per-user)</Description></RegistrationInfo>
   <Triggers>
     <LogonTrigger><Enabled>true</Enabled><UserId>{{SID}}</UserId><Delay>PT10S</Delay></LogonTrigger>
   </Triggers>
