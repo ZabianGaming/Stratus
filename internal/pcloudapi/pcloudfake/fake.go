@@ -150,3 +150,15 @@ func (f *Cloud) Children(id uint64) []string {
 	}
 	return out
 }
+
+// Find returns the id of the first folder named name.
+func (f *Cloud) Find(name string) (uint64, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, c := range f.folders {
+		if c.name == name && c.id != 0 {
+			return c.id, true
+		}
+	}
+	return 0, false
+}

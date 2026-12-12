@@ -467,9 +467,10 @@ func TestAgentRunsFolderPair(t *testing.T) {
 	if fake.Count("createfolder") < 2 {
 		t.Fatalf("runs did not take the lease (createfolder calls: %d)", fake.Count("createfolder"))
 	}
-	if fake.Count("deletefolderrecursive") < 2 {
-		t.Fatal("leases not released")
-	}
+	waitFor(t, 30*time.Second, "leases released after each run", func() bool {
+		id, ok := fake.Find("leases")
+		return ok && len(fake.Children(id)) == 0 && fake.Count("deletefolderrecursive") >= 2
+	})
 }
 
 func tail(s string, n int) string {
