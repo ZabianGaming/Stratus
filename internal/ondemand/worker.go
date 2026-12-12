@@ -5,23 +5,15 @@
 package ondemand
 
 import (
-	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"net"
-	"net/http"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
-	"syscall"
 	"time"
+
+	"pcloudsync/internal/rcproc"
 )
 
 // Root is one configured hybrid/on-demand namespace.
@@ -43,41 +35,7 @@ type Worker struct {
 	LogDir          string
 	PasswordCommand []string
 
-	mu             sync.Mutex
-	rcPort         int
-	rcUser, rcPass string
-}
-
-func randHex(n int) string {
-	b := make([]byte, n)
-	rand.Read(b)
-	return hex.EncodeToString(b)
-}
-
-func freePort() int {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return 0
-	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port
-}
-
-func quote(parts []string) string {
-	out := make([]string, len(parts))
-	for i, p := range parts {
-		if strings.ContainsAny(p, " \"") {
-			p = `"` + strings.ReplaceAll(p, `"`, `""`) + `"`
-		}
-		out[i] = p
-	}
-	return strings.Join(out, " ")
-}
-
-func (w *Worker) rcCreds() (string, string) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.rcUser, w.rcPass
+	proc rcproc.Proc
 }
 
 func (w *Worker) sentinel() string {
@@ -90,14 +48,9 @@ func (w *Worker) sentinel() string {
 // Command builds the engine process for one launch, with a fresh rc port and
 // fresh rc credentials.
 func (w *Worker) Command(ctx context.Context) *exec.Cmd {
-	w.mu.Lock()
-	w.rcPort, w.rcUser, w.rcPass = freePort(), "pcs", randHex(24)
-	port, user, pass := w.rcPort, w.rcUser, w.rcPass
-	w.mu.Unlock()
-	args := []string{"--config", w.Config, "--ask-password=false", "--password-command", quote(w.PasswordCommand),
-		"ondemand", w.Remote, w.Local, "--state-dir", w.StateDir, "--no-shell",
+	w.proc.Bin, w.proc.Config, w.proc.PasswordCommand = w.Bin, w.Config, w.PasswordCommand
+	args := []string{"ondemand", w.Remote, w.Local, "--state-dir", w.StateDir, "--no-shell",
 		"--root-sentinel", w.sentinel(),
-		"--rc", "--rc-addr", "127.0.0.1:" + strconv.Itoa(port),
 		"--log-file", filepath.Join(w.LogDir, "ondemand-"+w.Name+".log"), "--log-level", "INFO"}
 	if w.MaxDelete > 0 {
 		args = append(args, "--max-delete", strconv.Itoa(w.MaxDelete))
@@ -105,49 +58,11 @@ func (w *Worker) Command(ctx context.Context) *exec.Cmd {
 	if w.MaxDeletePercent > 0 {
 		args = append(args, "--max-delete-percent", strconv.Itoa(w.MaxDeletePercent))
 	}
-	cmd := exec.CommandContext(ctx, w.Bin, args...)
-	env := []string{}
-	for _, e := range os.Environ() {
-		k, _, _ := strings.Cut(e, "=")
-		switch strings.ToUpper(k) {
-		case "RCLONE_CONFIG_PASS", "RCLONE_PASSWORD_COMMAND", "RCLONE_CONFIG", "RCLONE_RC_USER", "RCLONE_RC_PASS", "RCLONE_RC_NO_AUTH":
-			continue
-		}
-		env = append(env, e)
-	}
-	cmd.Env = append(env, "RCLONE_RC_USER="+user, "RCLONE_RC_PASS="+pass)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
-	return cmd
+	return w.proc.Command(ctx, args...)
 }
 
 func (w *Worker) call(ctx context.Context, method string, params, out any) error {
-	w.mu.Lock()
-	port, user, pass := w.rcPort, w.rcUser, w.rcPass
-	w.mu.Unlock()
-	if port == 0 {
-		return errors.New("ondemand: worker not started")
-	}
-	body, _ := json.Marshal(params)
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:"+strconv.Itoa(port)+"/"+method, bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.SetBasicAuth(user, pass)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("ondemand rc %s: HTTP %d", method, resp.StatusCode)
-	}
-	if out == nil {
-		return nil
-	}
-	return json.NewDecoder(resp.Body).Decode(out)
+	return w.proc.Call(ctx, "ondemand/"+strings.TrimPrefix(method, "ondemand/"), params, out)
 }
 
 // DeletesBlocked mirrors the fork's status field (P-03).

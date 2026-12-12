@@ -23,7 +23,7 @@ func TestCommandKeepsRCCredentialsOffTheCommandLine(t *testing.T) {
 			t.Errorf("missing %q in %s", want, line)
 		}
 	}
-	user, pass := w.rcCreds()
+	user, pass := w.proc.Creds()
 	if len(pass) < 20 || strings.Contains(line, pass) || strings.Contains(line, "--rc-no-auth") {
 		t.Fatalf("rc credentials unsafe: %s", line)
 	}
@@ -35,9 +35,9 @@ func TestCommandKeepsRCCredentialsOffTheCommandLine(t *testing.T) {
 	if !sawUser || !sawPass {
 		t.Fatal("rc credentials not passed through the environment")
 	}
-	_, pass2 := w.rcCreds()
+	_, pass2 := w.proc.Creds()
 	w.Command(context.Background())
-	if _, p3 := w.rcCreds(); p3 == pass2 {
+	if _, p3 := w.proc.Creds(); p3 == pass2 {
 		t.Fatal("rc password not rotated per launch")
 	}
 }
@@ -102,9 +102,7 @@ func TestWorkerRunsAndReportsStatus(t *testing.T) {
 		t.Fatal("sentinel projected locally")
 	}
 	// Wrong credentials are rejected by the engine's rc server.
-	w.mu.Lock()
-	w.rcPass = "wrong"
-	w.mu.Unlock()
+	w.proc.SetPass("wrong")
 	if _, err := w.Status(context.Background()); err == nil {
 		t.Fatal("rc accepted a wrong password")
 	}

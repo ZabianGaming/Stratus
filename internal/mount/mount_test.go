@@ -1,0 +1,121 @@
+package mount
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"pcloudsync/internal/drive"
+	"pcloudsync/internal/rcloneconf"
+)
+
+func TestCommandIsCloudOnlyVFSMount(t *testing.T) {
+	w := &Worker{Mount: Mount{Name: "cloud", Remote: "pcs:", Letter: "K"}, Bin: "rclone.exe",
+		Config: `C:\x\rclone.conf`, CacheDir: `C:\x\vfs\cloud`, LogDir: `C:\x\logs`, PasswordCommand: []string{"pcs-agent.exe", "credhelper"}}
+	line := strings.Join(w.Command(context.Background()).Args, " ")
+	for _, want := range []string{"mount pcs: K:", "--vfs-cache-mode full", `--cache-dir C:\x\vfs\cloud`,
+		"--vfs-cache-max-size", "--rc-addr 127.0.0.1:", "--exclude *.partial"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("missing %q in %s", want, line)
+		}
+	}
+	if _, p := w.proc.Creds(); strings.Contains(line, p) {
+		t.Fatal("rc password on the command line")
+	}
+}
+
+func TestValidateRejectsUnsafeLetters(t *testing.T) {
+	for _, l := range []string{"", "P", "p", "C", "1"} {
+		if err := (Mount{Name: "m", Remote: "pcs:", Letter: l}).Validate(); err == nil {
+			t.Errorf("letter %q accepted", l)
+		}
+	}
+}
+
+func freeLetter() string {
+	for c := 'Y'; c >= 'H'; c-- {
+		if _, err := os.Stat(string(c) + `:\`); err != nil {
+			if _, err := drive.Target(string(c)); err == drive.ErrNotMapped {
+				return string(c)
+			}
+		}
+	}
+	return ""
+}
+
+// TestMountServesAndWritesThrough mounts a local-folder remote with the
+// official rclone + WinFsp, reads and writes through the drive letter, and
+// checks the letter disappears when the process dies.
+func TestMountServesAndWritesThrough(t *testing.T) {
+	bin, _ := filepath.Abs("../../.poc-fixtures/bin/rclone.exe")
+	if _, err := os.Stat(bin); err != nil {
+		t.Skip("official rclone not available")
+	}
+	if _, err := os.Stat(`C:\Program Files (x86)\WinFsp\bin\winfsp-x64.dll`); err != nil {
+		t.Skip("WinFsp not installed")
+	}
+	letter := freeLetter()
+	if letter == "" {
+		t.Skip("no free letter")
+	}
+	dir := t.TempDir()
+	remote := filepath.Join(dir, "remote")
+	os.MkdirAll(remote, 0o755)
+	os.WriteFile(filepath.Join(remote, "hello.txt"), []byte("from cloud"), 0o600)
+	enc, _ := rcloneconf.Encrypt([]byte("[fx]\ntype = alias\nremote = "+remote+"\n"), "Mount-Pass")
+	conf := filepath.Join(dir, "rclone.conf")
+	os.WriteFile(conf, enc, 0o600)
+	helper := filepath.Join(dir, "pw.cmd")
+	os.WriteFile(helper, []byte("@echo off\r\necho Mount-Pass\r\n"), 0o600)
+	w := &Worker{Mount: Mount{Name: "fx", Remote: "fx:", Letter: letter, CacheMaxSize: "1G"}, Bin: bin, Config: conf,
+		CacheDir: filepath.Join(dir, "vfs"), LogDir: dir, PasswordCommand: []string{helper}}
+	ctx, cancel := context.WithCancel(context.Background())
+	cmd := w.Command(ctx)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { cancel(); cmd.Wait() }()
+
+	root := letter + `:\`
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		if b, err := os.ReadFile(root + "hello.txt"); err == nil && string(b) == "from cloud" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("mount did not serve hello.txt")
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	if err := w.Health(context.Background()); err != nil {
+		t.Fatalf("health: %v", err)
+	}
+	if err := os.WriteFile(root+"new.txt", []byte("written via mount"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	deadline = time.Now().Add(30 * time.Second)
+	for {
+		if b, _ := os.ReadFile(filepath.Join(remote, "new.txt")); string(b) == "written via mount" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("write did not reach the remote")
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	cmd.Process.Kill()
+	cmd.Wait()
+	deadline = time.Now().Add(10 * time.Second)
+	for {
+		if _, err := os.Stat(root); err != nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("drive letter survived the mount process")
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"pcloudsync/internal/creds"
+	"pcloudsync/internal/mount"
 	"pcloudsync/internal/ondemand"
 )
 
@@ -41,6 +42,7 @@ type settings struct {
 	Rclone string          `json:"rclone"` // path to rclone.exe
 	Engine string          `json:"engine"` // path to pcs-rclone.exe (CFAPI engine)
 	Roots  []ondemand.Root `json:"roots"`  // hybrid/on-demand roots of this device
+	Mounts []mount.Mount   `json:"mounts"` // optional cloud-only drives (official rclone + WinFsp)
 }
 
 func loadSettings() settings {

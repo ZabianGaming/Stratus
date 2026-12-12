@@ -14,6 +14,7 @@ import (
 
 	"pcloudsync/internal/cfroot"
 	"pcloudsync/internal/drive"
+	"pcloudsync/internal/mount"
 	"pcloudsync/internal/ondemand"
 	"pcloudsync/internal/supervisor"
 )
@@ -27,6 +28,8 @@ type rootRunner struct {
 	workers map[string]*ondemand.Worker
 	errs    map[string]string
 	letters map[string]string
+	mounts  map[string]*mount.Worker
+	mErrs   map[string]string
 }
 
 func specName(root string) string { return "ondemand-" + root }
@@ -69,7 +72,7 @@ func validateRoots(roots []ondemand.Root) map[string]string {
 
 func startRoots(ctx context.Context, cfg settings, sup *supervisor.Supervisor, rec journalRecorder) *rootRunner {
 	rr := &rootRunner{sup: sup, rec: rec, workers: map[string]*ondemand.Worker{}, errs: validateRoots(cfg.Roots),
-		letters: map[string]string{}}
+		letters: map[string]string{}, mounts: map[string]*mount.Worker{}, mErrs: map[string]string{}}
 	store, err := credStore()
 	if err != nil {
 		for _, r := range cfg.Roots {
@@ -103,7 +106,65 @@ func startRoots(ctx context.Context, cfg settings, sup *supervisor.Supervisor, r
 		go sup.Run(ctx, supervisor.Spec{Name: specName(r.Name), Command: w.Command, Health: w.Health})
 		rec.Record("root-start", r.Name, r.Local)
 	}
+	rr.startMounts(ctx, cfg, store.ConfigPath(), exe)
 	return rr
+}
+
+// startMounts runs the optional cloud-only drives. A mount letter must be
+// free and not used by a root; P and C are never taken.
+func (rr *rootRunner) startMounts(ctx context.Context, cfg settings, conf, exe string) {
+	used := map[string]bool{}
+	for _, r := range cfg.Roots {
+		used[strings.ToUpper(r.Letter)] = true
+	}
+	for _, m := range cfg.Mounts {
+		err := m.Validate()
+		l := strings.ToUpper(m.Letter)
+		if err == nil && used[l] {
+			err = fmt.Errorf("drive letter %s already used", l)
+		}
+		if err == nil {
+			if _, serr := os.Stat(l + `:\`); serr == nil {
+				err = fmt.Errorf("drive letter %s is in use", l)
+			}
+		}
+		if err != nil {
+			rr.mErrs[m.Name] = err.Error()
+			rr.rec.Record("mount-refused", m.Name, err.Error())
+			continue
+		}
+		used[l] = true
+		w := &mount.Worker{Mount: m, Bin: cfg.Rclone, Config: conf, CacheDir: filepath.Join(home(), "vfs", m.Name),
+			LogDir: filepath.Join(home(), "logs"), PasswordCommand: []string{exe, "credhelper"}}
+		rr.mounts[m.Name] = w
+		go rr.sup.Run(ctx, supervisor.Spec{Name: "mount-" + m.Name, Command: w.Command, Health: w.Health})
+		rr.rec.Record("mount-start", m.Name, l)
+	}
+}
+
+type mountStatus struct {
+	Name   string `json:"name"`
+	Letter string `json:"letter"`
+	State  string `json:"state"`
+	PID    int    `json:"pid,omitempty"`
+	Error  string `json:"error,omitempty"`
+}
+
+func (rr *rootRunner) mountStatus(cfg settings) []mountStatus {
+	sup := rr.sup.Status()
+	var out []mountStatus
+	for _, m := range cfg.Mounts {
+		s := mountStatus{Name: m.Name, Letter: strings.ToUpper(m.Letter), Error: rr.mErrs[m.Name], State: "refused"}
+		if _, ok := rr.mounts[m.Name]; ok {
+			ws := sup["mount-"+m.Name]
+			s.State, s.PID = string(ws.State), ws.PID
+			if s.State == "" {
+				s.State = "starting"
+			}
+		}
+		out = append(out, s)
+	}
+	return out
 }
 
 type rootStatus struct {

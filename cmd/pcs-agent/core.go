@@ -93,6 +93,7 @@ func core() int {
 				"since": st.since.Format(time.RFC3339)}
 			st.mu.Unlock()
 			out["roots"] = roots.status(ctx, cfg)
+			out["mounts"] = roots.mountStatus(cfg)
 			return out, nil
 		},
 		"approve-deletes": func(p json.RawMessage) (any, error) { return roots.approve(ctx, p) },
