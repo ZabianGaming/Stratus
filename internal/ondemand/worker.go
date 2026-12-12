@@ -13,18 +13,20 @@ import (
 	"strings"
 	"time"
 
+	"pcloudsync/internal/policy"
 	"pcloudsync/internal/rcproc"
 )
 
 // Root is one configured hybrid/on-demand namespace.
 type Root struct {
-	Name             string `json:"name"`
-	Remote           string `json:"remote"` // e.g. "pcs:" or "pcs:Family"
-	Local            string `json:"local"`  // sync root folder (never a drive root)
-	Letter           string `json:"letter,omitempty"`
-	Sentinel         string `json:"sentinel,omitempty"` // default ".pcs-root"
-	MaxDelete        int    `json:"max_delete,omitempty"`
-	MaxDeletePercent int    `json:"max_delete_percent,omitempty"`
+	Name             string        `json:"name"`
+	Remote           string        `json:"remote"` // e.g. "pcs:" or "pcs:Family"
+	Local            string        `json:"local"`  // sync root folder (never a drive root)
+	Letter           string        `json:"letter,omitempty"`
+	Sentinel         string        `json:"sentinel,omitempty"` // default ".pcs-root"
+	MaxDelete        int           `json:"max_delete,omitempty"`
+	MaxDeletePercent int           `json:"max_delete_percent,omitempty"`
+	Policies         []policy.Rule `json:"policies,omitempty"` // per-folder keep/on-demand/online-only/exclude
 }
 
 type Worker struct {
@@ -58,6 +60,7 @@ func (w *Worker) Command(ctx context.Context) *exec.Cmd {
 	if w.MaxDeletePercent > 0 {
 		args = append(args, "--max-delete-percent", strconv.Itoa(w.MaxDeletePercent))
 	}
+	args = append(args, policy.ExcludeArgs(w.Policies)...)
 	return w.proc.Command(ctx, args...)
 }
 

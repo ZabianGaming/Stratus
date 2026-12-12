@@ -297,8 +297,11 @@ func TestAgentRunsOndemandRoot(t *testing.T) {
 	}
 	local := filepath.Join(t.TempDir(), "Cloud")
 	letter := freeDriveLetter()
+	os.MkdirAll(filepath.Join(remote, "Keep"), 0o755)
+	os.WriteFile(filepath.Join(remote, "Keep", "k.bin"), make([]byte, 32<<10), 0o600)
 	set, _ := json.Marshal(map[string]any{"remote": "pcs", "engine": engineBin,
-		"roots": []map[string]any{{"name": "main", "remote": "pcs:", "local": local, "letter": letter}}})
+		"roots": []map[string]any{{"name": "main", "remote": "pcs:", "local": local, "letter": letter,
+			"policies": []map[string]string{{"path": "Keep", "policy": "keep"}}}}})
 	os.WriteFile(filepath.Join(e.home, "settings.json"), set, 0o600)
 
 	keeper := e.cmd("run")
@@ -321,7 +324,11 @@ func TestAgentRunsOndemandRoot(t *testing.T) {
 		if len(rs) == 1 {
 			r = rs[0]
 		}
-		return r.State == "running" && r.Tracked == 30
+		return r.State == "running" && r.Tracked == 31
+	})
+	waitFor(t, 30*time.Second, "keep policy satisfied", func() bool {
+		out, err := e.run("policy-report", "main")
+		return err == nil && strings.Contains(out, `"satisfied":true`) && strings.Contains(out, `"dehydrated":0`)
 	})
 	info, err := cfroot.Lookup(local)
 	if err != nil || !info.IsOurs() {
@@ -339,7 +346,7 @@ func TestAgentRunsOndemandRoot(t *testing.T) {
 	p.Kill()
 	waitFor(t, 20*time.Second, "engine restart", func() bool {
 		rs := e.roots()
-		return len(rs) == 1 && rs[0].State == "running" && rs[0].PID != 0 && rs[0].PID != first && rs[0].Tracked == 30
+		return len(rs) == 1 && rs[0].State == "running" && rs[0].PID != 0 && rs[0].PID != first && rs[0].Tracked == 31
 	})
 
 	// Mass local delete is held; approval through the agent applies it.
@@ -350,7 +357,7 @@ func TestAgentRunsOndemandRoot(t *testing.T) {
 		rs := e.roots()
 		return len(rs) == 1 && rs[0].Blocked != nil && rs[0].Blocked.Remote == 20
 	})
-	if n, _ := os.ReadDir(remote); len(n) != 31 {
+	if n, _ := os.ReadDir(remote); len(n) != 32 {
 		t.Fatalf("remote changed while deletes were held: %d entries", len(n))
 	}
 	if out, err := e.run("approve-deletes", "main", "0", "20"); err != nil {
@@ -358,7 +365,7 @@ func TestAgentRunsOndemandRoot(t *testing.T) {
 	}
 	waitFor(t, 60*time.Second, "approved deletes applied", func() bool {
 		n, _ := os.ReadDir(remote)
-		return len(n) == 11
+		return len(n) == 12
 	})
 
 	// Keeper death takes the core and the engine down (job objects).

@@ -7,6 +7,7 @@
 //	pcs-agent creds init|import <file>|verify|logout --yes
 //	pcs-agent task install|uninstall
 //	pcs-agent approve-deletes <root> <local> <remote>   apply deletions held for review
+//	pcs-agent policy-report <root>                      desired vs actual per folder policy
 package main
 
 import (
@@ -41,6 +42,12 @@ func main() {
 		code = taskCmd(os.Args[2:])
 	case "approve-deletes":
 		code = approveCmd(os.Args[2:])
+	case "policy-report":
+		if len(os.Args) != 3 {
+			code = usage()
+		} else {
+			code = callAgent("policy-report", map[string]string{"root": os.Args[2]})
+		}
 	case "version":
 		fmt.Println(version)
 	default:

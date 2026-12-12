@@ -16,6 +16,7 @@ import (
 	"pcloudsync/internal/drive"
 	"pcloudsync/internal/mount"
 	"pcloudsync/internal/ondemand"
+	"pcloudsync/internal/policy"
 	"pcloudsync/internal/supervisor"
 )
 
@@ -47,6 +48,10 @@ func validateRoots(roots []ondemand.Root) map[string]string {
 			continue
 		case r.Remote == "":
 			errs[r.Name] = "no remote configured"
+			continue
+		}
+		if err := policy.Validate(r.Policies); err != nil {
+			errs[r.Name] = err.Error()
 			continue
 		}
 		if err := cfroot.CheckCandidate(r.Local); err != nil {
@@ -105,6 +110,9 @@ func startRoots(ctx context.Context, cfg settings, sup *supervisor.Supervisor, r
 		}
 		go sup.Run(ctx, supervisor.Spec{Name: specName(r.Name), Command: w.Command, Health: w.Health})
 		rec.Record("root-start", r.Name, r.Local)
+		if len(r.Policies) > 0 {
+			go rr.applyPolicies(ctx, w)
+		}
 	}
 	rr.startMounts(ctx, cfg, store.ConfigPath(), exe)
 	return rr
@@ -186,7 +194,9 @@ func (rr *rootRunner) status(ctx context.Context, cfg settings) []rootStatus {
 	sup := rr.sup.Status()
 	var out []rootStatus
 	for _, r := range cfg.Roots {
+		rr.mu.Lock()
 		s := rootStatus{Name: r.Name, Local: r.Local, Letter: rr.letters[r.Name], Error: rr.errs[r.Name]}
+		rr.mu.Unlock()
 		w, ok := rr.workers[r.Name]
 		if !ok {
 			s.State = "refused"
@@ -253,4 +263,43 @@ func approveCmd(args []string) int {
 		return 2
 	}
 	return callAgent("approve-deletes", approveParams{Root: args[0], Local: l, Remote: r})
+}
+
+// applyPolicies waits for the engine to answer, then applies the root's folder
+// policies once per agent start (pin states persist on disk; new files under a
+// pinned folder are handled by the engine).
+func (rr *rootRunner) applyPolicies(ctx context.Context, w *ondemand.Worker) {
+	for ctx.Err() == nil {
+		if err := w.Health(ctx); err == nil {
+			break
+		}
+		if !sleepCtx(ctx, 2*time.Second) {
+			return
+		}
+	}
+	err := policy.Apply(ctx, w.Local, w.Policies, func() uint64 { return policy.FreeBytes(w.Local) })
+	rr.mu.Lock()
+	if err != nil {
+		rr.errs[w.Name] = "policies: " + err.Error()
+	}
+	rr.mu.Unlock()
+	if err != nil {
+		rr.rec.Record("policy-failed", w.Name, err.Error())
+		return
+	}
+	rr.rec.Record("policy-applied", w.Name, fmt.Sprint(len(w.Policies)))
+}
+
+func (rr *rootRunner) policyReport(raw json.RawMessage) (any, error) {
+	var p struct {
+		Root string `json:"root"`
+	}
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return nil, err
+	}
+	w, ok := rr.workers[p.Root]
+	if !ok {
+		return nil, fmt.Errorf("unknown root %q", p.Root)
+	}
+	return policy.Report(w.Local, w.Policies)
 }

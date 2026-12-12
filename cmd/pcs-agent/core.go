@@ -97,6 +97,7 @@ func core() int {
 			return out, nil
 		},
 		"approve-deletes": func(p json.RawMessage) (any, error) { return roots.approve(ctx, p) },
+		"policy-report":   func(p json.RawMessage) (any, error) { return roots.policyReport(p) },
 		"journal":         func(json.RawMessage) (any, error) { return j.Recent(100) },
 	})
 	if err != nil {
