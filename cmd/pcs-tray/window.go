@@ -45,6 +45,9 @@ func runWindow(tab string) int {
 	}
 	defer w.Destroy()
 	w.SetSize(1120, 760, webview2.HintNone)
+	// Show explicitly: a parent that started us with SW_HIDE (STARTF_USESHOWWINDOW)
+	// would otherwise leave the window hidden, and restoring it later shows a blank page.
+	showNormal(uintptr(w.Window()))
 	w.Bind("pcsCall", func(method, params string) (string, error) {
 		out, err := agentCall(method, json.RawMessage(params))
 		return string(out), err
@@ -68,6 +71,16 @@ func jsSafe(s string) string {
 		}
 	}
 	return string(out)
+}
+
+func showNormal(h uintptr) {
+	if h == 0 {
+		return
+	}
+	user32 := windows.NewLazySystemDLL("user32.dll")
+	user32.NewProc("ShowWindow").Call(h, 1) // SW_SHOWNORMAL; the first call may be overridden by STARTUPINFO
+	user32.NewProc("ShowWindow").Call(h, 1)
+	user32.NewProc("SetForegroundWindow").Call(h)
 }
 
 func focusExisting() {

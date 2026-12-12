@@ -27,11 +27,18 @@ func binaries(exe string) (agent, tray string) {
 	return filepath.Join(dir, "pcs-agent.exe"), filepath.Join(dir, "pcs-tray.exe")
 }
 
+// start launches exe detached. It never passes SW_HIDE: GUI children (the
+// dashboard) would inherit it as their initial show state and open invisible.
+// DETACHED_PROCESS alone keeps the console agent from opening a console.
 func start(exe string, args ...string) error {
 	cmd := exec.Command(exe, args...)
 	cmd.Dir = filepath.Dir(exe)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: detachedProcess | newProcessGroup}
+	cmd.SysProcAttr = startAttr()
 	return cmd.Start()
+}
+
+func startAttr() *syscall.SysProcAttr {
+	return &syscall.SysProcAttr{CreationFlags: detachedProcess | newProcessGroup}
 }
 
 func fail(msg string) int {
