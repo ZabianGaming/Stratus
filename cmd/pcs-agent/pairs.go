@@ -25,10 +25,30 @@ import (
 // by the folder watcher (debounced) or by the owner.
 // needs-init and deletes-held never auto-run: they wait for an owner command.
 type pairManager struct {
-	rec   journalRecorder
-	mu    sync.Mutex
-	state map[string]*pairState
-	kicks map[string]chan pairs.Op
+	rec    journalRecorder
+	mu     sync.Mutex
+	state  map[string]*pairState
+	kicks  map[string]chan pairs.Op
+	paused bool // an update is draining: no new runs start
+}
+
+// pause stops new runs from starting (running ones finish); used before an update.
+func (m *pairManager) pause(p bool) {
+	m.mu.Lock()
+	m.paused = p
+	m.mu.Unlock()
+}
+
+// running reports whether any pair is in the middle of a run.
+func (m *pairManager) running() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, s := range m.state {
+		if s.State == "running" {
+			return true
+		}
+	}
+	return false
 }
 
 type pairState struct {
@@ -188,8 +208,12 @@ func (m *pairManager) loop(ctx context.Context, r *pairs.Runner, kick chan pairs
 		case op = <-kick:
 		}
 		m.mu.Lock()
-		cur := m.state[r.Name].State
+		cur, paused := m.state[r.Name].State, m.paused
 		m.mu.Unlock()
+		if paused {
+			timer.Reset(time.Minute)
+			continue // an update is about to restart the agent
+		}
 		if op == pairs.Run && (cur == string(pairs.NeedsInit) || cur == "attention") {
 			timer.Reset(interval)
 			continue // waits for the owner

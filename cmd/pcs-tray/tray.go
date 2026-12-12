@@ -52,6 +52,8 @@ func onReady() {
 	mReview.Hide()
 	mStart := systray.AddMenuItem("Start sync agent", "Starts the background agent now")
 	mStart.Hide()
+	mUpdate := systray.AddMenuItem("", "Opens the dashboard, where you can install it")
+	mUpdate.Hide()
 	const maxDrives = 6
 	type driveItem struct {
 		item *systray.MenuItem
@@ -104,6 +106,12 @@ func onReady() {
 		} else {
 			mStart.Hide()
 		}
+		if st != nil && st.Update.Available != nil {
+			mUpdate.SetTitle("Update available: Stratus " + st.Update.Available.Version)
+			mUpdate.Show()
+		} else {
+			mUpdate.Hide()
+		}
 		i := 0
 		if st != nil {
 			add := func(letter, name, local string) {
@@ -150,6 +158,8 @@ func onReady() {
 				openDashboard("")
 			case <-mReview.ClickedCh:
 				openDashboard("overview")
+			case <-mUpdate.ClickedCh:
+				openDashboard("support")
 			case <-mStart.ClickedCh:
 				startAgent()
 				time.Sleep(2 * time.Second)

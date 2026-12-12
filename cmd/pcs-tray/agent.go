@@ -21,7 +21,7 @@ var allowed = map[string]bool{
 	"inventory": true, "settings-get": true, "settings-check": true, "settings-save": true,
 	"pair": true, "approve-deletes": true, "policy-report": true,
 	"login-start": true, "login-status": true, "login-cancel": true, "logout": true,
-	"remote-folders": true, "remote-mark": true,
+	"remote-folders": true, "remote-mark": true, "update-check": true, "update-install": true,
 }
 
 func agentCall(method string, params json.RawMessage) (json.RawMessage, error) {
@@ -57,6 +57,11 @@ type agentStatus struct {
 	Mounts []struct {
 		Name, Letter string
 	} `json:"mounts"`
+	Update struct {
+		Available *struct {
+			Version string `json:"version"`
+		} `json:"available"`
+	} `json:"update"`
 }
 
 func fetchStatus() (*agentStatus, error) {

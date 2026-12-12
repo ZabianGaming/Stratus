@@ -15,6 +15,8 @@ import (
 
 	"pcloudsync/internal/auth"
 	"pcloudsync/internal/creds"
+	"pcloudsync/internal/health"
+	"pcloudsync/internal/install"
 	"pcloudsync/internal/ipc"
 	"pcloudsync/internal/jobobj"
 	"pcloudsync/internal/journal"
@@ -30,7 +32,9 @@ type journalRecorder struct {
 }
 
 func (r journalRecorder) Record(kind, subject, detail string) {
-	r.j.Append(journal.Event{Time: time.Now(), Kind: kind, Subject: subject, Detail: detail})
+	if r.j != nil {
+		r.j.Append(journal.Event{Time: time.Now(), Kind: kind, Subject: subject, Detail: detail})
+	}
 	r.log.Record(kind, subject, detail)
 }
 
@@ -79,9 +83,20 @@ func core() int {
 	st := &coreState{}
 	go authLoop(ctx, st, rec)
 	cfg := loadSettings()
+	// An installed version verifies its own files first (ADR-0013). A damaged
+	// installation runs no syncs at all: binaries that are not the release
+	// (partial update, antivirus quarantine, tampering) never touch data.
+	exe, _ := os.Executable()
+	damaged := install.VerifyRunning(exe)
+	if damaged != nil {
+		rec.Record("install-damaged", "", damaged.Error())
+		cfg.Roots, cfg.Mounts, cfg.Pairs = nil, nil, nil
+	}
 	sup := supervisor.New(supervisor.DefaultPolicy(), rec)
 	roots := startRoots(ctx, cfg, sup, rec)
 	pm := startPairs(ctx, cfg, roots, rec)
+	up := newUpdater(rec)
+	go up.loop(ctx)
 
 	statusDoc := func() map[string]any {
 		st.mu.Lock()
@@ -91,7 +106,14 @@ func core() int {
 		st.mu.Unlock()
 		rs, ms, ps := roots.status(ctx, cfg), roots.mountStatus(cfg), pm.status()
 		out["roots"], out["mounts"], out["pairs"] = rs, ms, ps
-		out["summary"] = summarize(auth, rs, ms, ps)
+		sum := summarize(auth, rs, ms, ps)
+		if damaged != nil {
+			sum.State = health.Attention
+			sum.Reasons = append([]string{"Stratus's program files do not match the release (" + damaged.Error() +
+				"). Syncing is stopped; reinstall Stratus. Your files and settings are safe."}, sum.Reasons...)
+		}
+		out["summary"] = sum
+		out["update"] = up.status()
 		return out
 	}
 	restartCode := 0
@@ -125,6 +147,11 @@ func core() int {
 		"journal":         func(json.RawMessage) (any, error) { return j.Recent(100) },
 		"remote-folders":  func(p json.RawMessage) (any, error) { return rf.list(ctx, p) },
 		"remote-mark":     func(p json.RawMessage) (any, error) { return rf.mark(ctx, p) },
+		"update-check": func(json.RawMessage) (any, error) {
+			up.check(ctx, true)
+			return up.status(), nil
+		},
+		"update-install": func(p json.RawMessage) (any, error) { return up.install(ctx, p, pm) },
 	})
 	if err != nil {
 		rec.Record("ipc-error", "", err.Error())

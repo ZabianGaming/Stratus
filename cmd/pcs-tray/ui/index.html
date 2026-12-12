@@ -167,6 +167,10 @@ dialog::backdrop { background: rgba(10, 14, 25, .45); }
   <section class="page" id="page-support">
     <h2>Support</h2>
     <p class="sub">Tools for troubleshooting. Nothing here changes your files.</p>
+    <div class="card"><h3>Updates</h3>
+      <p class="help">Stratus checks GitHub for a new version every few hours and installs it only when you click Install. Updates are signed; anything else is refused. Syncing pauses briefly and resumes after the update.</p>
+      <div id="updateInfo"></div>
+      <div class="actions"><button class="btn" id="checkUpdate">Check now</button></div></div>
     <div class="card"><h3>Diagnostics bundle</h3>
       <p class="help">Collects logs, recent events, status and settings into a zip. Login tokens, passwords and your Windows user name are removed; the stored login is never included.</p>
       <div class="actions"><button class="btn" id="mkDiag">Create bundle</button></div><p id="diagResult" class="mono"></p></div>
@@ -235,7 +239,7 @@ const fmtBytes = b => { if (!b) return "0 B"; const u = ["B","KB","MB","GB","TB"
 let status = null;
 async function refresh() {
   try { status = await call("status"); } catch (e) { status = null; }
-  renderHeader(); renderOverview(); renderStorage(); renderPairs(); renderSupport();
+  renderHeader(); renderOverview(); renderStorage(); renderPairs(); renderSupport(); renderUpdate();
 }
 function renderHeader() {
   if (!status) { $("stateText").textContent = hasBridge ? "Agent not running" : "Preview (no agent)"; $("stateDot").style.background = "var(--idle)"; return; }
@@ -360,6 +364,27 @@ function renderActivity() {
     .map(e => `<tr><td>${fmtTime(e.t)}</td><td>${esc(e.k)}</td><td>${esc(e.s)}</td><td class="mono">${esc(e.d)}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">No events.</td></tr>`;
 }
 $("activityFilter").oninput = renderActivity;
+
+function renderUpdate() {
+  const u = status?.update, el = $("updateInfo"); if (!el) return;
+  if (!u) { el.innerHTML = ""; return; }
+  const last = u.last_result;
+  let html = `<p>Installed version: <b>${esc(u.current)}</b>${u.checked ? ` · last checked ${fmtTime(u.checked)}` : ""}</p>`;
+  if (last && !last.ok) html += `<p class="err">The update to ${esc(last.version)} did not finish${last.rolled_back ? "; the previous version was kept" : ""}: ${esc(last.error)}</p>`;
+  if (u.installing) html += `<div class="banner"><b>Installing ${esc(u.installing)}…</b> Stratus restarts by itself when it is ready.</div>`;
+  else if (u.available) html += `<div class="banner"><b>Stratus ${esc(u.available.version)} is available</b> (${fmtBytes(u.available.size)}).
+      ${u.available.notes ? `<pre class="mono" style="white-space:pre-wrap;max-height:180px;overflow:auto;margin:8px 0">${esc(u.available.notes)}</pre>` : ""}
+      <div class="actions"><button class="btn primary" id="installUpdate">Install update</button></div></div>`;
+  else if (u.error) html += `<p class="muted">Could not check for updates: ${esc(u.error)}</p>`;
+  else if (u.checked) html += `<p class="s-ok">You have the latest version.</p>`;
+  el.innerHTML = html;
+  const b = $("installUpdate");
+  if (b) b.onclick = async () => {
+    if (await confirmBox("Install Stratus " + u.available.version + "?", "Syncing pauses, running syncs finish first, then Stratus restarts with the new version. If it does not start properly, the current version comes back by itself. Your files and settings are not changed.", "Install"))
+      act(() => call("update-install", { confirm: true }), "Downloading the update; Stratus restarts when it is ready.");
+  };
+}
+$("checkUpdate").onclick = () => act(() => call("update-check"), "Checked for updates.");
 
 function renderSupport() {
   $("agentInfo").innerHTML = status ? [["Version", status.version], ["Process ID", status.pid], ["pCloud login", status.auth], ["Running since", fmtTime(status.since)]]
