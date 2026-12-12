@@ -201,3 +201,24 @@ func TestFullSyncIntervalDefaultsTo15Minutes(t *testing.T) {
 	e.cfg.FullSyncInterval = 5 * time.Minute
 	assert.Equal(t, 5*time.Minute, e.fullSyncInterval())
 }
+
+func TestRootUnavailableSchedulesFullRetry(t *testing.T) {
+	r := newSafetyRig(t, nil)
+	moved := r.remoteDir + ".away"
+	require.NoError(t, os.Rename(r.remoteDir, moved))
+	_ = r.eng.SyncOnce(r.ctx)
+	r.eng.retryMu.Lock()
+	_, scheduled := r.eng.retryAfter[fullRetryKey]
+	r.eng.retryMu.Unlock()
+	assert.True(t, scheduled, "aborted pass did not schedule a full retry")
+	assert.False(t, r.eng.takeDueFullRetry(time.Now()), "retry due immediately: no backoff")
+	assert.True(t, r.eng.takeDueFullRetry(time.Now().Add(time.Hour)))
+}
+
+func TestApproveDeletesQueuesFullPass(t *testing.T) {
+	r := newSafetyRig(t, nil)
+	_, _ = r.eng.drainRemoteChanges()
+	r.eng.ApproveDeletes(0, 5)
+	_, full := r.eng.drainRemoteChanges()
+	assert.True(t, full, "approval did not request a full pass")
+}

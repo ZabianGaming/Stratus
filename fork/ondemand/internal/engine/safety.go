@@ -57,6 +57,30 @@ func (e *Engine) ApproveDeletes(local, remote int) {
 	e.approval.local, e.approval.remote, e.approval.set = local, remote, true
 	e.approval.mu.Unlock()
 	fs.Logf(nil, "ondemand: deletion approval recorded (local %d, remote %d)", local, remote)
+	e.queueRemoteChange("", true) // re-plan now with a full pass
+}
+
+// fullRetryKey schedules a full pass after one was aborted because a root was
+// unavailable, with the engine's exponential backoff. Without it the aborted
+// changes would wait for the next periodic full reconcile.
+const fullRetryKey = "__pcs_full__"
+
+func (e *Engine) noteRootUnavailable(err error) {
+	if errors.Is(err, ErrRootUnavailable) {
+		e.recordActionFailure(fullRetryKey, err)
+	}
+}
+
+// takeDueFullRetry consumes a due full-pass retry.
+func (e *Engine) takeDueFullRetry(now time.Time) bool {
+	e.retryMu.Lock()
+	defer e.retryMu.Unlock()
+	due, ok := e.retryAfter[fullRetryKey]
+	if !ok || now.Before(due) {
+		return false
+	}
+	delete(e.retryAfter, fullRetryKey)
+	return true
 }
 
 // reservedName reports names that are never synced: rclone partial uploads,
@@ -170,6 +194,7 @@ func (e *Engine) streamAll(ctx context.Context, onConnect func(), fn func(remote
 		if files, dirs, serr := e.store.Stats(); serr == nil && files == 0 && dirs == 0 {
 			return nil
 		}
+		e.noteRootUnavailable(err)
 	}
 	return err
 }

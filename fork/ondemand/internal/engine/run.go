@@ -221,6 +221,14 @@ func (e *Engine) Run(ctx context.Context) error {
 					initialSyncDone = true
 				}
 			} else {
+				if e.takeDueFullRetry(time.Now()) {
+					// pcs P-03: a pass aborted for an unavailable root is retried in full.
+					if err := e.SyncOnce(runCtx); err != nil && runCtx.Err() == nil {
+						rerr = err
+					} else if err == nil {
+						e.clearRetry(fullRetryKey)
+					}
+				}
 				if dueRemote := e.drainDueRemoteRetries(time.Now()); len(dueRemote) > 0 {
 					if err := e.SyncRemotePaths(runCtx, dueRemote); err != nil && runCtx.Err() == nil {
 						fs.Errorf(nil, "ondemand retry remote sync error: %v", err)

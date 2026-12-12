@@ -22,6 +22,7 @@ func (e *Engine) executeActions(ctx context.Context, rootID string, actions []Ac
 	if gerr != nil {
 		fs.Errorf(nil, "ondemand: pass aborted, nothing changed: %v", gerr)
 		e.status.recordError("safety", "", gerr)
+		e.noteRootUnavailable(gerr)
 		return map[string]bool{}, map[string]bool{}, gerr
 	}
 	touched, failed, passErr := e.executeAllowedActions(ctx, rootID, allowed, respectBackoff)
