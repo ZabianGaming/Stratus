@@ -15,6 +15,7 @@ import (
 	"pcloudsync/internal/creds"
 	"pcloudsync/internal/mount"
 	"pcloudsync/internal/ondemand"
+	"pcloudsync/internal/pairs"
 )
 
 // home is %LOCALAPPDATA%\PcloudSync\agent. PCS_HOME overrides it for tests
@@ -43,6 +44,12 @@ type settings struct {
 	Engine string          `json:"engine"` // path to pcs-rclone.exe (CFAPI engine)
 	Roots  []ondemand.Root `json:"roots"`  // hybrid/on-demand roots of this device
 	Mounts []mount.Mount   `json:"mounts"` // optional cloud-only drives (official rclone + WinFsp)
+	Pairs  []pairs.Pair    `json:"pairs"`  // folder pairs and the full mirror (rclone bisync/copy/sync)
+
+	// Cross-device lease (ADR-0008). Unset = pairs that write the cloud refuse to run.
+	LeaseRootID *uint64 `json:"lease_root_id,omitempty"` // folder holding /.pcs (0 = account root, needs owner approval)
+	LeaseRemote string  `json:"lease_remote,omitempty"`  // remote whose token is used (default: remote)
+	LeaseAPIURL string  `json:"lease_api_url,omitempty"` // tests only: API base URL override
 }
 
 func loadSettings() settings {

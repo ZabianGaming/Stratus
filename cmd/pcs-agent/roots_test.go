@@ -33,3 +33,9 @@ func TestValidateRootsRejectsUnsafeLayouts(t *testing.T) {
 		t.Errorf("valid roots refused: ok=%q l1=%q", errs["ok"], errs["l1"])
 	}
 }
+
+func TestPairsRefuseWithoutConfiguredLease(t *testing.T) {
+	if _, err := buildLeaser(settings{Remote: "pcs"}); err == nil {
+		t.Fatal("lease built without lease_root_id")
+	}
+}

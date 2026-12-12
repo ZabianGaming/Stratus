@@ -1,0 +1,248 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"pcloudsync/internal/lease"
+	"pcloudsync/internal/pairs"
+	"pcloudsync/internal/pcloudapi"
+	"pcloudsync/internal/policy"
+	"pcloudsync/internal/watch"
+)
+
+// pairManager schedules folder pairs (and the full mirror, which is a
+// two-way pair on the whole account). Runs are triggered by the interval,
+// by the folder watcher (debounced) or by the owner.
+// needs-init and deletes-held never auto-run: they wait for an owner command.
+type pairManager struct {
+	rec   journalRecorder
+	mu    sync.Mutex
+	state map[string]*pairState
+	kicks map[string]chan pairs.Op
+}
+
+type pairState struct {
+	Name        string               `json:"name"`
+	Local       string               `json:"local"`
+	Remote      string               `json:"remote"`
+	Mode        pairs.Mode           `json:"mode"`
+	State       string               `json:"state"`
+	LastOutcome pairs.Outcome        `json:"last_outcome,omitempty"`
+	LastDetail  string               `json:"last_detail,omitempty"`
+	LastRun     time.Time            `json:"last_run,omitempty"`
+	NextRun     time.Time            `json:"next_run,omitempty"`
+	Preview     *pairs.PreviewReport `json:"preview,omitempty"`
+	Error       string               `json:"error,omitempty"`
+}
+
+func (m *pairManager) set(name string, f func(*pairState)) {
+	m.mu.Lock()
+	f(m.state[name])
+	m.mu.Unlock()
+}
+
+// leaser builds the account lease from the stored pCloud token. It is nil
+// unless the owner configured lease_root_id (creating /.pcs in production
+// needs explicit approval, ADR-0008).
+func buildLeaser(cfg settings) (pairs.Leaser, error) {
+	if cfg.LeaseRootID == nil {
+		return nil, errors.New("lease_root_id not configured")
+	}
+	store, err := credStore()
+	if err != nil {
+		return nil, err
+	}
+	name := cfg.LeaseRemote
+	if name == "" {
+		name = cfg.Remote
+	}
+	sec, err := store.Remote(name)
+	if err != nil {
+		return nil, err
+	}
+	var tok struct {
+		AccessToken string `json:"access_token"`
+	}
+	if err := json.Unmarshal([]byte(sec["token"]), &tok); err != nil || tok.AccessToken == "" {
+		return nil, fmt.Errorf("remote %q has no pCloud token", name)
+	}
+	base := cfg.LeaseAPIURL
+	if base == "" {
+		host := sec["hostname"]
+		if host == "" {
+			host = "api.pcloud.com"
+		}
+		base = "https://" + host
+	}
+	host, _ := os.Hostname()
+	return pairs.ManagerLeaser{M: &lease.Manager{API: pcloudapi.New(base, tok.AccessToken), Root: *cfg.LeaseRootID,
+		Device: host}}, nil
+}
+
+func startPairs(ctx context.Context, cfg settings, rr *rootRunner, rec journalRecorder) *pairManager {
+	m := &pairManager{rec: rec, state: map[string]*pairState{}, kicks: map[string]chan pairs.Op{}}
+	var scopes []pairs.RootScope
+	for _, r := range cfg.Roots {
+		var ex []string
+		for _, p := range r.Policies {
+			if p.Policy == policy.Exclude {
+				ex = append(ex, p.Path)
+			}
+		}
+		scopes = append(scopes, pairs.RootScope{Local: r.Local, Remote: r.Remote, Excluded: ex})
+	}
+	errs := pairs.Validate(cfg.Pairs, scopes)
+	leaser, lerr := buildLeaser(cfg)
+	store, serr := credStore()
+	exe, _ := os.Executable()
+	for _, p := range cfg.Pairs {
+		st := &pairState{Name: p.Name, Local: p.Local, Remote: p.Remote, Mode: p.Mode, State: "idle"}
+		m.state[p.Name] = st
+		switch {
+		case errs[p.Name] != "":
+			st.State, st.Error = "refused", errs[p.Name]
+		case serr != nil:
+			st.State, st.Error = "refused", "credentials: "+serr.Error()
+		case lerr != nil && p.Mode != pairs.Download && !p.SingleWriter:
+			st.State, st.Error = "refused", "cross-device lease unavailable: "+lerr.Error()
+		}
+		if st.State == "refused" {
+			rec.Record("pair-refused", p.Name, st.Error)
+			continue
+		}
+		r := &pairs.Runner{Pair: p, Rclone: cfg.Rclone, Config: store.ConfigPath(),
+			PasswordCommand: []string{exe, "credhelper"}, WorkDir: filepath.Join(home(), "bisync", p.Name),
+			LogDir: filepath.Join(home(), "logs"), LinkDir: filepath.Join(home(), "links"), Lease: leaser, Log: rec}
+		kick := make(chan pairs.Op, 4)
+		m.kicks[p.Name] = kick
+		go m.loop(ctx, r, kick)
+	}
+	return m
+}
+
+func (m *pairManager) loop(ctx context.Context, r *pairs.Runner, kick chan pairs.Op) {
+	interval := r.Interval
+	if interval <= 0 {
+		interval = 5 * time.Minute
+	}
+	var events <-chan struct{}
+	backoff := time.Duration(0)
+	timer := time.NewTimer(2 * time.Second) // first scheduled run shortly after start
+	defer timer.Stop()
+	var debounce <-chan time.Time
+	for {
+		if events == nil {
+			if ch, err := watch.Watch(ctx, r.Local); err == nil {
+				events = ch
+			}
+		}
+		op := pairs.Run
+		select {
+		case <-ctx.Done():
+			return
+		case _, ok := <-events:
+			if !ok {
+				events = nil
+				continue
+			}
+			// Our own writes during a run also arrive here; they cause at most one
+			// extra no-op run, which is cheaper than missing a user's change.
+			debounce = time.After(5 * time.Second)
+			continue
+		case <-debounce:
+			debounce = nil
+		case <-timer.C:
+		case op = <-kick:
+		}
+		m.mu.Lock()
+		cur := m.state[r.Name].State
+		m.mu.Unlock()
+		if op == pairs.Run && (cur == string(pairs.NeedsInit) || cur == "attention") {
+			timer.Reset(interval)
+			continue // waits for the owner
+		}
+		m.set(r.Name, func(s *pairState) { s.State = "running" })
+		res := r.Execute(ctx, op)
+		next := interval
+		switch res.Outcome {
+		case pairs.Failed, pairs.LeaseBusy, pairs.LeaseLost, pairs.RootMissing:
+			if backoff == 0 {
+				backoff = 30 * time.Second
+			} else if backoff *= 2; backoff > interval {
+				backoff = interval
+			}
+			next = backoff
+		default:
+			backoff = 0
+		}
+		m.set(r.Name, func(s *pairState) {
+			s.LastOutcome, s.LastDetail, s.LastRun, s.NextRun = res.Outcome, res.Detail, time.Now(), time.Now().Add(next)
+			if res.Preview != nil {
+				s.Preview = res.Preview
+			}
+			switch {
+			case op == pairs.Preview && res.Outcome == pairs.OK:
+				s.State = string(pairs.NeedsInit) // still waiting for init
+			case res.Outcome == pairs.OK:
+				s.State = "idle"
+			case res.Outcome == pairs.DeletesHeld:
+				s.State = "attention"
+			default:
+				s.State = string(res.Outcome)
+			}
+		})
+		timer.Reset(next)
+	}
+}
+
+func (m *pairManager) status() []pairState {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []pairState
+	for _, s := range m.state {
+		out = append(out, *s)
+	}
+	return out
+}
+
+func (m *pairManager) command(raw json.RawMessage) (any, error) {
+	var p struct {
+		Name string   `json:"name"`
+		Op   pairs.Op `json:"op"`
+	}
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return nil, err
+	}
+	switch p.Op {
+	case pairs.Run, pairs.Preview, pairs.Init, pairs.Approve:
+	default:
+		return nil, fmt.Errorf("unknown pair operation %q", p.Op)
+	}
+	kick, ok := m.kicks[p.Name]
+	if !ok {
+		return nil, fmt.Errorf("pair %q is not running (see status)", p.Name)
+	}
+	select {
+	case kick <- p.Op:
+	default:
+		return nil, errors.New("pair is busy; try again")
+	}
+	m.rec.Record("pair-command", p.Name, string(p.Op))
+	return map[string]string{"queued": string(p.Op)}, nil
+}
+
+func pairCmd(args []string) int {
+	if len(args) != 2 {
+		fmt.Fprintln(os.Stderr, "usage: pcs-agent pair <name> preview|init|approve|run")
+		return 2
+	}
+	return callAgent("pair", map[string]string{"name": args[0], "op": strings.ToLower(args[1])})
+}

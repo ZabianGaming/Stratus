@@ -81,6 +81,7 @@ func core() int {
 	cfg := loadSettings()
 	sup := supervisor.New(supervisor.DefaultPolicy(), rec)
 	roots := startRoots(ctx, cfg, sup, rec)
+	pm := startPairs(ctx, cfg, roots, rec)
 
 	pipe, err := ipc.AgentPipeName()
 	if err != nil {
@@ -94,10 +95,12 @@ func core() int {
 			st.mu.Unlock()
 			out["roots"] = roots.status(ctx, cfg)
 			out["mounts"] = roots.mountStatus(cfg)
+			out["pairs"] = pm.status()
 			return out, nil
 		},
 		"approve-deletes": func(p json.RawMessage) (any, error) { return roots.approve(ctx, p) },
 		"policy-report":   func(p json.RawMessage) (any, error) { return roots.policyReport(p) },
+		"pair":            func(p json.RawMessage) (any, error) { return pm.command(p) },
 		"journal":         func(json.RawMessage) (any, error) { return j.Recent(100) },
 	})
 	if err != nil {

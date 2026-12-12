@@ -8,6 +8,7 @@
 //	pcs-agent task install|uninstall
 //	pcs-agent approve-deletes <root> <local> <remote>   apply deletions held for review
 //	pcs-agent policy-report <root>                      desired vs actual per folder policy
+//	pcs-agent pair <name> preview|init|approve|run       folder pair / full mirror operations
 package main
 
 import (
@@ -42,6 +43,8 @@ func main() {
 		code = taskCmd(os.Args[2:])
 	case "approve-deletes":
 		code = approveCmd(os.Args[2:])
+	case "pair":
+		code = pairCmd(os.Args[2:])
 	case "policy-report":
 		if len(os.Args) != 3 {
 			code = usage()

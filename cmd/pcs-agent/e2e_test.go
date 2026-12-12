@@ -16,6 +16,7 @@ import (
 
 	"pcloudsync/internal/cfroot"
 	"pcloudsync/internal/drive"
+	"pcloudsync/internal/pcloudapi/pcloudfake"
 	"pcloudsync/internal/rcloneconf"
 )
 
@@ -373,4 +374,107 @@ func TestAgentRunsOndemandRoot(t *testing.T) {
 	keeper.Process.Kill()
 	keeper.Wait()
 	waitFor(t, 10*time.Second, "engine exit after keeper death", func() bool { return !alive(enginePID) })
+}
+
+type e2ePair struct {
+	Name    string `json:"name"`
+	State   string `json:"state"`
+	Outcome string `json:"last_outcome"`
+	Preview *struct {
+		Same, Differ, OnlyLocal, OnlyRemote int
+	} `json:"preview"`
+}
+
+func (e *env) pairs() []e2ePair {
+	out, err := e.run("status")
+	if err != nil {
+		return nil
+	}
+	var s struct {
+		Pairs []e2ePair `json:"pairs"`
+	}
+	json.Unmarshal([]byte(out), &s)
+	return s.Pairs
+}
+
+// TestAgentRunsFolderPair: a two-way pair waits for an explicit preview and
+// init, then syncs on local changes (watcher) and on schedule, holding the
+// account lease on a fake pCloud API for every run.
+func TestAgentRunsFolderPair(t *testing.T) {
+	rcl, _ := filepath.Abs("../../.poc-fixtures/bin/rclone.exe")
+	if _, err := os.Stat(rcl); err != nil {
+		t.Skip("rclone not available")
+	}
+	fake, srv := pcloudfake.New()
+	defer srv.Close()
+	e := newEnv(t)
+	e.run("creds", "init")
+	cloud := filepath.Join(t.TempDir(), "cloud")
+	os.MkdirAll(cloud, 0o755)
+	os.WriteFile(filepath.Join(cloud, "cloud.txt"), []byte("c"), 0o600)
+	src := filepath.Join(t.TempDir(), "plain.conf")
+	// The pcloud-type section supplies the lease API token; the alias is the pair target.
+	os.WriteFile(src, []byte("[pcs]\ntype = pcloud\nhostname = api.pcloud.com\ntoken = {\"access_token\":\"good\"}\n\n[fx]\ntype = alias\nremote = "+cloud+"\n"), 0o600)
+	if out, err := e.run("creds", "import", src); err != nil {
+		t.Fatalf("import: %v %s", err, out)
+	}
+	local := filepath.Join(t.TempDir(), "Docs")
+	os.MkdirAll(local, 0o755)
+	os.WriteFile(filepath.Join(local, "local.txt"), []byte("l"), 0o600)
+	set, _ := json.Marshal(map[string]any{"remote": "fx", "lease_remote": "pcs", "rclone": rcl, "engine": "none",
+		"lease_root_id": 0, "lease_api_url": srv.URL,
+		"pairs": []map[string]any{{"name": "docs", "local": local, "remote": "fx:", "mode": "two-way", "interval": int64(time.Hour)}}})
+	os.WriteFile(filepath.Join(e.home, "settings.json"), set, 0o600)
+	keeper := e.cmd("run")
+	if err := keeper.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { keeper.Process.Kill(); keeper.Wait() }()
+
+	waitFor(t, 30*time.Second, "pair needs init", func() bool {
+		ps := e.pairs()
+		return len(ps) == 1 && ps[0].State == "needs-init"
+	})
+	if out, err := e.run("pair", "docs", "preview"); err != nil {
+		t.Fatalf("preview: %v %s", err, out)
+	}
+	waitFor(t, 30*time.Second, "preview report", func() bool {
+		ps := e.pairs()
+		return len(ps) == 1 && ps[0].Preview != nil && ps[0].Preview.OnlyLocal == 1 && ps[0].Preview.OnlyRemote == 1
+	})
+	if out, err := e.run("pair", "docs", "init"); err != nil {
+		t.Fatalf("init: %v %s", err, out)
+	}
+	waitFor(t, 60*time.Second, "init merged", func() bool {
+		_, e1 := os.Stat(filepath.Join(cloud, "local.txt"))
+		_, e2 := os.Stat(filepath.Join(local, "cloud.txt"))
+		return e1 == nil && e2 == nil
+	})
+	// A local change is picked up by the watcher (the interval is an hour).
+	os.WriteFile(filepath.Join(local, "later.txt"), []byte("w"), 0o600)
+	deadline := time.Now().Add(60 * time.Second)
+	for {
+		if _, err := os.Stat(filepath.Join(cloud, "later.txt")); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			st, _ := e.run("status")
+			log, _ := os.ReadFile(filepath.Join(e.home, "logs", "pair-docs.log"))
+			t.Fatalf("watcher-triggered run did not happen; status: %s; log tail: %s", st, tail(string(log), 1500))
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if fake.Count("createfolder") < 2 {
+		t.Fatalf("runs did not take the lease (createfolder calls: %d)", fake.Count("createfolder"))
+	}
+	if fake.Count("deletefolderrecursive") < 2 {
+		t.Fatal("leases not released")
+	}
+}
+
+func tail(s string, n int) string {
+	if len(s) > n {
+		return s[len(s)-n:]
+	}
+	return s
 }
