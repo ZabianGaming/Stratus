@@ -1,6 +1,37 @@
 # Changelog
 
-## Unreleased — Phase 6 packaging and updates (2026-12-12)
+## v0.1.0 (2026-12-12)
+First release of Stratus, a Windows sync client for pCloud. Early version for personal use:
+try it on a small or test folder first.
+
+**What it does**
+- **Full mirror:** a complete, ordinary copy of a pCloud folder on this PC, synced both ways.
+  Changes on the PC upload within seconds; changes in pCloud arrive within 5 minutes.
+- **Cloud Files folders (on demand / hybrid):** files show in Explorer and download when
+  opened; chosen folders can stay on the PC.
+- **Folder pairs:** any local folder synced with a pCloud folder (two-way, upload, download,
+  backup or mirror).
+- Tray icon and dashboard: status, setup wizard, conflicts, activity, diagnostics.
+
+**Safety**
+- A sync never deletes because a drive, folder or pCloud is unreachable; large deletions wait
+  for your approval; conflicting edits keep both versions.
+- PCs take turns writing to pCloud (a hidden `/.pcs` folder), so simultaneous edits on
+  several PCs are not lost.
+- Recovers on its own from crashes, network outages and files held open by other programs.
+- Runs at low priority so games and other programs come first.
+
+**Install and updates**
+- `Stratus-Setup-0.1.0.exe` installs for your Windows account only, with no admin prompt.
+  Windows SmartScreen may warn (the program is not code-signed): More info → Run anyway.
+- New versions appear in the tray and under Support → Updates and install with one click.
+  Updates are signed; if a new version does not start, the previous one comes back.
+
+**Known limits**
+- Not code-signed. pCloud changes reach a mirror PC on a 5-minute schedule.
+- Remaining checks before wider use: a 7-day soak and a timing test on a large real library.
+
+## 0.1.0 development — Phase 6 packaging and updates (2026-12-12)
 - The app is now **Stratus**: per-user installer `Stratus-Setup-<version>.exe` (no admin),
   Start menu entry, Apps & features entry, logon tasks "Stratus Agent"/"Stratus Tray" (old
   "PcloudSync" tasks removed). Settings and login stay in `%LOCALAPPDATA%\PcloudSync`.
@@ -14,7 +45,7 @@
   Dependabot, pinned and checksum-verified dependencies (`packaging/dependencies.json`).
 - The development launcher is now `Stratus.exe` (was `pCloud Sync.exe`).
 
-## Unreleased — Phase 5 hardening (2026-12-12)
+## 0.1.0 development — Phase 5 hardening (2026-12-12)
 - Project published to GitHub (`ZabianGaming/Stratus`). CI fix: the pipe and private-folder
   permission tests compare SIDs instead of SDDL text, which abbreviates the built-in
   Administrator account (the GitHub runner) as `LA`.
@@ -36,7 +67,7 @@
   local work per no-change check) and `scripts/soak.ps1`
   (`docs/test-results/2026-12-12-phase5.md`).
 
-## Unreleased — app launcher (2026-12-12)
+## 0.1.0 development — app launcher (2026-12-12)
 - `pCloud Sync.exe` at the repository root (`cmd/pcs-launch`): double-click starts the agent,
   tray and dashboard from `app\` and exits; all three are single-instance. Built with
   `bash scripts/build-app.sh` (tray and launcher are GUI-subsystem, no console window).
@@ -62,7 +93,7 @@
   on automatically and Review says it creates the hidden `/.pcs` folder; saving is the
   approval (ADR-0008). Hybrid/on-demand no longer enable an unused lock.
 
-## Unreleased — Phase 4 UX (2026-12-11)
+## 0.1.0 development — Phase 4 UX (2026-12-11)
 - `pcs-tray`: tray icon with state colours and menu; dashboard window (WebView2, own process)
   with Overview, Storage, Folder pairs, Conflicts, Activity, Setup wizard and Support;
   light/dark theme and navigation state remembered.
@@ -71,7 +102,7 @@
   `rclone authorize` and explicit sign-out; tray logon task.
 - Pairs that were never initialized report `needs-init`; ADR-0012 (GUI stack).
 
-## Unreleased — Phase 3 sync (2026-12-11)
+## 0.1.0 development — Phase 3 sync (2026-12-11)
 - Folder pairs (`internal/pairs`): two-way (bisync), upload, download, backup (keeps
   overwritten cloud versions), mirror (confirmed); lossless owner-driven `preview`/`init`
   (differing local files kept as conflict copies before `--resync`); `approve` for safety
@@ -84,7 +115,7 @@
 - Fork P-07: content check before converging equal-size/equal-time edits.
 - Live five-device matrix against the sandbox (4 bisync + 1 CFAPI device).
 
-## Unreleased — Phase 2 storage (2026-12-11)
+## 0.1.0 development — Phase 2 storage (2026-12-11)
 - Forked the `ondemand` CFAPI engine into `fork/` (verbatim import + patches, assembled onto
   rclone v1.76.1 by `fork/build.sh`). Patches: P-01 OVERLAPPED memory-safety fix (the
   Phase 0 hydration error), P-02 root inspection and upstream e2e fix, P-03 fail-closed
@@ -97,7 +128,7 @@
 - Proofs: live sandbox engine run (12/12), cache safety, adoption without transfer,
   archive tools through the drive letter (Windows `tar.exe` limitation recorded).
 
-## Unreleased — Phase 1 agent core (2026-12-11)
+## 0.1.0 development — Phase 1 agent core (2026-12-11)
 - Added the Go agent `pcs-agent` (keeper + core): credential custody (rclone-compatible
   encrypted config, DPAPI key, backups, corruption recovery, `credhelper`), auth state
   machine that never clears tokens, supervisor with Job Objects, backoff and circuit
@@ -107,7 +138,7 @@
   workflow, ADR-0011 (bbolt, no cgo), and Phase 1 test results including live sandbox
   runs.
 
-## Unreleased — Phase 0 live (2026-12-11)
+## 0.1.0 development — Phase 0 live (2026-12-11)
 - Owner decision: `D:\pCloud Local Backup` is production and off-limits. The full mirror is a new
   folder seeded by download or an approved read-only copy (ADR-0002, ADR-0010).
 - Ran live sandbox tests (`poc/live/`): auth persistence, atomic `createfolder` lease, bisync race
