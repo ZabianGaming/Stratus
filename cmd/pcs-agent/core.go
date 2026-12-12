@@ -95,6 +95,8 @@ func core() int {
 		return out
 	}
 	restartCode := 0
+	restartCore := func() { restartCode = exitRestart; stop() }
+	lg := &loginState{}
 	pipe, err := ipc.AgentPipeName()
 	if err != nil {
 		return 1
@@ -110,8 +112,12 @@ func core() int {
 		"settings-get":   func(json.RawMessage) (any, error) { return settingsGet() },
 		"settings-check": func(p json.RawMessage) (any, error) { return settingsCheck(p) },
 		"settings-save": func(p json.RawMessage) (any, error) {
-			return settingsSave(p, rec, func() { restartCode = exitRestart; stop() })
+			return settingsSave(p, rec, restartCore)
 		},
+		"login-start":     func(json.RawMessage) (any, error) { return lg.start(cfg, rec, restartCore) },
+		"login-status":    func(json.RawMessage) (any, error) { return lg.status() },
+		"login-cancel":    func(json.RawMessage) (any, error) { return lg.cancel() },
+		"logout":          func(p json.RawMessage) (any, error) { return logout(p, rec, restartCore) },
 		"approve-deletes": func(p json.RawMessage) (any, error) { return roots.approve(ctx, p) },
 		"policy-report":   func(p json.RawMessage) (any, error) { return roots.policyReport(p) },
 		"pair":            func(p json.RawMessage) (any, error) { return pm.command(p) },

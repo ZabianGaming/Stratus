@@ -167,3 +167,41 @@ func TestLogoutRemovesCredentialsOnlyWhenExplicit(t *testing.T) {
 		t.Fatalf("logout left files: %v", ents)
 	}
 }
+
+func TestSetRemoteMergesOneSection(t *testing.T) {
+	s := newStore(t)
+	if err := s.SetRemote("pcs", map[string]string{"type": "pcloud", "token": `{"access_token":"A"}`, "hostname": "eapi.pcloud.com"}); err != nil {
+		t.Fatal(err)
+	}
+	s.Save(append(mustLoad(t, s), []byte("\n[other]\ntype = alias\nremote = C:/x\n")...))
+	if err := s.SetRemote("pcs", map[string]string{"type": "pcloud", "token": `{"access_token":"B"}`, "hostname": "api.pcloud.com"}); err != nil {
+		t.Fatal(err)
+	}
+	pcs, _ := s.Remote("pcs")
+	other, err := s.Remote("other")
+	if err != nil || other["type"] != "alias" {
+		t.Fatalf("other section lost: %v %v", other, err)
+	}
+	if pcs["token"] != `{"access_token":"B"}` || pcs["hostname"] != "api.pcloud.com" {
+		t.Fatalf("pcs not replaced: %v", pcs)
+	}
+}
+
+func TestSetRemoteOnEmptyStore(t *testing.T) {
+	s := newStore(t)
+	if err := s.SetRemote("pcs", map[string]string{"type": "pcloud"}); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := s.Remote("pcs"); err != nil || r["type"] != "pcloud" {
+		t.Fatalf("%v %v", r, err)
+	}
+}
+
+func mustLoad(t *testing.T, s *Store) []byte {
+	t.Helper()
+	b, err := s.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,15 +10,18 @@ import (
 	"os/user"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 
 	"pcloudsync/internal/conflicts"
+	"pcloudsync/internal/creds"
 	"pcloudsync/internal/diag"
 	"pcloudsync/internal/health"
 	"pcloudsync/internal/journal"
+	"pcloudsync/internal/login"
 	"pcloudsync/internal/pairs"
 	"pcloudsync/internal/policy"
 	"pcloudsync/internal/winfs"
@@ -281,4 +285,93 @@ func rawCall(args []string) int {
 		params = json.RawMessage(args[1])
 	}
 	return callAgent(args[0], params)
+}
+
+// loginState tracks one interactive sign-in at a time.
+type loginState struct {
+	mu      sync.Mutex
+	session *login.Session
+	state   string // idle, waiting, done, failed
+	err     string
+}
+
+func (l *loginState) start(cfg settings, rec journalRecorder, restart func()) (any, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.session != nil && !l.session.Done() {
+		return map[string]string{"url": l.session.URL}, nil
+	}
+	s, err := login.Start(context.Background(), cfg.Rclone)
+	if err != nil {
+		return nil, err
+	}
+	l.session, l.state, l.err = s, "waiting", ""
+	rec.Record("login-started", "", "")
+	go func() {
+		kv, err := s.Wait()
+		if err == nil {
+			var store *creds.Store
+			if store, err = credStore(); err == nil {
+				if ierr := store.Init(); ierr != nil && !errors.Is(ierr, creds.ErrAlreadyInitialized) {
+					err = ierr
+				} else {
+					err = store.SetRemote(cfg.Remote, kv)
+				}
+			}
+		}
+		l.mu.Lock()
+		if err != nil {
+			l.state, l.err = "failed", err.Error()
+			rec.Record("login-failed", "", err.Error())
+		} else {
+			l.state = "done"
+			rec.Record("login-completed", kv["hostname"], "") // never the token
+		}
+		l.mu.Unlock()
+		if err == nil {
+			time.Sleep(2 * time.Second) // let the dashboard see "done"
+			restart()
+		}
+	}()
+	return map[string]string{"url": s.URL}, nil
+}
+
+func (l *loginState) status() (any, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	st := l.state
+	if st == "" {
+		st = "idle"
+	}
+	return map[string]string{"state": st, "error": l.err}, nil
+}
+
+func (l *loginState) cancel() (any, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.session != nil {
+		l.session.Cancel()
+	}
+	return map[string]bool{"ok": true}, nil
+}
+
+// logout is explicit only: it deletes the stored login (never done on errors).
+func logout(raw json.RawMessage, rec journalRecorder, restart func()) (any, error) {
+	var p struct {
+		Confirm bool `json:"confirm"`
+	}
+	json.Unmarshal(raw, &p)
+	if !p.Confirm {
+		return nil, errors.New("logout must be confirmed")
+	}
+	store, err := credStore()
+	if err != nil {
+		return nil, err
+	}
+	if err := store.Logout(); err != nil {
+		return nil, err
+	}
+	rec.Record("logout", "", "stored login deleted by the owner")
+	go func() { time.Sleep(300 * time.Millisecond); restart() }()
+	return map[string]bool{"ok": true}, nil
 }

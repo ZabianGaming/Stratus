@@ -204,3 +204,20 @@ func (s *Store) Logout() error {
 	}
 	return nil
 }
+
+// SetRemote replaces (or adds) one remote section, keeping all others.
+func (s *Store) SetRemote(name string, kv map[string]string) error {
+	plain, err := s.Load()
+	switch {
+	case errors.Is(err, ErrNotConfigured):
+		plain = nil
+	case err != nil && !errors.Is(err, ErrRecoveredFromBackup):
+		return err
+	}
+	secs, err := rcloneconf.Parse(plain)
+	if err != nil {
+		return err
+	}
+	secs[name] = kv
+	return s.Save(rcloneconf.Format(secs))
+}

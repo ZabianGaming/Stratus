@@ -541,6 +541,13 @@ func TestDashboardAPI(t *testing.T) {
 		t.Fatal("resolved a non-conflict file")
 	}
 
+	if _, err := e.call("logout", map[string]bool{"confirm": false}); err == nil {
+		t.Fatal("unconfirmed logout accepted")
+	}
+	if _, err := os.Stat(filepath.Join(e.home, "creds", "config.key")); err != nil {
+		t.Fatal("credentials touched by a refused logout")
+	}
+
 	d, err := e.call("diagnostics", nil)
 	if err != nil {
 		t.Fatal(err)

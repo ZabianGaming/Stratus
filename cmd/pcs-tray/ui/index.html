@@ -8,13 +8,13 @@
 :root {
   --bg: #f4f5f8; --surface: #ffffff; --surface-2: #f0f1f5; --border: #dfe2ea;
   --text: #1c2230; --muted: #5b6478; --accent: #6b5cd6; --accent-weak: #ece9fb;
-  --ok: #2f8f5b; --warn: #b7791f; --bad: #c24141; --info: #3a6fd8; --idle: #7a8294;
+  --ok: #2f8f5b; --warn: #b7791f; --bad: #c24141; --info: #3a6fd8; --idle: #7a8294; --on-accent: #ffffff;
   --radius: 6px; --font: 14px;
 }
 :root[data-theme="dark"] {
   --bg: #121725; --surface: #1a2133; --surface-2: #212a3f; --border: #2e3850;
   --text: #e6e9f2; --muted: #9aa3b8; --accent: #9d90f2; --accent-weak: #2c2850;
-  --ok: #56c08a; --warn: #e0ad4f; --bad: #ef7373; --info: #74a0f2; --idle: #8a92a6;
+  --ok: #56c08a; --warn: #e0ad4f; --bad: #ef7373; --info: #74a0f2; --idle: #8a92a6; --on-accent: #16122e;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
@@ -52,7 +52,7 @@ tr:last-child td { border-bottom: 0; }
 .s-ok { color: var(--ok); } .s-warn { color: var(--warn); } .s-bad { color: var(--bad); } .s-info { color: var(--info); } .s-idle { color: var(--idle); }
 .btn { padding: 6px 12px; border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: var(--radius); font: inherit; cursor: pointer; }
 .btn:hover { border-color: var(--accent); }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 .btn.danger { color: var(--bad); }
 .btn:disabled { opacity: .5; cursor: default; }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -73,7 +73,7 @@ textarea { min-height: 260px; font-family: Consolas, monospace; font-size: 13px;
 .radio b { display: block; }
 .steps { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
 .steps span { padding: 3px 10px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: 13px; }
-.steps span.on { background: var(--accent); color: #fff; }
+.steps span.on { background: var(--accent); color: var(--on-accent); }
 details summary { cursor: pointer; font-weight: 600; }
 dialog { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); max-width: 520px; padding: 18px; }
 dialog::backdrop { background: rgba(10, 14, 25, .45); }
@@ -162,6 +162,9 @@ dialog::backdrop { background: rgba(10, 14, 25, .45); }
       <p class="help">pCloud keeps earlier versions and deleted files on its website; apps like this one cannot read them.</p>
       <div class="actions"><button class="btn" id="openWeb">Open pCloud on the web</button></div></div>
     <div class="card"><h3>Agent</h3><table><tbody id="agentInfo"></tbody></table></div>
+    <div class="card"><h3>Sign out of pCloud</h3>
+      <p class="help">Deletes the login stored on this PC and stops syncing. Files on this PC and in pCloud are not touched. You can sign in again later.</p>
+      <div class="actions"><button class="btn danger" id="signOut">Sign out</button></div></div>
   </section>
 </main>
 <dialog id="confirm"><h3 id="confirmTitle"></h3><p id="confirmBody"></p>
@@ -235,11 +238,15 @@ function renderOverview() {
   const el = $("overviewState");
   if (!status) { el.innerHTML = `<h3>The sync agent is not reachable</h3><p class="muted">Files already on this PC keep working. The agent starts at sign-in; use the tray menu to start it now.</p>`; $("overviewStats").innerHTML = ""; return; }
   const s = status.summary || {}; const [label, cls] = STATE[s.state] || [s.state, ""];
+  const needsLogin = s.state === "unconfigured" || s.state === "authorization-required";
   el.innerHTML = `<h3><span class="state ${cls}">${esc(label)}</span></h3>` +
-    (s.reasons?.length ? `<ul class="reasons">${s.reasons.map(r => `<li>${esc(r)}</li>`).join("")}</ul>` : `<p class="muted">Everything is up to date. pCloud login: ${esc(status.auth)}.</p>`);
+    (s.reasons?.length ? `<ul class="reasons">${s.reasons.map(r => `<li>${esc(r)}</li>`).join("")}</ul>` : `<p class="muted">Everything is up to date. pCloud login: ${esc(status.auth)}.</p>`) +
+    (needsLogin ? `<div class="actions" style="margin-top:10px"><button class="btn primary" id="signIn">Sign in to pCloud</button></div>
+      <p class="help">Opens pCloud's sign-in page in your browser. Your password goes only to pCloud; this PC stores the resulting login encrypted for your Windows account.</p><p id="signInState" class="muted"></p>` : "");
+  if (needsLogin) $("signIn").onclick = signIn;
   const roots = status.roots || [], pairs = status.pairs || [], mounts = status.mounts || [];
   const files = roots.reduce((n, r) => n + (r.tracked_files || 0), 0);
-  const last = [...roots.map(r => r.last_sync), ...pairs.map(p => p.last_run)].filter(t => t && !t.startsWith("0001")).sort().pop();
+  const last = [...roots.map(r => r.last_sync), ...pairs.filter(p => p.last_outcome === "ok").map(p => p.last_run)].filter(t => t && !t.startsWith("0001")).sort().pop();
   $("overviewStats").innerHTML = [
     [roots.length, "Cloud Files folders"], [pairs.length, "Folder pairs"], [mounts.length, "Cloud-only drives"],
     [files.toLocaleString(), "Files tracked"], [last ? fmtTime(last) : "never", "Last sync", true],
@@ -347,7 +354,20 @@ function renderSupport() {
     .map(([k, v]) => `<tr><td class="muted">${esc(k)}</td><td>${esc(v)}</td></tr>`).join("") : `<tr><td class="muted">Agent not reachable.</td></tr>`;
 }
 $("mkDiag").onclick = () => act(async () => { const r = await call("diagnostics"); $("diagResult").innerHTML = `${esc(r.path)} <button class="btn" data-open="${esc(r.path)}">Show in folder</button>`; }, "Diagnostics bundle created.");
+$("signOut").onclick = async () => { if (await confirmBox("Sign out of pCloud?", "The stored login is deleted and syncing stops on this PC. No files are deleted.", "Sign out")) act(() => call("logout", { confirm: true }), "Signed out."); };
 $("openWeb").onclick = () => act(() => window.pcsOpenWeb("https://my.pcloud.com/"));
+
+async function signIn() {
+  try {
+    const r = await call("login-start"); await window.pcsOpenWeb(r.url);
+    $("signInState").textContent = "Waiting for you to finish signing in in your browser…";
+    const poll = setInterval(async () => {
+      let st; try { st = await call("login-status"); } catch { return; }
+      if (st.state === "done") { clearInterval(poll); toast("Signed in. The agent is starting your sync."); }
+      if (st.state === "failed") { clearInterval(poll); $("signInState").textContent = "Sign-in did not finish: " + st.error; }
+    }, 2000);
+  } catch (e) { toast(String(e.message || e)); }
+}
 
 // Setup wizard. It only edits settings; first syncs still wait for approval.
 const wiz = {

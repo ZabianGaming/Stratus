@@ -14,6 +14,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 
 	"golang.org/x/crypto/nacl/secretbox"
@@ -124,4 +125,29 @@ func Parse(plain []byte) (Sections, error) {
 		}
 	}
 	return out, s.Err()
+}
+
+// Format renders sections deterministically (sorted names and keys).
+func Format(secs Sections) []byte {
+	names := make([]string, 0, len(secs))
+	for n := range secs {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	var b bytes.Buffer
+	for i, n := range names {
+		if i > 0 {
+			b.WriteString("\n")
+		}
+		fmt.Fprintf(&b, "[%s]\n", n)
+		keys := make([]string, 0, len(secs[n]))
+		for k := range secs[n] {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			fmt.Fprintf(&b, "%s = %s\n", k, secs[n][k])
+		}
+	}
+	return b.Bytes()
 }

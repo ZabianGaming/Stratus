@@ -20,6 +20,7 @@ var allowed = map[string]bool{
 	"status": true, "journal": true, "conflicts": true, "conflict-resolve": true, "diagnostics": true,
 	"inventory": true, "settings-get": true, "settings-check": true, "settings-save": true,
 	"pair": true, "approve-deletes": true, "policy-report": true,
+	"login-start": true, "login-status": true, "login-cancel": true, "logout": true,
 }
 
 func agentCall(method string, params json.RawMessage) (json.RawMessage, error) {
@@ -113,7 +114,9 @@ func openInExplorer(p string) error {
 }
 
 func openWeb(url string) error {
-	if !strings.HasPrefix(url, "https://my.pcloud.com/") && !strings.HasPrefix(url, "https://e.pcloud.com/") {
+	// pCloud's website, or rclone's local sign-in link (which redirects to pCloud).
+	if !strings.HasPrefix(url, "https://my.pcloud.com/") && !strings.HasPrefix(url, "https://e.pcloud.com/") &&
+		!strings.HasPrefix(url, "http://127.0.0.1:53682/auth?state=") {
 		return errors.New("only pCloud's own website can be opened")
 	}
 	cmd := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "rundll32.exe"), "url.dll,FileProtocolHandler", url)

@@ -11,7 +11,7 @@ import (
 )
 
 func TestDashboardCallsAreAllowListed(t *testing.T) {
-	for _, m := range []string{"creds", "credhelper", "logout", "task", "approve-deletes-all", ""} {
+	for _, m := range []string{"creds", "credhelper", "task", "approve-deletes-all", "call", ""} {
 		if _, err := agentCall(m, nil); err == nil || !strings.Contains(err.Error(), "not allowed") {
 			t.Errorf("method %q not refused: %v", m, err)
 		}
