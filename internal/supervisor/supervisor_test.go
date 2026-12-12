@@ -17,6 +17,8 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	case "crash":
 		os.Exit(3)
+	case "restart":
+		os.Exit(75)
 	}
 	os.Exit(m.Run())
 }
@@ -163,5 +165,17 @@ func TestBackoffGrowsWithJitterAndCaps(t *testing.T) {
 			t.Fatalf("backoff not growing: %v after %v", d, prev)
 		}
 		prev = d
+	}
+}
+
+func TestRequestedRestartDoesNotTripBreaker(t *testing.T) {
+	log := &memLog{}
+	s := New(fast(), log)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go s.Run(ctx, Spec{Name: "w", Command: helper("restart"), CleanRestartCodes: []int{75}})
+	waitFor(t, 10*time.Second, func() bool { return log.count("worker-start") >= 6 }, "several clean restarts")
+	if log.count("breaker-open") != 0 || s.Status()["w"].State == Degraded {
+		t.Fatalf("requested restarts tripped the breaker: %v", log.ev)
 	}
 }

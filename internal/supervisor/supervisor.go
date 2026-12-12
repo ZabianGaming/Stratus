@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os/exec"
+	"slices"
 	"sync"
 	"time"
 )
@@ -54,6 +55,9 @@ type Spec struct {
 	Name    string
 	Command func(context.Context) *exec.Cmd
 	Health  func(context.Context) error // optional progress check
+	// CleanRestartCodes are exit codes meaning "restart me now" (e.g. after a
+	// settings change). They restart immediately and never count as failures.
+	CleanRestartCodes []int
 }
 
 type Status struct {
@@ -116,10 +120,18 @@ func (s *Supervisor) Run(ctx context.Context, spec Spec) {
 	defer s.set(spec.Name, func(st *Status) { st.State, st.PID = Stopped, 0 })
 	for ctx.Err() == nil {
 		started := time.Now()
-		reason, err := s.runOnce(ctx, spec, starts)
+		reason, code, err := s.runOnce(ctx, spec, starts)
 		starts++
 		if ctx.Err() != nil {
 			return
+		}
+		if slices.Contains(spec.CleanRestartCodes, code) {
+			s.log.Record("worker-restart-requested", spec.Name, reason)
+			s.set(spec.Name, func(st *Status) { st.PID, st.LastExit = 0, reason })
+			if !sleep(ctx, 200*time.Millisecond) {
+				return
+			}
+			continue
 		}
 		s.log.Record("worker-exit", spec.Name, reason)
 		s.set(spec.Name, func(st *Status) { st.PID, st.LastExit = 0, reason })
@@ -152,12 +164,12 @@ func (s *Supervisor) Run(ctx context.Context, spec Spec) {
 	}
 }
 
-func (s *Supervisor) runOnce(ctx context.Context, spec Spec, starts int) (string, error) {
+func (s *Supervisor) runOnce(ctx context.Context, spec Spec, starts int) (string, int, error) {
 	wctx, kill := context.WithCancel(ctx)
 	defer kill()
 	cmd := spec.Command(wctx)
 	if err := cmd.Start(); err != nil {
-		return "start failed", err
+		return "start failed", -1, err
 	}
 	s.log.Record("worker-start", spec.Name, fmt.Sprint(cmd.Process.Pid))
 	s.set(spec.Name, func(st *Status) {
@@ -178,10 +190,14 @@ func (s *Supervisor) runOnce(ctx context.Context, spec Spec, starts int) (string
 	for {
 		select {
 		case err := <-done:
-			if err != nil {
-				return err.Error(), nil
+			code := -1
+			if cmd.ProcessState != nil {
+				code = cmd.ProcessState.ExitCode()
 			}
-			return "exited", nil
+			if err != nil {
+				return err.Error(), code, nil
+			}
+			return "exited", code, nil
 		case <-tick:
 			hctx, cancel := context.WithTimeout(ctx, s.p.HealthTimeout)
 			herr := spec.Health(hctx)
@@ -190,7 +206,7 @@ func (s *Supervisor) runOnce(ctx context.Context, spec Spec, starts int) (string
 				s.log.Record("worker-unhealthy", spec.Name, herr.Error())
 				kill()
 				<-done
-				return "killed: unhealthy: " + herr.Error(), nil
+				return "killed: unhealthy: " + herr.Error(), -1, nil
 			}
 		}
 	}

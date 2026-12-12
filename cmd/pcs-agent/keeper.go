@@ -38,7 +38,7 @@ func keeper() int {
 		return 1
 	}
 	sup := supervisor.New(supervisor.DefaultPolicy(), log)
-	sup.Run(ctx, supervisor.Spec{Name: "core", Command: func(ctx context.Context) *exec.Cmd {
+	sup.Run(ctx, supervisor.Spec{Name: "core", CleanRestartCodes: []int{exitRestart}, Command: func(ctx context.Context) *exec.Cmd {
 		c := exec.CommandContext(ctx, exe, "core")
 		c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 		return c

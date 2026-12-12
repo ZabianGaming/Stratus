@@ -479,3 +479,110 @@ func tail(s string, n int) string {
 	}
 	return s
 }
+
+func (e *env) call(method string, params any) (map[string]any, error) {
+	b, _ := json.Marshal(params)
+	args := []string{"call", method}
+	if params != nil {
+		args = append(args, string(b))
+	}
+	out, err := e.run(args...)
+	if err != nil {
+		return nil, fmt.Errorf("%v: %s", err, out)
+	}
+	var m map[string]any
+	if err := json.Unmarshal([]byte(out), &m); err != nil {
+		var arr []any
+		if json.Unmarshal([]byte(out), &arr) == nil {
+			return map[string]any{"items": arr}, nil
+		}
+		return nil, fmt.Errorf("bad json %q", out)
+	}
+	return m, nil
+}
+
+// TestDashboardAPI covers the IPC calls the dashboard uses: health summary,
+// conflicts, diagnostics, inventory, settings check/save (save restarts the
+// core with the new settings, without tripping the breaker).
+func TestDashboardAPI(t *testing.T) {
+	e := newEnv(t)
+	e.run("creds", "init")
+	pairDir := filepath.Join(t.TempDir(), "Docs")
+	os.MkdirAll(pairDir, 0o755)
+	os.WriteFile(filepath.Join(pairDir, "x.txt"), []byte("mine"), 0o600)
+	os.WriteFile(filepath.Join(pairDir, "x (conflict 20261212-020804).txt"), []byte("theirs"), 0o600)
+	set, _ := json.Marshal(map[string]any{"remote": "pcs", "engine": "none",
+		"pairs": []map[string]any{{"name": "docs", "local": pairDir, "remote": "pcs:Docs", "mode": "two-way", "single_writer": true}}})
+	os.WriteFile(filepath.Join(e.home, "settings.json"), set, 0o600)
+	keeper := e.cmd("run")
+	if err := keeper.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { keeper.Process.Kill(); keeper.Wait() }()
+	waitFor(t, 20*time.Second, "agent up", func() bool { s, err := e.status(); return err == nil && s.PID != 0 })
+
+	st, err := e.call("status", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum, _ := st["summary"].(map[string]any)
+	if sum["state"] != "unconfigured" {
+		t.Fatalf("summary with no login: %v", st["summary"])
+	}
+
+	c, err := e.call("conflicts", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if items, _ := c["items"].([]any); len(items) != 1 {
+		t.Fatalf("conflicts: %v", c)
+	}
+	if _, err := e.call("conflict-resolve", map[string]string{"path": filepath.Join(pairDir, "x.txt"), "action": "discard"}); err == nil {
+		t.Fatal("resolved a non-conflict file")
+	}
+
+	d, err := e.call("diagnostics", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := d["path"].(string); p == "" {
+		t.Fatalf("diagnostics: %v", d)
+	} else if _, err := os.Stat(p); err != nil {
+		t.Fatalf("diagnostics zip missing: %v", err)
+	}
+
+	inv, err := e.call("inventory", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if drives, _ := inv["drives"].([]any); len(drives) == 0 {
+		t.Fatalf("inventory: %v", inv)
+	}
+
+	bad := map[string]any{"remote": "pcs", "pairs": []map[string]any{{"name": "bad", "local": "relative", "remote": "pcs:B", "mode": "two-way"}}}
+	chk, err := e.call("settings-check", bad)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := chk["ok"].(bool); ok {
+		t.Fatalf("invalid settings accepted: %v", chk)
+	}
+	if _, err := e.call("settings-save", bad); err == nil {
+		t.Fatal("invalid settings saved")
+	}
+
+	before, _ := e.status()
+	good := map[string]any{"remote": "pcs", "engine": "none",
+		"pairs": []map[string]any{{"name": "renamed", "local": pairDir, "remote": "pcs:Docs", "mode": "two-way", "single_writer": true}}}
+	if _, err := e.call("settings-save", good); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 20*time.Second, "core restarted with new settings", func() bool {
+		s, err := e.status()
+		ps := e.pairs()
+		return err == nil && s.PID != before.PID && len(ps) == 1 && ps[0].Name == "renamed"
+	})
+	if _, err := os.Stat(filepath.Join(e.home, "settings.json.bak")); err != nil {
+		t.Fatal("previous settings not kept")
+	}
+}

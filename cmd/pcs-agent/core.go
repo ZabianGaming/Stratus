@@ -83,20 +83,34 @@ func core() int {
 	roots := startRoots(ctx, cfg, sup, rec)
 	pm := startPairs(ctx, cfg, roots, rec)
 
+	statusDoc := func() map[string]any {
+		st.mu.Lock()
+		out := map[string]any{"pid": os.Getpid(), "version": version, "auth": st.auth,
+			"since": st.since.Format(time.RFC3339)}
+		auth := st.auth
+		st.mu.Unlock()
+		rs, ms, ps := roots.status(ctx, cfg), roots.mountStatus(cfg), pm.status()
+		out["roots"], out["mounts"], out["pairs"] = rs, ms, ps
+		out["summary"] = summarize(auth, rs, ms, ps)
+		return out
+	}
+	restartCode := 0
 	pipe, err := ipc.AgentPipeName()
 	if err != nil {
 		return 1
 	}
 	srv, err := ipc.Listen(pipe+suffix(), map[string]ipc.Handler{
-		"status": func(json.RawMessage) (any, error) {
-			st.mu.Lock()
-			out := map[string]any{"pid": os.Getpid(), "version": version, "auth": st.auth,
-				"since": st.since.Format(time.RFC3339)}
-			st.mu.Unlock()
-			out["roots"] = roots.status(ctx, cfg)
-			out["mounts"] = roots.mountStatus(cfg)
-			out["pairs"] = pm.status()
-			return out, nil
+		"status":           func(json.RawMessage) (any, error) { return statusDoc(), nil },
+		"conflicts":        func(json.RawMessage) (any, error) { return conflictsList(cfg) },
+		"conflict-resolve": func(p json.RawMessage) (any, error) { return conflictResolve(cfg, rec, p) },
+		"diagnostics": func(json.RawMessage) (any, error) {
+			return diagnostics(func() any { return statusDoc() }, j)
+		},
+		"inventory":      func(json.RawMessage) (any, error) { return inventory(cfg) },
+		"settings-get":   func(json.RawMessage) (any, error) { return settingsGet() },
+		"settings-check": func(p json.RawMessage) (any, error) { return settingsCheck(p) },
+		"settings-save": func(p json.RawMessage) (any, error) {
+			return settingsSave(p, rec, func() { restartCode = exitRestart; stop() })
 		},
 		"approve-deletes": func(p json.RawMessage) (any, error) { return roots.approve(ctx, p) },
 		"policy-report":   func(p json.RawMessage) (any, error) { return roots.policyReport(p) },
@@ -109,8 +123,8 @@ func core() int {
 	}
 	go func() { <-ctx.Done(); srv.Close() }()
 	srv.Serve()
-	rec.Record("core-stop", "", "")
-	return 0
+	rec.Record("core-stop", "", fmt.Sprint(restartCode))
+	return restartCode
 }
 
 // authLoop drives the auth state machine with real probes. It never deletes

@@ -45,6 +45,8 @@ func main() {
 		code = approveCmd(os.Args[2:])
 	case "pair":
 		code = pairCmd(os.Args[2:])
+	case "call": // generic IPC call with JSON params (diagnostics and tests)
+		code = rawCall(os.Args[2:])
 	case "policy-report":
 		if len(os.Args) != 3 {
 			code = usage()
