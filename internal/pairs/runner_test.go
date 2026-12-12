@@ -2,6 +2,7 @@ package pairs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -313,5 +314,64 @@ func TestEmptiedLocalFolderFailsClosed(t *testing.T) {
 	}
 	if get(g.remote, "f05.txt") != "5" {
 		t.Fatal("cloud files deleted after the local folder was emptied")
+	}
+}
+
+// TestFullMirrorSeedsFromEmptyFolder (P3-2b): a whole-account two-way pair
+// on an empty folder previews as downloads only, then init downloads
+// everything except the agent's lease area and root sentinels.
+func TestFullMirrorSeedsFromEmptyFolder(t *testing.T) {
+	g := newRig(t, TwoWay, "")
+	for i := 0; i < 5; i++ {
+		put(t, g.remote, fmt.Sprintf("Photos/%d.jpg", i), fmt.Sprint(i))
+	}
+	put(t, g.remote, "Docs/a.txt", "a")
+	put(t, g.remote, ".pcs/leases/account/h_x", "lease")
+	put(t, g.remote, ".pcs-root", "sentinel")
+	prev := g.run(Preview)
+	if prev.Preview == nil || prev.Preview.OnlyRemote != 6 || prev.Preview.OnlyLocal != 0 || prev.Preview.Differ != 0 {
+		t.Fatalf("seed preview: %+v %+v", prev, prev.Preview)
+	}
+	if res := g.run(Init); res.Outcome != OK {
+		t.Fatalf("seed: %+v", res)
+	}
+	if get(g.local, "Photos/4.jpg") != "4" || get(g.local, "Docs/a.txt") != "a" {
+		t.Fatal("mirror not seeded")
+	}
+	if get(g.local, ".pcs/leases/account/h_x") != "<missing>" || get(g.local, ".pcs-root") != "<missing>" {
+		t.Fatal("agent metadata mirrored locally")
+	}
+	put(t, g.local, "Docs/b.txt", "b")
+	if res := g.run(Run); res.Outcome != OK || get(g.remote, "Docs/b.txt") != "b" {
+		t.Fatalf("mirror run: %+v", res)
+	}
+}
+
+// TestSecondDeviceInitKeepsExistingMarker: a later device's init must not
+// rewrite the cloud marker; on a small tree that made every earlier device
+// abort with "all files were changed" (found by the live five-device matrix).
+func TestSecondDeviceInitKeepsExistingMarker(t *testing.T) {
+	a := newRig(t, TwoWay, "")
+	initPair(t, a, 1)
+	before, _ := os.Stat(filepath.Join(a.remote, CheckFile))
+	b := newRig(t, TwoWay, "")
+	b.r.Config, b.r.PasswordCommand, b.remote = a.r.Config, a.r.PasswordCommand, a.remote
+	time.Sleep(1100 * time.Millisecond) // a rewrite would get a later mtime
+	if res := b.run(Init); res.Outcome != OK {
+		t.Fatalf("device B init: %+v", res)
+	}
+	after, _ := os.Stat(filepath.Join(a.remote, CheckFile))
+	if !after.ModTime().Equal(before.ModTime()) {
+		t.Fatal("second device's init rewrote the cloud marker")
+	}
+	put(t, a.local, "next.txt", "n")
+	if res := a.run(Run); res.Outcome != OK {
+		t.Fatalf("first device after second init: %+v", res)
+	}
+}
+
+func TestAllFilesChangedIsASafetyHold(t *testing.T) {
+	if o, _ := classify(`ERROR : Safety abort: all files were changed on Path2 "x:". Run with --force if desired.`, errors.New("exit 7")); o != DeletesHeld {
+		t.Fatalf("classified as %s", o)
 	}
 }

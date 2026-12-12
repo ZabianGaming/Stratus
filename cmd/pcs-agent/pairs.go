@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"pcloudsync/internal/drive"
 	"pcloudsync/internal/lease"
 	"pcloudsync/internal/pairs"
 	"pcloudsync/internal/pcloudapi"
@@ -117,6 +118,26 @@ func startPairs(ctx context.Context, cfg settings, rr *rootRunner, rec journalRe
 		if st.State == "refused" {
 			rec.Record("pair-refused", p.Name, st.Error)
 			continue
+		}
+		if p.Letter != "" {
+			l := strings.ToUpper(p.Letter)
+			used := l == "P" || l == "C"
+			for _, r := range cfg.Roots {
+				used = used || strings.EqualFold(r.Letter, l)
+			}
+			for _, mt := range cfg.Mounts {
+				used = used || strings.EqualFold(mt.Letter, l)
+			}
+			if used {
+				st.Error = "drive letter " + l + " is reserved or used by another root"
+			} else if err := os.MkdirAll(p.Local, 0o755); err != nil {
+				st.Error = err.Error()
+			} else if err := drive.Ensure(l, p.Local); err != nil {
+				st.Error = "drive letter: " + err.Error()
+			}
+			if st.Error != "" {
+				rec.Record("pair-letter-failed", p.Name, st.Error)
+			}
 		}
 		r := &pairs.Runner{Pair: p, Rclone: cfg.Rclone, Config: store.ConfigPath(),
 			PasswordCommand: []string{exe, "credhelper"}, WorkDir: filepath.Join(home(), "bisync", p.Name),

@@ -1,0 +1,5 @@
+S1: 2 versions written, 0 lost [], 2 unpropagated [S1 A s1/shared.txt S1 B s1/shared.txt]
+S2: 1 versions written, 0 lost [], 1 unpropagated [S2 C s2/victim.txt]
+S3: 1 versions written, 0 lost [], 0 unpropagated []
+S4: 3 versions written, 0 lost [], 2 unpropagated [S4 A s4/offline.txt S4 B s4/other.txt]
+S5: 8 versions written, 0 lost [], 6 unpropagated [S5 A s5/f00.txt S5 A-shared s5/f19.txt S5 B s5/f04.txt S5 B-shared s5/f19.txt S5 C s5/f08.txt S5 C-shared s5/f19.txt]

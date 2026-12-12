@@ -82,6 +82,7 @@ type Runner struct {
 	Log             Recorder
 	LeaseTimeout    time.Duration // default 10 min
 	LinkDir         string        // where short junctions for deep folders live (agent-private)
+	TPSLimit        int           // API transactions per second for rclone (default 10)
 	now             func() time.Time
 }
 
@@ -134,7 +135,13 @@ func quote(parts []string) string {
 }
 
 func (r *Runner) command(ctx context.Context, args ...string) *exec.Cmd {
-	base := []string{"--config", r.Config, "--ask-password=false", "--password-command", quote(r.PasswordCommand), "--color", "NEVER"}
+	tps := r.TPSLimit
+	if tps <= 0 {
+		tps = 10
+	}
+	// --tpslimit keeps every run a good pCloud citizen (bursts trigger IP blocks).
+	base := []string{"--config", r.Config, "--ask-password=false", "--password-command", quote(r.PasswordCommand),
+		"--color", "NEVER", "--tpslimit", strconv.Itoa(tps)}
 	cmd := exec.CommandContext(ctx, r.Rclone, append(base, args...)...)
 	var env []string
 	for _, e := range os.Environ() {
@@ -153,7 +160,8 @@ func (r *Runner) command(ctx context.Context, args ...string) *exec.Cmd {
 // Args returns the rclone arguments for op (exported for tests and diagnostics).
 func (r *Runner) Args(op Op) []string {
 	src := r.localPath()
-	filters := []string{"--exclude", "*.partial", "--exclude", "/.pcs/**"}
+	// Never sync: partial uploads, the agent's lease/backup area, hybrid-root sentinels.
+	filters := []string{"--exclude", "*.partial", "--exclude", "/.pcs/**", "--exclude", "/.pcs-root"}
 	switch r.Mode {
 	case TwoWay:
 		a := []string{"bisync", src, r.remoteDir(), "--workdir", r.WorkDir,
@@ -200,6 +208,7 @@ func classify(out string, err error) (Outcome, string) {
 	case err == nil:
 		return OK, ""
 	case strings.Contains(low, "too many deletes"), strings.Contains(low, "max delete limit"),
+		strings.Contains(low, "all files were changed"),
 		strings.Contains(low, "max-delete"):
 		return DeletesHeld, tail
 	case strings.Contains(low, "check file check failed"), strings.Contains(low, "directory not found"),
@@ -340,7 +349,7 @@ func (r *Runner) check(ctx context.Context) ([]string, error) {
 	os.Remove(report)
 	var out bytes.Buffer
 	cmd := r.command(ctx, "check", r.localPath(), r.remoteDir(), "--combined", report,
-		"--exclude", "*.partial", "--exclude", "/.pcs/**", "--exclude", CheckFile)
+		"--exclude", "*.partial", "--exclude", "/.pcs/**", "--exclude", "/.pcs-root", "--exclude", CheckFile)
 	cmd.Stdout, cmd.Stderr = &out, &out
 	err := cmd.Run()
 	b, rerr := os.ReadFile(report)
@@ -394,23 +403,39 @@ func conflictName(rel, stamp string) string {
 // --resync would otherwise let one side overwrite the other), and the check
 // file is created.
 func (r *Runner) prepareInit(ctx context.Context) error {
-	if r.Mode == TwoWay || r.Mode == Mirror || r.Mode == Upload || r.Mode == Backup {
-		p := filepath.Join(r.Local, CheckFile)
-		if _, err := os.Stat(p); err != nil {
-			if err := os.WriteFile(p, []byte("pCloud Sync pair marker; do not delete\r\n"), 0o644); err != nil {
+	local := filepath.Join(r.Local, CheckFile)
+	if r.Mode == TwoWay {
+		// bisync --check-access needs the marker on both sides. A device joining
+		// an existing pair adopts the cloud marker (same bytes and mtime); it
+		// never rewrites it, which on a small tree makes every other device see
+		// "all files were changed" and abort.
+		var out bytes.Buffer
+		ls := r.command(ctx, "lsf", "--files-only", "--max-depth", "1", "--include", "/"+CheckFile, r.remoteDir())
+		ls.Stdout, ls.Stderr = &out, &out
+		if err := ls.Run(); err != nil {
+			return fmt.Errorf("look for cloud marker: %v: %s", err, lastLines(out.String(), 2))
+		}
+		var cp *exec.Cmd
+		if strings.TrimSpace(out.String()) == CheckFile {
+			cp = r.command(ctx, "copyto", r.remoteJoin(CheckFile), local)
+		} else {
+			if err := writeMarker(local); err != nil {
 				return err
 			}
+			cp = r.command(ctx, "copyto", local, r.remoteJoin(CheckFile))
+		}
+		out.Reset()
+		cp.Stdout, cp.Stderr = &out, &out
+		if err := cp.Run(); err != nil {
+			return fmt.Errorf("sync pair marker: %v: %s", err, lastLines(out.String(), 2))
+		}
+	} else if r.Mode == Mirror || r.Mode == Upload || r.Mode == Backup {
+		if err := writeMarker(local); err != nil {
+			return err
 		}
 	}
 	if r.Mode != TwoWay {
 		return nil
-	}
-	// bisync --check-access needs the marker on both sides before the baseline.
-	var out bytes.Buffer
-	cp := r.command(ctx, "copyto", filepath.Join(r.Local, CheckFile), r.remoteJoin(CheckFile))
-	cp.Stdout, cp.Stderr = &out, &out
-	if err := cp.Run(); err != nil {
-		return fmt.Errorf("copy check file: %v: %s", err, lastLines(out.String(), 2))
 	}
 	lines, err := r.check(ctx)
 	if err != nil {
@@ -468,4 +493,12 @@ func canonicalName(p string) string {
 		}
 	}
 	return b.String()
+}
+
+// writeMarker creates the pair marker if it does not exist yet.
+func writeMarker(p string) error {
+	if _, err := os.Stat(p); err == nil {
+		return nil
+	}
+	return os.WriteFile(p, []byte("pCloud Sync pair marker; do not delete\r\n"), 0o644)
 }

@@ -1,6 +1,6 @@
 # ADR-0004: Sync ownership and independent folder pairs
 
-Status: Proposed.
+Status: **Accepted; implemented in Phase 3 (2026-12-11)**.
 
 ## Decision
 - **Exactly one engine owns a remote subtree on a given device.** The CFAPI engine owns its
@@ -23,3 +23,33 @@ Status: Proposed.
 ## Consequences
 Different devices may use different engines for the same remote subtree; the cloud is the
 meeting point and both engines must treat remote state as concurrently changing (ADR-0008).
+
+## Implementation (Phase 3, `internal/pairs`, `cmd/pcs-agent/pairs.go`)
+- Modes: `two-way` (bisync), `upload` (copy, never deletes), `download` (copy, never
+  deletes), `backup` (copy; overwritten cloud files kept under `<remote>/.pcs/backup/<pair>/<time>`),
+  `mirror` (sync incl. deletes; needs `confirm_mirror`; capped at 100 deletes per run).
+  The **full mirror is a two-way pair on `pcs:`** with drive letter `L:`.
+- bisync flags: `--check-access --check-filename .pcs-pair --resilient --recover
+  --max-lock 2m --conflict-resolve none --conflict-loser num --create-empty-src-dirs
+  --compare size,modtime --max-delete 20` plus `--exclude *.partial /.pcs/** /.pcs-root`,
+  `--tpslimit 10`.
+- **Initial baseline is owner-driven and lossless:** `pair <name> preview` (rclone check:
+  same/differ/only-local/only-remote) then `pair <name> init`, which first renames every
+  differing local file to `name (conflict local <time>).ext`, copies the `.pcs-pair`
+  marker to both sides, then runs `--resync`. Plain `--resync` would let one side overwrite
+  the other. Deletion safety aborts wait for `pair <name> approve` (`--force`, once).
+- **Every cloud-writing run holds one account-wide lease** (`/.pcs/leases/account`), so a
+  full mirror and a pair inside it on another device cannot interleave. Lease loss cancels
+  the run. Pairs refuse to run until `lease_root_id` is configured (owner approval for
+  `/.pcs/` in production), unless the owner marks a pair `single_writer`.
+- Fail-closed: missing local folder, or missing `.pcs-pair` (emptied/replaced folder), stops
+  the run with nothing changed.
+- MAX_PATH: deep local folders are reached through a verified short junction under the
+  agent's `links\` folder, because bisync's listing file name concatenates both full paths
+  (>255 characters). Removing the junction never deletes the target (tested).
+- Overlap rejection uses final paths (`GetFinalPathNameByHandle`: junctions, subst, case),
+  local nesting between pairs and hybrid roots, remote nesting between pairs, and a pair
+  inside a hybrid root's scope unless that root excludes it.
+- Scheduling: interval (default 5 min), recursive change watcher (debounced 5 s), owner
+  commands; needs-init and deletes-held never auto-run; failures back off 30 s → interval.
+
