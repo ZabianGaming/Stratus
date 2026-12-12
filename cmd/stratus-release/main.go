@@ -4,11 +4,14 @@
 //	stratus-release manifest <version> <setup.exe> <deps.json> <out>
 //	stratus-release sign <manifest> <out.sig>          seed from STRATUS_SIGNING_KEY (base64)
 //	stratus-release verify <manifest> <sig>            with the keys compiled into this build
+//	stratus-release payload <version> <dir> <deps.json> <out.zip>
+//	                                                   files.json + zip of every file in dir
 //
 // The private seed is never printed or logged.
 package main
 
 import (
+	"archive/zip"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -21,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"pcloudsync/internal/install"
 	"pcloudsync/internal/release"
 )
 
@@ -105,11 +109,87 @@ func run(args []string) int {
 			return fail(err)
 		}
 		fmt.Printf("verified Stratus %s (%s)\n", m.Version, m.Setup.Name)
+	case args[0] == "payload" && len(args) == 5:
+		if err := buildPayload(strings.TrimPrefix(args[1], "v"), args[2], args[3], args[4]); err != nil {
+			return fail(err)
+		}
 	default:
-		fmt.Fprintln(os.Stderr, "usage: stratus-release genkey|manifest|sign|verify ...")
+		fmt.Fprintln(os.Stderr, "usage: stratus-release genkey|manifest|sign|verify|payload ...")
 		return 2
 	}
 	return 0
+}
+
+// buildPayload writes files.json (version, per-file SHA-256, dependency
+// versions) into dir and zips every regular file of dir into out.
+func buildPayload(version, dir, depsFile, out string) error {
+	if !release.Valid(version) {
+		return fmt.Errorf("invalid version %q", version)
+	}
+	deps := map[string]string{}
+	if b, err := os.ReadFile(depsFile); err != nil {
+		return err
+	} else if err := json.Unmarshal(b, &deps); err != nil {
+		return err
+	}
+	files := install.Files{Version: version, Files: map[string]string{}, Deps: deps}
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, e := range ents {
+		if e.IsDir() || e.Name() == install.FilesName {
+			continue
+		}
+		sum, _, err := hashFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			return err
+		}
+		files.Files[e.Name()] = sum
+	}
+	for _, need := range []string{install.LauncherName, "pcs-agent.exe", "pcs-tray.exe", "pcs-rclone.exe", "rclone.exe"} {
+		if _, ok := files.Files[need]; !ok {
+			return fmt.Errorf("payload is missing %s", need)
+		}
+	}
+	fj, _ := json.MarshalIndent(files, "", "  ")
+	if err := os.WriteFile(filepath.Join(dir, install.FilesName), fj, 0o644); err != nil {
+		return err
+	}
+	f, err := os.Create(out)
+	if err != nil {
+		return err
+	}
+	zw := zip.NewWriter(f)
+	for name := range files.Files {
+		if err := addFile(zw, filepath.Join(dir, name), name); err != nil {
+			f.Close()
+			return err
+		}
+	}
+	if err := addFile(zw, filepath.Join(dir, install.FilesName), install.FilesName); err != nil {
+		f.Close()
+		return err
+	}
+	if err := zw.Close(); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+func addFile(zw *zip.Writer, path, name string) error {
+	src, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	w, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate})
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(w, src)
+	return err
 }
 
 func hashFile(p string) (string, int64, error) {
