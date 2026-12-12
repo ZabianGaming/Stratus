@@ -5,7 +5,7 @@ set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/goenv.sh"
 cd "$ROOT"
 
-echo "== gofmt";  test -z "$(gofmt -l cmd internal fork)" || { gofmt -l cmd internal fork; exit 1; }
+echo "== gofmt";  test -z "$(gofmt -l cmd internal fork scripts)" || { gofmt -l cmd internal fork scripts; exit 1; }
 echo "== fork";   bash fork/build.sh test   # builds .tools/out/pcs-rclone.exe, runs the engine suite
 echo "== vet";    go vet ./...
 echo "== test";   go test -count=1 ./...

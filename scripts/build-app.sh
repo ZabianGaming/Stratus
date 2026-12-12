@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Build the runnable app: "pCloud Sync.exe" (launcher) at the repository root and
+# Build the runnable app: Stratus.exe (launcher) at the repository root and
 # its binaries in app\. Both are git-ignored build output.
 #   bash scripts/build-app.sh
-# Rollback: delete "pCloud Sync.exe" and app\ (nothing else is written).
+# Rollback: delete Stratus.exe and app\ (nothing else is written).
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/goenv.sh"
 cd "$ROOT"
@@ -13,7 +13,7 @@ bash fork/build.sh >/dev/null                                   # .tools/out/pcs
 export GOOS=windows GOARCH=amd64
 go build -trimpath -o "$APP/pcs-agent.exe" ./cmd/pcs-agent
 go build -trimpath -ldflags "-H windowsgui" -o "$APP/pcs-tray.exe" ./cmd/pcs-tray
-go build -trimpath -ldflags "-H windowsgui" -o "$ROOT/pCloud Sync.exe" ./cmd/pcs-launch
+go build -trimpath -ldflags "-H windowsgui" -o "$ROOT/Stratus.exe" ./cmd/pcs-launch
 cp "$ROOT/.tools/out/pcs-rclone.exe" "$APP/pcs-rclone.exe"
 
 # Stock rclone (mirror mount, folder pairs, sign-in): the pinned copy from Phase 0.
@@ -25,4 +25,4 @@ else
 fi
 
 echo "built:"
-( cd "$ROOT" && sha256sum "pCloud Sync.exe" app/*.exe )
+( cd "$ROOT" && sha256sum Stratus.exe app/*.exe )

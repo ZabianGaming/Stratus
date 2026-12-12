@@ -48,7 +48,15 @@ func TestUnknownMethodIsAnError(t *testing.T) {
 
 func TestPipeDACLAllowsOnlyUserAndSystem(t *testing.T) {
 	name := startServer(t)
-	sd, err := windows.GetNamedSecurityInfo(name, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	// Reading the DACL opens the pipe; retry while the listener is between instances.
+	var sd *windows.SECURITY_DESCRIPTOR
+	var err error
+	for i := 0; i < 40; i++ {
+		if sd, err = windows.GetNamedSecurityInfo(name, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION); err != windows.ERROR_PIPE_BUSY {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

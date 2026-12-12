@@ -1,0 +1,12 @@
+{
+  "go": "1.27.5",
+  "rclone": {
+    "version": "v1.76.1",
+    "url": "https://downloads.rclone.org/v1.76.1/rclone-v1.76.1-windows-amd64.zip",
+    "sha256": "dd427474e0cdb8bf1461c742340c893f153ec7bede92e5c1c80659248ec1dfa8"
+  },
+  "rclone_source": {
+    "tag": "v1.76.1",
+    "commit": "90b51bb9bccc1df9ab0edb9524b30345315ab00b"
+  }
+}
