@@ -5,6 +5,8 @@
   tray and dashboard from `app\` and exits; all three are single-instance. Built with
   `bash scripts/build-app.sh` (tray and launcher are GUI-subsystem, no console window).
   Both outputs are git-ignored.
+- Fix: the dashboard opened from the launcher was invisible, then blank white when shown from
+  the tray. The launcher no longer passes SW_HIDE, and the dashboard always shows itself.
 
 ## Unreleased — Phase 4 UX (2026-12-11)
 - `pcs-tray`: tray icon with state colours and menu; dashboard window (WebView2, own process)
