@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased — Phase 5 hardening (2026-12-12)
+- Security: the dashboard runs under a per-window nonce Content-Security-Policy; IPC
+  `settings-save` can no longer change `rclone`, `engine` or `lease_api_url` (edit
+  `settings.json` for those) and the lease API must be https; diagnostics also redact
+  refresh tokens, client secrets and OAuth query parameters.
+- Cloud Files folders now take the cross-PC lock: fork P-08 write gate (`--write-gate`,
+  rc `ondemand/write-gate`, status `writes_waiting`) plus an agent gate controller. Setup
+  turns the lock on for every mode with the same Review notice.
+- Folder pairs and the full mirror recover on their own from a killed run (stale lock
+  cleared), a file held open by another program (retried instead of "needs first sync"),
+  a network outage, and damaged sync history (falls back to bisync's backup listings).
+- Fork P-09: Linux-only files removed (binary unchanged).
+- Fault-injection tests, live matrix scenario S7, scaling benchmark (85k files: 1.6 s
+  local work per no-change check) and `scripts/soak.ps1`
+  (`docs/test-results/2026-12-12-phase5.md`).
+
 ## Unreleased — app launcher (2026-12-12)
 - `pCloud Sync.exe` at the repository root (`cmd/pcs-launch`): double-click starts the agent,
   tray and dashboard from `app\` and exits; all three are single-instance. Built with

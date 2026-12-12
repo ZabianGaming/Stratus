@@ -10,8 +10,9 @@ global instructions wherever the two differ.
   `docs/test-results/`.
 - Plan: `ROADMAP.md`. Tests: `TEST_PLAN.md`. Dependencies: `docs/research/dependency-inventory.md`.
 - Disposable proofs: `poc/`. Their fixtures go in `.poc-fixtures/` (git-ignored).
-- Current phase: **Phase 4 complete (UX).** Next: Phase 5 (hardening: fault injection,
-  benchmarks, soak, security review).
+- Current phase: **Phase 5 in progress (hardening).** Done: security review, fault injection,
+  CFAPI lease, scaling benchmark, soak harness. Remaining items need the owner (7-day soak,
+  real-library timing, official-client benchmarks). Next: Phase 6 (installer, pilot).
 - UI: `cmd/pcs-tray` (tray + `window` dashboard, `ui/index.html`). The page may only use the
   allow-listed agent methods in `cmd/pcs-tray/agent.go`; add a method there deliberately.
 - Folder pairs and the full mirror never run `--resync` or `--force` on their own: only the

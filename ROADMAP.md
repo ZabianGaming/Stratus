@@ -88,6 +88,14 @@ leaves jobs running; statuses are accurate under fault injection.
 Fault-injection suite, benchmarks against native NTFS and the official client
 (H07/H08), 7-day soak, security review.
 
+**In progress 2026-12-12** (`docs/test-results/2026-12-12-phase5.md`). Done: security review
+(3 fixes), pair fault-injection suite (4 failure modes fixed), CFAPI engine takes the lease
+(fork P-08 + gate controller, live S7), Linux code removed (P-09), local scaling benchmark,
+soak harness. Open, need the owner: the 7-day soak on a real PC (`scripts/soak.ps1`),
+read-only timing of the real library listing, benchmarks against the official client
+(H07/H08, need real data and an elevated session for Process Monitor), sleep/resume and
+disk-full checks on a VM.
+
 ## Phase 6–7 — Pilot and release
 Installer (per-user, pinned binaries, checksums), a small-folder pilot, then staged
 migration (ADR-0010). The owner approves each stage.

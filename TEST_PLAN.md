@@ -51,6 +51,18 @@
   `.poc-fixtures/p3-matrix`.
 - E2E tests set `PCS_HOME`, which also suffixes the pipe and mutex names, so they never
   collide with a real agent.
+- Fault injection (fixtures, real rclone): `go test -run TestFault ./internal/pairs` (killed
+  bisync, cloud outage via a stopped local WebDAV server, file locked by another program,
+  damaged sync history). Engine write gate: `bash fork/build.sh test` (`TestWriteGate*`),
+  agent side `go test -run Gate ./internal/ondemand`.
+- Scaling benchmark (fixtures): `PCS_BENCH=1 go test -run TestBenchPairScaling -timeout 120m -v
+  ./internal/pairs` (`PCS_BENCH_SIZES=1000,10000,85000`).
+- Soak: `powershell -ExecutionPolicy Bypass -File scripts\soak.ps1 -Hours 168` samples the
+  agent tree every 5 min into `%LOCALAPPDATA%\PcloudSync\soak\`; `-Report <csv>` summarizes
+  memory, handles, restarts, states and pair outcomes.
+- Live tests share `/pCloud Sync Test` with any mirror the owner points at it. The matrix
+  writes `.pcs-pair` markers in its own subfolder, so such a mirror stops with
+  `root-missing` (nothing changed) during the run and recovers on its next run.
 
 ## Known harness pitfalls (from Phase 0)
 - Windows PowerShell 5.1: positional `Set-Content -NoNewline <path> <value>` did not
