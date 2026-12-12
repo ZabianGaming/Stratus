@@ -7,6 +7,9 @@
   Both outputs are git-ignored.
 - Fix: the dashboard opened from the launcher was invisible, then blank white when shown from
   the tray. The launcher no longer passes SW_HIDE, and the dashboard always shows itself.
+- Setup → Location: **Browse…** opens the standard Windows folder picker (with New folder);
+  the drive letter is optional ("No drive letter") and its help text says it is only a
+  shortcut to the same folder. Picker test opens the real dialog (`PCS_UI_TEST=1`).
 
 ## Unreleased — Phase 4 UX (2026-12-11)
 - `pcs-tray`: tray icon with state colours and menu; dashboard window (WebView2, own process)

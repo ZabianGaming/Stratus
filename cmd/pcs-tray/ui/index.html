@@ -66,6 +66,9 @@ tr:last-child td { border-bottom: 0; }
 .stat .l { color: var(--muted); font-size: 12px; }
 label.field { display: block; margin: 10px 0 4px; font-weight: 600; }
 .help { color: var(--muted); font-size: 13px; margin: 2px 0 6px; }
+.pick { display: flex; gap: 8px; align-items: center; }
+.pick input { flex: 1; min-width: 0; }
+.pick .btn { flex: none; }
 input[type=text], select, textarea { width: 100%; padding: 7px 9px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; }
 textarea { min-height: 260px; font-family: Consolas, monospace; font-size: 13px; }
 .radio { display: flex; gap: 10px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); margin: 6px 0; cursor: pointer; }
@@ -394,15 +397,22 @@ const wiz = {
       body.querySelectorAll("input[name=mode]").forEach(r => r.onchange = () => this.choice.mode = r.value);
     } else if (this.step === 2) {
       const free = this.inv?.free_letters || [];
-      if (!free.includes(this.choice.letter)) this.choice.letter = free.includes("L") ? "L" : (free[0] || "");
+      if (this.choice.letter && !free.includes(this.choice.letter)) this.choice.letter = free.includes("L") ? "L" : (free[0] || "");
       const big = (this.inv?.drives || []).filter(x => x.type === "fixed" && x.letter !== "P").sort((a, b) => b.free_bytes - a.free_bytes)[0];
       if (!this.choice.folder) this.choice.folder = (big ? big.letter + ":\\" : "D:\\") + (this.choice.mode === "mirror" ? "pCloud Mirror" : "pCloud");
       body.innerHTML = `<h3>Location</h3>
         <label class="field" for="wizFolder">Folder on this PC</label><p class="help">A new, empty folder is safest. Never use the official app's P: drive or your existing backup folder.</p>
-        <input type="text" id="wizFolder" value="${esc(this.choice.folder)}">
-        <label class="field" for="wizLetter">Drive letter</label><p class="help">Opens the folder as its own drive. P is reserved for the official app.</p>
-        <select id="wizLetter">${free.map(l => `<option ${l === this.choice.letter ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+        <div class="pick"><input type="text" id="wizFolder" value="${esc(this.choice.folder)}"><button class="btn" id="wizBrowse" type="button">Browse…</button></div>
+        <label class="field" for="wizLetter">Drive letter (optional)</label><p class="help">A shortcut: the same folder also appears in This PC as its own drive, like <span class="mono">${esc(this.choice.letter || "L")}:</span>. Nothing extra is downloaded or stored, and removing the letter never touches your files. P is reserved for the official app.</p>
+        <select id="wizLetter"><option value="" ${this.choice.letter ? "" : "selected"}>No drive letter</option>${free.map(l => `<option value="${l}" ${l === this.choice.letter ? "selected" : ""}>${l}:</option>`).join("")}</select>`;
       $("wizFolder").oninput = e => this.choice.folder = e.target.value; $("wizLetter").onchange = e => this.choice.letter = e.target.value;
+      $("wizBrowse").disabled = typeof window.pcsPickFolder !== "function";
+      $("wizBrowse").onclick = async () => {
+        try {
+          const p = await window.pcsPickFolder(this.choice.folder);
+          if (p) { this.choice.folder = p; $("wizFolder").value = p; }
+        } catch (e) { toast(String(e)); }
+      };
     } else if (this.step === 3) {
       body.innerHTML = `<h3>Cross-PC lock</h3>
         <p>PCs that sync the same files take turns using a small hidden folder <span class="mono">/.pcs</span> in your pCloud account. Without it, two PCs syncing at the same moment can overwrite each other's edits.</p>
@@ -410,7 +420,7 @@ const wiz = {
       $("wizLease").onchange = e => this.choice.lease = e.target.checked;
     } else if (this.step === 4) {
       const next = this.build(); const chk = await call("settings-check", next);
-      body.innerHTML = `<h3>Review</h3><p>${this.choice.mode === "mirror" ? `Full mirror of your whole pCloud account in <span class="mono">${esc(this.choice.folder)}</span>, drive ${esc(this.choice.letter)}:.` : `${this.choice.mode === "hybrid" ? "Hybrid" : "On-demand"} folder <span class="mono">${esc(this.choice.folder)}</span>, drive ${esc(this.choice.letter)}:.`}</p>
+      body.innerHTML = `<h3>Review</h3><p>${this.choice.mode === "mirror" ? `Full mirror of your whole pCloud account in <span class="mono">${esc(this.choice.folder)}</span>, ${this.choice.letter ? `drive ${esc(this.choice.letter)}:` : "no drive letter"}.` : `${this.choice.mode === "hybrid" ? "Hybrid" : "On-demand"} folder <span class="mono">${esc(this.choice.folder)}</span>, ${this.choice.letter ? `drive ${esc(this.choice.letter)}:` : "no drive letter"}.`}</p>
         <p class="help">After saving, ${this.choice.mode === "mirror" ? "open Folder pairs, preview the first sync and start it when the numbers look right." : "the folder appears in Explorer within a minute."}</p>
         ${chk.ok ? `<p class="s-ok">These settings are valid.</p>` : `<p class="err">${esc(JSON.stringify({ roots: chk.roots, pairs: chk.pairs, mounts: chk.mounts, general: chk.general }, null, 2))}</p>`}`;
       this.lastCheck = chk;

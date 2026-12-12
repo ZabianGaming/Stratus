@@ -54,6 +54,9 @@ func runWindow(tab string) int {
 	})
 	w.Bind("pcsOpen", func(p string) error { return openInExplorer(p) })
 	w.Bind("pcsOpenWeb", func(url string) error { return openWeb(url) })
+	w.Bind("pcsPickFolder", func(start string) (string, error) {
+		return pickFolder(uintptr(w.Window()), "Choose the folder on this PC", start)
+	})
 	html := indexHTML
 	if tab != "" {
 		w.Init("history.replaceState(null,'','#" + jsSafe(tab) + "')")
