@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — app launcher (2026-12-12)
+- `pCloud Sync.exe` at the repository root (`cmd/pcs-launch`): double-click starts the agent,
+  tray and dashboard from `app\` and exits; all three are single-instance. Built with
+  `bash scripts/build-app.sh` (tray and launcher are GUI-subsystem, no console window).
+  Both outputs are git-ignored.
+
 ## Unreleased — Phase 4 UX (2026-12-11)
 - `pcs-tray`: tray icon with state colours and menu; dashboard window (WebView2, own process)
   with Overview, Storage, Folder pairs, Conflicts, Activity, Setup wizard and Support;
