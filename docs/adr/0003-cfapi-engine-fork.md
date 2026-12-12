@@ -42,3 +42,5 @@ Mitigated by keeping the fork confined to `cmd/ondemand` and by our own test sui
   deferred to Phase 5.
 - Two bugs found beyond Phase 0: the hydration error was a stack-allocated OVERLAPPED
   (memory-safety bug), and `free` evicted pinned files.
+
+**Phase 5 (2026-12-12):** item 6 done as P-09 (Linux-only files removed; shared code kept so the fork stays a re-pin, not a rebase). P-08 adds the cross-device write gate (ADR-0008).
