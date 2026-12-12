@@ -1,0 +1,195 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"pcloudsync/internal/cfroot"
+	"pcloudsync/internal/drive"
+	"pcloudsync/internal/ondemand"
+	"pcloudsync/internal/supervisor"
+)
+
+// rootRunner owns the hybrid/on-demand roots of this device: validation,
+// drive letters, one supervised engine per root, status and approvals.
+type rootRunner struct {
+	sup     *supervisor.Supervisor
+	rec     journalRecorder
+	mu      sync.Mutex
+	workers map[string]*ondemand.Worker
+	errs    map[string]string
+	letters map[string]string
+}
+
+func specName(root string) string { return "ondemand-" + root }
+
+// validateRoots rejects roots that would overlap each other (ADR-0004), use a
+// drive root, sit inside another provider's sync root, or reuse a letter.
+func validateRoots(roots []ondemand.Root) map[string]string {
+	errs := map[string]string{}
+	norm := func(p string) string { return strings.ToLower(filepath.Clean(p)) + `\` }
+	letters := map[string]string{}
+	for i, r := range roots {
+		switch {
+		case r.Name == "" || strings.ContainsAny(r.Name, `\/:*?"<>| `):
+			errs[r.Name] = "invalid root name"
+			continue
+		case r.Remote == "":
+			errs[r.Name] = "no remote configured"
+			continue
+		}
+		if err := cfroot.CheckCandidate(r.Local); err != nil {
+			errs[r.Name] = err.Error()
+			continue
+		}
+		for j, o := range roots {
+			if i != j && (strings.HasPrefix(norm(r.Local), norm(o.Local)) || strings.HasPrefix(norm(o.Local), norm(r.Local))) {
+				errs[r.Name] = fmt.Sprintf("overlaps root %q", o.Name)
+			}
+		}
+		if r.Letter != "" {
+			if strings.EqualFold(r.Letter, "P") {
+				errs[r.Name] = "drive letter P is reserved for the official pCloud client"
+			} else if other, dup := letters[strings.ToUpper(r.Letter)]; dup {
+				errs[r.Name] = fmt.Sprintf("drive letter %s already used by root %q", r.Letter, other)
+			}
+			letters[strings.ToUpper(r.Letter)] = r.Name
+		}
+	}
+	return errs
+}
+
+func startRoots(ctx context.Context, cfg settings, sup *supervisor.Supervisor, rec journalRecorder) *rootRunner {
+	rr := &rootRunner{sup: sup, rec: rec, workers: map[string]*ondemand.Worker{}, errs: validateRoots(cfg.Roots),
+		letters: map[string]string{}}
+	store, err := credStore()
+	if err != nil {
+		for _, r := range cfg.Roots {
+			rr.errs[r.Name] = "credentials: " + err.Error()
+		}
+		return rr
+	}
+	exe, _ := os.Executable()
+	for _, r := range cfg.Roots {
+		if msg, bad := rr.errs[r.Name]; bad {
+			rec.Record("root-refused", r.Name, msg)
+			continue
+		}
+		if err := os.MkdirAll(r.Local, 0o755); err != nil {
+			rr.errs[r.Name] = err.Error()
+			continue
+		}
+		w := &ondemand.Worker{Root: r, Bin: cfg.Engine, Config: store.ConfigPath(),
+			StateDir: filepath.Join(home(), "engines", r.Name), LogDir: filepath.Join(home(), "logs"),
+			PasswordCommand: []string{exe, "credhelper"}}
+		rr.workers[r.Name] = w
+		if r.Letter != "" {
+			letter := strings.ToUpper(r.Letter)
+			if err := drive.Ensure(letter, r.Local); err != nil {
+				rec.Record("letter-failed", r.Name, err.Error())
+				rr.errs[r.Name] = "drive letter: " + err.Error()
+			} else {
+				rr.letters[r.Name] = letter
+			}
+		}
+		go sup.Run(ctx, supervisor.Spec{Name: specName(r.Name), Command: w.Command, Health: w.Health})
+		rec.Record("root-start", r.Name, r.Local)
+	}
+	return rr
+}
+
+type rootStatus struct {
+	Name           string                   `json:"name"`
+	Local          string                   `json:"local"`
+	Letter         string                   `json:"letter,omitempty"`
+	State          string                   `json:"state"`
+	PID            int                      `json:"pid,omitempty"`
+	Restarts       int                      `json:"restarts,omitempty"`
+	Error          string                   `json:"error,omitempty"`
+	Phase          string                   `json:"phase,omitempty"`
+	TrackedFiles   int                      `json:"tracked_files"`
+	PendingCount   int                      `json:"pending_count"`
+	LastSync       time.Time                `json:"last_sync,omitempty"`
+	DeletesBlocked *ondemand.DeletesBlocked `json:"deletes_blocked,omitempty"`
+}
+
+func (rr *rootRunner) status(ctx context.Context, cfg settings) []rootStatus {
+	sup := rr.sup.Status()
+	var out []rootStatus
+	for _, r := range cfg.Roots {
+		s := rootStatus{Name: r.Name, Local: r.Local, Letter: rr.letters[r.Name], Error: rr.errs[r.Name]}
+		w, ok := rr.workers[r.Name]
+		if !ok {
+			s.State = "refused"
+			out = append(out, s)
+			continue
+		}
+		ws := sup[specName(r.Name)]
+		s.State, s.PID, s.Restarts = string(ws.State), ws.PID, ws.Restarts
+		if s.State == "" {
+			s.State = "starting"
+		}
+		if ws.State == supervisor.Running {
+			cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+			es, err := w.Status(cctx)
+			cancel()
+			if err != nil {
+				s.State = "starting"
+			} else {
+				s.Phase, s.TrackedFiles, s.PendingCount, s.LastSync, s.DeletesBlocked =
+					es.Phase, es.TrackedFiles, es.PendingCount, es.LastSync, es.DeletesBlocked
+				if es.DeletesBlocked != nil {
+					s.State = "attention"
+				}
+			}
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+type approveParams struct {
+	Root   string `json:"root"`
+	Local  int    `json:"local"`
+	Remote int    `json:"remote"`
+}
+
+func (rr *rootRunner) approve(ctx context.Context, raw json.RawMessage) (any, error) {
+	var p approveParams
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return nil, err
+	}
+	w, ok := rr.workers[p.Root]
+	if !ok {
+		return nil, fmt.Errorf("unknown root %q", p.Root)
+	}
+	if p.Local < 0 || p.Remote < 0 {
+		return nil, errors.New("counts must not be negative")
+	}
+	if err := w.ApproveDeletes(ctx, p.Local, p.Remote); err != nil {
+		return nil, err
+	}
+	rr.rec.Record("deletes-approved", p.Root, fmt.Sprintf("local %d remote %d", p.Local, p.Remote))
+	return map[string]bool{"ok": true}, nil
+}
+
+func approveCmd(args []string) int {
+	if len(args) != 3 {
+		fmt.Fprintln(os.Stderr, "usage: pcs-agent approve-deletes <root> <local-count> <remote-count>")
+		return 2
+	}
+	l, err1 := strconv.Atoi(args[1])
+	r, err2 := strconv.Atoi(args[2])
+	if err1 != nil || err2 != nil {
+		return 2
+	}
+	return callAgent("approve-deletes", approveParams{Root: args[0], Local: l, Remote: r})
+}

@@ -6,6 +6,7 @@
 //	pcs-agent credhelper          print the rclone config password (rclone --password-command only)
 //	pcs-agent creds init|import <file>|verify|logout --yes
 //	pcs-agent task install|uninstall
+//	pcs-agent approve-deletes <root> <local> <remote>   apply deletions held for review
 package main
 
 import (
@@ -38,6 +39,8 @@ func main() {
 		code = credsCmd(os.Args[2:])
 	case "task":
 		code = taskCmd(os.Args[2:])
+	case "approve-deletes":
+		code = approveCmd(os.Args[2:])
 	case "version":
 		fmt.Println(version)
 	default:

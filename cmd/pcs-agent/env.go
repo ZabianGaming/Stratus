@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"pcloudsync/internal/creds"
+	"pcloudsync/internal/ondemand"
 )
 
 // home is %LOCALAPPDATA%\PcloudSync\agent. PCS_HOME overrides it for tests
@@ -36,8 +37,10 @@ func suffix() string {
 func credStore() (*creds.Store, error) { return creds.Open(filepath.Join(home(), "creds")) }
 
 type settings struct {
-	Remote string `json:"remote"` // rclone remote name holding the pCloud token
-	Rclone string `json:"rclone"` // path to rclone.exe
+	Remote string          `json:"remote"` // rclone remote name holding the pCloud token
+	Rclone string          `json:"rclone"` // path to rclone.exe
+	Engine string          `json:"engine"` // path to pcs-rclone.exe (CFAPI engine)
+	Roots  []ondemand.Root `json:"roots"`  // hybrid/on-demand roots of this device
 }
 
 func loadSettings() settings {
@@ -48,6 +51,10 @@ func loadSettings() settings {
 	if s.Rclone == "" {
 		exe, _ := os.Executable()
 		s.Rclone = filepath.Join(filepath.Dir(exe), "rclone.exe")
+	}
+	if s.Engine == "" {
+		exe, _ := os.Executable()
+		s.Engine = filepath.Join(filepath.Dir(exe), "pcs-rclone.exe")
 	}
 	return s
 }

@@ -21,6 +21,7 @@ import (
 	"pcloudsync/internal/rclone"
 	"pcloudsync/internal/rcloneconf"
 	"pcloudsync/internal/single"
+	"pcloudsync/internal/supervisor"
 )
 
 type journalRecorder struct {
@@ -77,6 +78,9 @@ func core() int {
 	defer stop()
 	st := &coreState{}
 	go authLoop(ctx, st, rec)
+	cfg := loadSettings()
+	sup := supervisor.New(supervisor.DefaultPolicy(), rec)
+	roots := startRoots(ctx, cfg, sup, rec)
 
 	pipe, err := ipc.AgentPipeName()
 	if err != nil {
@@ -85,11 +89,14 @@ func core() int {
 	srv, err := ipc.Listen(pipe+suffix(), map[string]ipc.Handler{
 		"status": func(json.RawMessage) (any, error) {
 			st.mu.Lock()
-			defer st.mu.Unlock()
-			return map[string]any{"pid": os.Getpid(), "version": version, "auth": st.auth,
-				"since": st.since.Format(time.RFC3339)}, nil
+			out := map[string]any{"pid": os.Getpid(), "version": version, "auth": st.auth,
+				"since": st.since.Format(time.RFC3339)}
+			st.mu.Unlock()
+			out["roots"] = roots.status(ctx, cfg)
+			return out, nil
 		},
-		"journal": func(json.RawMessage) (any, error) { return j.Recent(100) },
+		"approve-deletes": func(p json.RawMessage) (any, error) { return roots.approve(ctx, p) },
+		"journal":         func(json.RawMessage) (any, error) { return j.Recent(100) },
 	})
 	if err != nil {
 		rec.Record("ipc-error", "", err.Error())
@@ -212,14 +219,17 @@ func sleepCtx(ctx context.Context, d time.Duration) bool {
 	}
 }
 
-func statusCmd() int {
+func statusCmd() int { return callAgent("status", nil) }
+
+// callAgent sends one IPC request and prints the JSON result.
+func callAgent(method string, params any) int {
 	pipe, err := ipc.AgentPipeName()
 	if err != nil {
 		return 1
 	}
-	var out map[string]any
-	if err := ipc.Call(context.Background(), pipe+suffix(), "status", nil, &out); err != nil {
-		fmt.Fprintln(os.Stderr, "pcs-agent: agent not reachable:", err)
+	var out any
+	if err := ipc.Call(context.Background(), pipe+suffix(), method, params, &out); err != nil {
+		fmt.Fprintln(os.Stderr, "pcs-agent:", err)
 		return 1
 	}
 	b, _ := json.Marshal(out)

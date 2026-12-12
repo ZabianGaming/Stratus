@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +14,8 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"pcloudsync/internal/cfroot"
+	"pcloudsync/internal/drive"
 	"pcloudsync/internal/rcloneconf"
 )
 
@@ -233,4 +237,133 @@ func TestLiveAgentConnectsToSandbox(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+type e2eRoot struct {
+	Name    string `json:"name"`
+	State   string `json:"state"`
+	PID     int    `json:"pid"`
+	Letter  string `json:"letter"`
+	Error   string `json:"error"`
+	Tracked int    `json:"tracked_files"`
+	Blocked *struct {
+		Local, Remote int
+	} `json:"deletes_blocked"`
+}
+
+func (e *env) roots() []e2eRoot {
+	out, err := e.run("status")
+	if err != nil {
+		return nil
+	}
+	var s struct {
+		Roots []e2eRoot `json:"roots"`
+	}
+	json.Unmarshal([]byte(out), &s)
+	return s.Roots
+}
+
+func freeDriveLetter() string {
+	for c := 'Y'; c >= 'H'; c-- {
+		if _, err := os.Stat(string(c) + `:\`); err != nil {
+			if _, err := drive.Target(string(c)); errors.Is(err, drive.ErrNotMapped) {
+				return string(c)
+			}
+		}
+	}
+	return ""
+}
+
+// TestAgentRunsOndemandRoot: the core supervises a real pcs-rclone engine on a
+// local-folder remote, maps its drive letter, restarts the engine when killed,
+// forwards deletion approvals, and leaves no engine behind when the keeper dies.
+func TestAgentRunsOndemandRoot(t *testing.T) {
+	engineBin, _ := filepath.Abs("../../.tools/out/pcs-rclone.exe")
+	if _, err := os.Stat(engineBin); err != nil {
+		t.Skip("pcs-rclone.exe not built (bash fork/build.sh)")
+	}
+	e := newEnv(t)
+	e.run("creds", "init")
+	remote := filepath.Join(t.TempDir(), "remote")
+	os.MkdirAll(remote, 0o755)
+	os.WriteFile(filepath.Join(remote, ".pcs-root"), []byte("fixture"), 0o600)
+	for i := 0; i < 30; i++ {
+		os.WriteFile(filepath.Join(remote, fmt.Sprintf("f%02d.txt", i)), []byte(fmt.Sprint(i)), 0o600)
+	}
+	src := filepath.Join(t.TempDir(), "plain.conf")
+	os.WriteFile(src, []byte("[pcs]\ntype = alias\nremote = "+remote+"\n"), 0o600)
+	if out, err := e.run("creds", "import", src); err != nil {
+		t.Fatalf("import: %v %s", err, out)
+	}
+	local := filepath.Join(t.TempDir(), "Cloud")
+	letter := freeDriveLetter()
+	set, _ := json.Marshal(map[string]any{"remote": "pcs", "engine": engineBin,
+		"roots": []map[string]any{{"name": "main", "remote": "pcs:", "local": local, "letter": letter}}})
+	os.WriteFile(filepath.Join(e.home, "settings.json"), set, 0o600)
+
+	keeper := e.cmd("run")
+	if err := keeper.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		keeper.Process.Kill()
+		keeper.Wait()
+		exec.Command(engineBin, "ondemand", "unregister", "--force", "--state-dir",
+			filepath.Join(e.home, "engines", "main"), local).Run()
+		if letter != "" {
+			drive.Remove(letter, local)
+		}
+	}()
+
+	var r e2eRoot
+	waitFor(t, 60*time.Second, "root running with 30 files", func() bool {
+		rs := e.roots()
+		if len(rs) == 1 {
+			r = rs[0]
+		}
+		return r.State == "running" && r.Tracked == 30
+	})
+	info, err := cfroot.Lookup(local)
+	if err != nil || !info.IsOurs() {
+		t.Fatalf("root not registered as an rclone ondemand root: %+v %v", info, err)
+	}
+	if letter != "" {
+		if _, err := os.Stat(letter + `:\f00.txt`); err != nil {
+			t.Fatalf("drive letter %s: does not show the root: %v", letter, err)
+		}
+	}
+
+	// Kill the engine: the core's supervisor restarts it.
+	first := r.PID
+	p, _ := os.FindProcess(first)
+	p.Kill()
+	waitFor(t, 20*time.Second, "engine restart", func() bool {
+		rs := e.roots()
+		return len(rs) == 1 && rs[0].State == "running" && rs[0].PID != 0 && rs[0].PID != first && rs[0].Tracked == 30
+	})
+
+	// Mass local delete is held; approval through the agent applies it.
+	for i := 0; i < 20; i++ {
+		os.Remove(filepath.Join(local, fmt.Sprintf("f%02d.txt", i)))
+	}
+	waitFor(t, 60*time.Second, "deletes held", func() bool {
+		rs := e.roots()
+		return len(rs) == 1 && rs[0].Blocked != nil && rs[0].Blocked.Remote == 20
+	})
+	if n, _ := os.ReadDir(remote); len(n) != 31 {
+		t.Fatalf("remote changed while deletes were held: %d entries", len(n))
+	}
+	if out, err := e.run("approve-deletes", "main", "0", "20"); err != nil {
+		t.Fatalf("approve: %v %s", err, out)
+	}
+	waitFor(t, 60*time.Second, "approved deletes applied", func() bool {
+		n, _ := os.ReadDir(remote)
+		return len(n) == 11
+	})
+
+	// Keeper death takes the core and the engine down (job objects).
+	enginePID := e.roots()[0].PID
+	keeper.Process.Kill()
+	keeper.Wait()
+	waitFor(t, 10*time.Second, "engine exit after keeper death", func() bool { return !alive(enginePID) })
 }
