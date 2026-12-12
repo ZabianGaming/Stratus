@@ -11,6 +11,7 @@ while read -r path ver dir; do
     *"GNU AFFERO"*|*"GNU GENERAL PUBLIC"*|*"GNU LESSER"*) kind=GPL-family; fail=1 ;;
     *"MIT License"*|*"Permission is hereby granted, free of charge"*) kind=MIT ;;
     *"Apache License"*) kind=Apache-2.0 ;;
+    *"ISC License"*|*"Permission to use, copy, modify, and/or distribute this software for any purpose"*) kind=ISC ;;
     *"Redistribution and use in source and binary forms"*) kind=BSD ;;
     *) kind=UNKNOWN; fail=1 ;;
   esac

@@ -1,0 +1,86 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestDashboardCallsAreAllowListed(t *testing.T) {
+	for _, m := range []string{"creds", "credhelper", "logout", "task", "approve-deletes-all", ""} {
+		if _, err := agentCall(m, nil); err == nil || !strings.Contains(err.Error(), "not allowed") {
+			t.Errorf("method %q not refused: %v", m, err)
+		}
+	}
+}
+
+func TestOpenRefusesPathsOutsideSyncedFolders(t *testing.T) {
+	for _, p := range []string{os.Getenv("SystemRoot"), filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe"), `C:\`} {
+		if err := openInExplorer(p); err == nil {
+			t.Errorf("opened %s", p)
+		}
+	}
+	for _, u := range []string{"https://evil.example/", "file:///C:/Windows", "http://my.pcloud.com/"} {
+		if err := openWeb(u); err == nil {
+			t.Errorf("opened %s", u)
+		}
+	}
+}
+
+// TestClosingUILeavesAgentRunning: the Phase 4 acceptance criterion. The tray
+// and the dashboard are killed; the agent (same PID) keeps answering.
+func TestClosingUILeavesAgentRunning(t *testing.T) {
+	dir := t.TempDir()
+	agent, tray := filepath.Join(dir, "pcs-agent.exe"), filepath.Join(dir, "pcs-tray.exe")
+	for _, b := range [][]string{{agent, "../pcs-agent"}, {tray, "."}} {
+		if out, err := exec.Command("go", "build", "-o", b[0], b[1]).CombinedOutput(); err != nil {
+			t.Fatalf("build %s: %v %s", b[1], err, out)
+		}
+	}
+	home := filepath.Join(dir, "home")
+	env := append(os.Environ(), "PCS_HOME="+home)
+	run := func(bin string, args ...string) *exec.Cmd { c := exec.Command(bin, args...); c.Env = env; return c }
+	run(agent, "creds", "init").Run()
+	keeper := run(agent, "run")
+	if err := keeper.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { keeper.Process.Kill(); keeper.Wait() }()
+	pid := func() int {
+		out, err := run(agent, "status").Output()
+		if err != nil {
+			return 0
+		}
+		var s struct{ PID int }
+		json.Unmarshal(out, &s)
+		return s.PID
+	}
+	var first int
+	for end := time.Now().Add(20 * time.Second); first == 0 && time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
+		first = pid()
+	}
+	if first == 0 {
+		t.Fatal("agent not up")
+	}
+	trayProc := run(tray)
+	window := run(tray, "window")
+	if err := trayProc.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if err := window.Start(); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(4 * time.Second)
+	window.Process.Kill()
+	trayProc.Process.Kill()
+	window.Wait()
+	trayProc.Wait()
+	time.Sleep(time.Second)
+	if got := pid(); got != first {
+		t.Fatalf("agent changed after the UI closed: pid %d -> %d", first, got)
+	}
+}

@@ -218,6 +218,11 @@ func inventory(cfg settings) (any, error) {
 			}
 			continue
 		}
+		if l == "P" {
+			// The official client's drive: listed, never inspected or suggested.
+			drives = append(drives, driveInfo{Letter: l, Type: "official-pcloud", Label: "pCloud Drive (official app, untouched)"})
+			continue
+		}
 		root := l + `:\`
 		p, _ := windows.UTF16PtrFromString(root)
 		d := driveInfo{Letter: l}

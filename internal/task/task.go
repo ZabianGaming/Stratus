@@ -10,10 +10,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"unicode/utf16"
 )
 
-const Name = `PcloudSync Agent`
+const (
+	Name     = `PcloudSync Agent`
+	TrayName = `PcloudSync Tray`
+)
 
 const tmpl = `<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
@@ -41,7 +45,7 @@ const tmpl = `<?xml version="1.0" encoding="UTF-16"?>
     <RestartOnFailure><Interval>PT1M</Interval><Count>999</Count></RestartOnFailure>
   </Settings>
   <Actions Context="Author">
-    <Exec><Command>{{EXE}}</Command><Arguments>run</Arguments></Exec>
+    <Exec><Command>{{EXE}}</Command>{{ARGS}}</Exec>
   </Actions>
 </Task>
 `
@@ -52,10 +56,16 @@ func esc(s string) string {
 	return b.String()
 }
 
-// Definition returns the task XML as UTF-16LE with BOM, as schtasks expects.
-func Definition(exe, sid string) []byte {
-	s := string(bytes.ReplaceAll(bytes.ReplaceAll([]byte(tmpl), []byte("{{SID}}"), []byte(esc(sid))),
-		[]byte("{{EXE}}"), []byte(esc(exe))))
+// Definition returns the agent task XML (pcs-agent run).
+func Definition(exe, sid string) []byte { return DefinitionArgs(exe, "run", sid) }
+
+// DefinitionArgs returns the task XML as UTF-16LE with BOM, as schtasks expects.
+func DefinitionArgs(exe, args, sid string) []byte {
+	a := ""
+	if args != "" {
+		a = "<Arguments>" + esc(args) + "</Arguments>"
+	}
+	s := strings.NewReplacer("{{SID}}", esc(sid), "{{EXE}}", esc(exe), "{{ARGS}}", a).Replace(tmpl)
 	u := utf16.Encode([]rune(s))
 	out := []byte{0xFF, 0xFE}
 	for _, c := range u {
@@ -64,14 +74,17 @@ func Definition(exe, sid string) []byte {
 	return out
 }
 
-// Install creates or replaces the task. name lets tests use a throwaway task.
-func Install(name, exe, sid string) error {
+// Install creates or replaces the agent task. name lets tests use a throwaway task.
+func Install(name, exe, sid string) error { return InstallArgs(name, exe, "run", sid) }
+
+// InstallArgs creates or replaces a logon task running exe with args.
+func InstallArgs(name, exe, args, sid string) error {
 	f, err := os.CreateTemp("", "pcs-task-*.xml")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(f.Name())
-	f.Write(Definition(exe, sid))
+	f.Write(DefinitionArgs(exe, args, sid))
 	f.Close()
 	out, err := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "schtasks.exe"),
 		"/Create", "/TN", name, "/XML", f.Name(), "/F").CombinedOutput()

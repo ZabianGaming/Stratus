@@ -268,8 +268,8 @@ func (r *Runner) execute(ctx context.Context, op Op) Result {
 		}
 		return Result{Outcome: OK, Preview: rep}
 	}
-	if r.Mode == TwoWay && op == Run && !r.hasBaseline() {
-		return Result{Outcome: NeedsInit, Detail: "no baseline yet: preview, then init"}
+	if (op == Run || op == Approve) && !r.initialized() {
+		return Result{Outcome: NeedsInit, Detail: "not initialized yet: preview, then init"}
 	}
 	if (r.Mode == Mirror || r.Mode == Upload || r.Mode == Backup) && op != Init {
 		if _, err := os.Stat(filepath.Join(r.Local, CheckFile)); err != nil {
@@ -327,7 +327,19 @@ func (r *Runner) execute(ctx context.Context, op Op) Result {
 		return Result{Outcome: LeaseLost, Detail: "lease lost during the run; run cancelled"}
 	}
 	o, d := classify(out.String(), err)
+	if op == Init && o == OK {
+		os.WriteFile(filepath.Join(r.WorkDir, "initialized"), []byte(time.Now().Format(time.RFC3339)), 0o600)
+	}
 	return Result{Outcome: o, Detail: d}
+}
+
+// initialized: the owner ran init for this pair on this device (two-way pairs
+// also count an existing bisync baseline from before this stamp existed).
+func (r *Runner) initialized() bool {
+	if _, err := os.Stat(filepath.Join(r.WorkDir, "initialized")); err == nil {
+		return true
+	}
+	return r.Mode == TwoWay && r.hasBaseline()
 }
 
 func (r *Runner) appendLog(op Op, b []byte) {

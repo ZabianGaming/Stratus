@@ -85,3 +85,10 @@ func TestInstallQueryUninstallLive(t *testing.T) {
 		t.Fatal("task still registered after uninstall")
 	}
 }
+
+func TestTrayTaskHasNoArguments(t *testing.T) {
+	s := decode(DefinitionArgs(`C:\x\pcs-tray.exe`, "", "S-1"))
+	if strings.Contains(s, "<Arguments>") || !strings.Contains(s, `<Command>C:\x\pcs-tray.exe</Command>`) {
+		t.Fatalf("tray task: %s", s)
+	}
+}

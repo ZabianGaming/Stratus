@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pCloud Sync</title>
+<style>
+:root {
+  --bg: #f4f5f8; --surface: #ffffff; --surface-2: #f0f1f5; --border: #dfe2ea;
+  --text: #1c2230; --muted: #5b6478; --accent: #6b5cd6; --accent-weak: #ece9fb;
+  --ok: #2f8f5b; --warn: #b7791f; --bad: #c24141; --info: #3a6fd8; --idle: #7a8294;
+  --radius: 6px; --font: 14px;
+}
+:root[data-theme="dark"] {
+  --bg: #121725; --surface: #1a2133; --surface-2: #212a3f; --border: #2e3850;
+  --text: #e6e9f2; --muted: #9aa3b8; --accent: #9d90f2; --accent-weak: #2c2850;
+  --ok: #56c08a; --warn: #e0ad4f; --bad: #ef7373; --info: #74a0f2; --idle: #8a92a6;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--text); font: var(--font)/1.45 "Segoe UI", system-ui, sans-serif; display: flex; flex-direction: column; }
+header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--surface); border-bottom: 1px solid var(--border); }
+header h1 { font-size: 16px; font-weight: 600; margin: 0; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: var(--surface-2); font-size: 13px; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--idle); }
+.spacer { flex: 1; }
+.iconbtn { width: 32px; height: 32px; display: inline-grid; place-items: center; border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: var(--radius); cursor: pointer; }
+.iconbtn svg { width: 18px; height: 18px; }
+main { flex: 1; display: flex; min-height: 0; }
+nav { width: 190px; background: var(--surface); border-right: 1px solid var(--border); padding: 8px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
+nav.collapsed { width: 52px; }
+nav.collapsed .label, nav.collapsed .navgroup-title { display: none; }
+nav button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--radius); background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+nav button svg { width: 18px; height: 18px; flex: none; }
+nav button:hover { background: var(--surface-2); }
+nav button.active { background: var(--accent-weak); color: var(--accent); font-weight: 600; }
+.badge { margin-left: auto; min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--bad); color: #fff; font-size: 12px; text-align: center; }
+.navgroup-title { margin: 12px 10px 4px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+section.page { flex: 1; overflow-y: auto; padding: 18px 22px; display: none; }
+section.page.active { display: block; }
+h2 { font-size: 18px; margin: 0 0 4px; }
+.sub { color: var(--muted); margin: 0 0 16px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 14px; }
+.card h3 { font-size: 15px; margin: 0 0 8px; display: flex; align-items: center; gap: 8px; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+tr:last-child td { border-bottom: 0; }
+.mono { font-family: Consolas, "Cascadia Mono", monospace; font-size: 13px; word-break: break-all; }
+.muted { color: var(--muted); }
+.state { font-weight: 600; }
+.s-ok { color: var(--ok); } .s-warn { color: var(--warn); } .s-bad { color: var(--bad); } .s-info { color: var(--info); } .s-idle { color: var(--idle); }
+.btn { padding: 6px 12px; border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: var(--radius); font: inherit; cursor: pointer; }
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.danger { color: var(--bad); }
+.btn:disabled { opacity: .5; cursor: default; }
+.actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.banner { border-left: 4px solid var(--warn); background: var(--surface-2); padding: 10px 12px; border-radius: var(--radius); margin: 8px 0; }
+.banner.bad { border-color: var(--bad); }
+.reasons { margin: 6px 0 0; padding-left: 18px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.stat { background: var(--surface-2); border-radius: var(--radius); padding: 10px 12px; }
+.stat .n { font-size: 20px; font-weight: 600; }
+.stat .n.small { font-size: 15px; padding-top: 4px; }
+.stat .l { color: var(--muted); font-size: 12px; }
+label.field { display: block; margin: 10px 0 4px; font-weight: 600; }
+.help { color: var(--muted); font-size: 13px; margin: 2px 0 6px; }
+input[type=text], select, textarea { width: 100%; padding: 7px 9px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; }
+textarea { min-height: 260px; font-family: Consolas, monospace; font-size: 13px; }
+.radio { display: flex; gap: 10px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); margin: 6px 0; cursor: pointer; }
+.radio:has(input:checked) { border-color: var(--accent); background: var(--accent-weak); }
+.radio b { display: block; }
+.steps { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+.steps span { padding: 3px 10px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: 13px; }
+.steps span.on { background: var(--accent); color: #fff; }
+details summary { cursor: pointer; font-weight: 600; }
+dialog { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); max-width: 520px; padding: 18px; }
+dialog::backdrop { background: rgba(10, 14, 25, .45); }
+#toast { position: fixed; right: 16px; bottom: 16px; padding: 10px 14px; border-radius: var(--radius); background: var(--text); color: var(--bg); display: none; max-width: 420px; }
+.err { color: var(--bad); white-space: pre-wrap; }
+.filter { max-width: 280px; margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>pCloud Sync</h1>
+  <span class="pill" id="statePill"><span class="dot" id="stateDot"></span><span id="stateText">Connecting to the agent…</span></span>
+  <span class="spacer"></span>
+  <button class="iconbtn" id="navToggle" title="Collapse or expand navigation" aria-label="Collapse navigation">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+  <button class="iconbtn" id="themeToggle" title="Switch light or dark theme" aria-label="Switch theme">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+</header>
+<main>
+  <nav id="nav">
+    <button data-page="overview" class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12l9-8 9 8M5 10v10h14V10"/></svg><span class="label">Overview</span></button>
+    <button data-page="storage"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19.5 10 4 4 0 0 1 18 18z"/></svg><span class="label">Storage</span><span class="badge" id="badgeStorage" hidden></span></button>
+    <button data-page="pairs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 7h11l-3-3M17 17H6l3 3"/></svg><span class="label">Folder pairs</span><span class="badge" id="badgePairs" hidden></span></button>
+    <button data-page="conflicts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3h8v6l-4 3-4-3zM8 21h8v-6l-4-3-4 3z"/></svg><span class="label">Conflicts</span><span class="badge" id="badgeConflicts" hidden></span></button>
+    <button data-page="activity"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span class="label">Activity</span></button>
+    <button data-page="setup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 8.9 19.4l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 4.6 13H4a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 5.6 6.1l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 11 4.6V4a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="label">Setup</span></button>
+    <div class="navgroup-title">Technical</div>
+    <button data-page="support"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg><span class="label">Support</span></button>
+  </nav>
+
+  <section class="page active" id="page-overview">
+    <h2>Overview</h2>
+    <p class="sub">How this PC is syncing with pCloud right now.</p>
+    <div class="card" id="overviewState"></div>
+    <div class="grid" id="overviewStats"></div>
+  </section>
+
+  <section class="page" id="page-storage">
+    <h2>Storage</h2>
+    <p class="sub">Folders kept by the Cloud Files engine (files appear in Explorer and download when opened or kept on this device), and optional cloud-only drives.</p>
+    <div id="rootsList"></div>
+    <div id="mountsList"></div>
+  </section>
+
+  <section class="page" id="page-pairs">
+    <h2>Folder pairs</h2>
+    <p class="sub">Ordinary local folders synced with a pCloud folder, including the full mirror. A first sync always waits for your preview and approval.</p>
+    <div id="pairsList"></div>
+  </section>
+
+  <section class="page" id="page-conflicts">
+    <h2>Conflicts</h2>
+    <p class="sub">When the same file changed in two places, both versions are kept. Choose which to keep. Replaced or discarded files go to the Recycle Bin and to pCloud's trash.</p>
+    <div class="actions" style="margin-bottom:10px"><button class="btn" id="refreshConflicts">Refresh list</button></div>
+    <div id="conflictsList" class="card"></div>
+  </section>
+
+  <section class="page" id="page-activity">
+    <h2>Activity</h2>
+    <p class="sub">Recent agent events: starts, restarts, sync runs, approvals and errors.</p>
+    <input type="text" class="filter" id="activityFilter" placeholder="Filter events">
+    <div class="card"><table><thead><tr><th>Time</th><th>Event</th><th>Item</th><th>Details</th></tr></thead><tbody id="activityBody"></tbody></table></div>
+  </section>
+
+  <section class="page" id="page-setup">
+    <h2>Setup</h2>
+    <p class="sub">Choose how this PC keeps your pCloud files. Saving restarts the agent's sync components; nothing is downloaded, uploaded or deleted until you approve the first sync.</p>
+    <div class="steps" id="wizSteps"><span>1 This PC</span><span>2 Storage mode</span><span>3 Location</span><span>4 Cross-PC lock</span><span>5 Review</span></div>
+    <div class="card" id="wizBody"></div>
+    <div class="actions"><button class="btn" id="wizBack">Back</button><button class="btn primary" id="wizNext">Next</button></div>
+    <details class="card" style="margin-top:14px"><summary>Advanced: edit settings directly</summary>
+      <p class="help">The full settings document. Check validates without saving.</p>
+      <textarea id="rawSettings" spellcheck="false"></textarea>
+      <div class="actions" style="margin-top:8px"><button class="btn" id="rawLoad">Reload</button><button class="btn" id="rawCheck">Check</button><button class="btn primary" id="rawSave">Save and apply</button></div>
+      <div id="rawResult" class="err"></div>
+    </details>
+  </section>
+
+  <section class="page" id="page-support">
+    <h2>Support</h2>
+    <p class="sub">Tools for troubleshooting. Nothing here changes your files.</p>
+    <div class="card"><h3>Diagnostics bundle</h3>
+      <p class="help">Collects logs, recent events, status and settings into a zip. Login tokens, passwords and your Windows user name are removed; the stored login is never included.</p>
+      <div class="actions"><button class="btn" id="mkDiag">Create bundle</button></div><p id="diagResult" class="mono"></p></div>
+    <div class="card"><h3>File versions and trash</h3>
+      <p class="help">pCloud keeps earlier versions and deleted files on its website; apps like this one cannot read them.</p>
+      <div class="actions"><button class="btn" id="openWeb">Open pCloud on the web</button></div></div>
+    <div class="card"><h3>Agent</h3><table><tbody id="agentInfo"></tbody></table></div>
+  </section>
+</main>
+<dialog id="confirm"><h3 id="confirmTitle"></h3><p id="confirmBody"></p>
+  <div class="actions" style="justify-content:flex-end"><button class="btn" id="confirmNo">Cancel</button><button class="btn primary" id="confirmYes">Confirm</button></div></dialog>
+<div id="toast"></div>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+const hasBridge = typeof window.pcsCall === "function";
+
+async function call(method, params) {
+  if (!hasBridge) throw new Error("not running inside pcs-tray");
+  const text = await window.pcsCall(method, params === undefined ? "" : JSON.stringify(params));
+  return text ? JSON.parse(text) : null;
+}
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = "none", 4500); }
+function confirmBox(title, body, yes = "Confirm") {
+  return new Promise(res => {
+    $("confirmTitle").textContent = title; $("confirmBody").textContent = body; $("confirmYes").textContent = yes;
+    const d = $("confirm"); d.showModal();
+    const done = v => { d.close(); $("confirmYes").onclick = $("confirmNo").onclick = null; res(v); };
+    $("confirmYes").onclick = () => done(true); $("confirmNo").onclick = () => done(false);
+  });
+}
+async function act(fn, ok) { try { await fn(); if (ok) toast(ok); refresh(); } catch (e) { toast(String(e.message || e)); } }
+
+// Theme and navigation preferences persist per viewer.
+const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+function applyTheme(t) { document.documentElement.dataset.theme = t; }
+applyTheme(store.get("pcs-theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+$("themeToggle").onclick = () => { const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark"; applyTheme(t); store.set("pcs-theme", t); };
+if (store.get("pcs-nav") === "collapsed") $("nav").classList.add("collapsed");
+$("navToggle").onclick = () => { const n = $("nav"); n.classList.toggle("collapsed"); store.set("pcs-nav", n.classList.contains("collapsed") ? "collapsed" : "open"); };
+function show(page) {
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("active", b.dataset.page === page));
+  document.querySelectorAll("section.page").forEach(s => s.classList.toggle("active", s.id === "page-" + page));
+  store.set("pcs-page", page);
+  if (page === "conflicts") loadConflicts();
+  if (page === "activity") loadActivity();
+  if (page === "setup") wiz.render();
+}
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => show(b.dataset.page));
+
+const STATE = {
+  connected: ["Connected", "s-ok", "var(--ok)"], syncing: ["Syncing", "s-info", "var(--info)"],
+  offline: ["Offline", "s-idle", "var(--idle)"], recovering: ["Recovering", "s-warn", "var(--warn)"],
+  degraded: ["Degraded", "s-warn", "var(--warn)"], attention: ["Needs your attention", "s-bad", "var(--bad)"],
+  "authorization-required": ["Sign-in needed", "s-bad", "var(--bad)"], unconfigured: ["Not set up", "s-idle", "var(--idle)"],
+};
+const itemState = s => ({ running: "s-ok", idle: "s-ok", attention: "s-bad", "needs-init": "s-warn", refused: "s-bad",
+  "root-missing": "s-bad", degraded: "s-warn", failed: "s-warn", backoff: "s-warn", starting: "s-info", "lease-busy": "s-info" }[s] || "s-idle");
+const fmtTime = t => !t || t.startsWith("0001") ? "never" : new Date(t).toLocaleString();
+const fmtBytes = b => { if (!b) return "0 B"; const u = ["B","KB","MB","GB","TB"]; let i = 0; while (b >= 1024 && i < 4) { b /= 1024; i++; } return b.toFixed(i ? 1 : 0) + " " + u[i]; };
+
+let status = null;
+async function refresh() {
+  try { status = await call("status"); } catch (e) { status = null; }
+  renderHeader(); renderOverview(); renderStorage(); renderPairs(); renderSupport();
+}
+function renderHeader() {
+  if (!status) { $("stateText").textContent = hasBridge ? "Agent not running" : "Preview (no agent)"; $("stateDot").style.background = "var(--idle)"; return; }
+  const [label, , color] = STATE[status.summary?.state] || [status.summary?.state, "", "var(--idle)"];
+  $("stateText").textContent = label; $("stateDot").style.background = color;
+  const heldRoots = (status.roots || []).filter(r => r.deletes_blocked || r.state === "attention" || r.state === "refused").length;
+  const heldPairs = (status.pairs || []).filter(p => ["attention","needs-init","refused","root-missing"].includes(p.state)).length;
+  setBadge("badgeStorage", heldRoots); setBadge("badgePairs", heldPairs);
+}
+function setBadge(id, n) { const b = $(id); b.hidden = !n; b.textContent = n; }
+function renderOverview() {
+  const el = $("overviewState");
+  if (!status) { el.innerHTML = `<h3>The sync agent is not reachable</h3><p class="muted">Files already on this PC keep working. The agent starts at sign-in; use the tray menu to start it now.</p>`; $("overviewStats").innerHTML = ""; return; }
+  const s = status.summary || {}; const [label, cls] = STATE[s.state] || [s.state, ""];
+  el.innerHTML = `<h3><span class="state ${cls}">${esc(label)}</span></h3>` +
+    (s.reasons?.length ? `<ul class="reasons">${s.reasons.map(r => `<li>${esc(r)}</li>`).join("")}</ul>` : `<p class="muted">Everything is up to date. pCloud login: ${esc(status.auth)}.</p>`);
+  const roots = status.roots || [], pairs = status.pairs || [], mounts = status.mounts || [];
+  const files = roots.reduce((n, r) => n + (r.tracked_files || 0), 0);
+  const last = [...roots.map(r => r.last_sync), ...pairs.map(p => p.last_run)].filter(t => t && !t.startsWith("0001")).sort().pop();
+  $("overviewStats").innerHTML = [
+    [roots.length, "Cloud Files folders"], [pairs.length, "Folder pairs"], [mounts.length, "Cloud-only drives"],
+    [files.toLocaleString(), "Files tracked"], [last ? fmtTime(last) : "never", "Last sync", true],
+  ].map(([n, l, small]) => `<div class="stat"><div class="n${small ? " small" : ""}">${esc(n)}</div><div class="l">${esc(l)}</div></div>`).join("");
+}
+function renderStorage() {
+  const roots = status?.roots || [];
+  $("rootsList").innerHTML = roots.length ? roots.map(r => `<div class="card">
+    <h3>${esc(r.name)} <span class="state ${itemState(r.state)}">${esc(r.state)}</span></h3>
+    <table><tbody>
+      <tr><td class="muted">Folder</td><td class="mono">${esc(r.local)}</td></tr>
+      ${r.letter ? `<tr><td class="muted">Drive letter</td><td>${esc(r.letter)}:</td></tr>` : ""}
+      <tr><td class="muted">Files tracked</td><td>${(r.tracked_files || 0).toLocaleString()} · ${r.pending_count || 0} pending</td></tr>
+      <tr><td class="muted">Last sync</td><td>${fmtTime(r.last_sync)}</td></tr>
+      ${r.error ? `<tr><td class="muted">Problem</td><td class="err">${esc(r.error)}</td></tr>` : ""}
+    </tbody></table>
+    ${r.deletes_blocked ? `<div class="banner bad"><b>Deletions held for review.</b> ${esc(r.deletes_blocked.reason)}<br>
+      ${r.deletes_blocked.local} on this PC, ${r.deletes_blocked.remote} in pCloud. Deleted cloud files go to pCloud's trash.
+      <div class="actions" style="margin-top:8px"><button class="btn danger" data-approve-root="${esc(r.name)}" data-l="${r.deletes_blocked.local}" data-r="${r.deletes_blocked.remote}">Approve these deletions</button></div></div>` : ""}
+    <div class="actions" style="margin-top:8px"><button class="btn" data-open="${esc(r.letter ? r.letter + ":\\" : r.local)}">Open folder</button>
+      <button class="btn" data-policy="${esc(r.name)}">Check folder policies</button></div>
+    <div id="policy-${esc(r.name)}"></div></div>`).join("") : `<div class="card muted">No Cloud Files folders on this PC. Use Setup to add one.</div>`;
+  const mounts = status?.mounts || [];
+  $("mountsList").innerHTML = mounts.length ? `<div class="card"><h3>Cloud-only drives</h3><table><thead><tr><th>Name</th><th>Drive</th><th>State</th><th></th></tr></thead><tbody>` +
+    mounts.map(m => `<tr><td>${esc(m.name)}</td><td>${esc(m.letter)}:</td><td class="${itemState(m.state)}">${esc(m.state)}${m.error ? `<div class="err">${esc(m.error)}</div>` : ""}</td><td><button class="btn" data-open="${esc(m.letter)}:\\">Open</button></td></tr>`).join("") + `</tbody></table></div>` : "";
+}
+function renderPairs() {
+  const pairs = status?.pairs || [];
+  $("pairsList").innerHTML = pairs.length ? pairs.map(p => {
+    const pv = p.preview;
+    const needsInit = p.state === "needs-init";
+    return `<div class="card"><h3>${esc(p.name)} <span class="state ${itemState(p.state)}">${esc(p.state)}</span><span class="muted" style="font-weight:400">${esc(p.mode)}</span></h3>
+    <table><tbody>
+      <tr><td class="muted">This PC</td><td class="mono">${esc(p.local)}</td></tr>
+      <tr><td class="muted">pCloud</td><td class="mono">${esc(p.remote)}</td></tr>
+      <tr><td class="muted">Last run</td><td>${fmtTime(p.last_run)} ${p.last_outcome ? `· ${esc(p.last_outcome)}` : ""}</td></tr>
+      ${p.next_run && !p.next_run.startsWith("0001") ? `<tr><td class="muted">Next run</td><td>${fmtTime(p.next_run)}</td></tr>` : ""}
+      ${p.error ? `<tr><td class="muted">Problem</td><td class="err">${esc(p.error)}</td></tr>` : ""}
+      ${p.last_detail && p.last_outcome !== "ok" ? `<tr><td class="muted">Details</td><td class="mono">${esc(p.last_detail)}</td></tr>` : ""}
+    </tbody></table>
+    ${needsInit ? `<div class="banner"><b>First sync waits for you.</b> Preview compares both sides without changing anything.
+      ${pv ? `<br>Identical: ${pv.Same} · different: ${pv.Differ} (both versions will be kept) · only on this PC: ${pv.OnlyLocal} (will upload) · only in pCloud: ${pv.OnlyRemote} (will download)${pv.Errors ? ` · unreadable: ${pv.Errors}` : ""}` : ""}</div>` : ""}
+    ${p.state === "attention" ? `<div class="banner bad"><b>Stopped for safety.</b> A large deletion or a change to every file was detected. Review the folders, then approve to continue.</div>` : ""}
+    <div class="actions" style="margin-top:8px">
+      <button class="btn" data-open="${esc(p.local)}">Open folder</button>
+      ${p.state === "refused" ? "" : `<button class="btn" data-pair="${esc(p.name)}" data-op="run" ${needsInit ? "disabled" : ""}>Sync now</button>`}
+      ${needsInit ? `<button class="btn" data-pair="${esc(p.name)}" data-op="preview">Preview first sync</button>
+        <button class="btn primary" data-pair="${esc(p.name)}" data-op="init" ${pv ? "" : "disabled"}>Start first sync</button>` : ""}
+      ${p.state === "attention" ? `<button class="btn danger" data-pair="${esc(p.name)}" data-op="approve">Approve and continue</button>` : ""}
+    </div></div>`; }).join("") : `<div class="card muted">No folder pairs. Use Setup to add the full mirror or a folder pair.</div>`;
+}
+document.body.addEventListener("click", async ev => {
+  const b = ev.target.closest("button"); if (!b) return;
+  if (b.dataset.open) return act(() => window.pcsOpen(b.dataset.open));
+  if (b.dataset.approveRoot) {
+    const ok = await confirmBox("Approve deletions?", `${b.dataset.l} file(s) will be removed from this PC and ${b.dataset.r} from pCloud (to pCloud's trash) for "${b.dataset.approveRoot}". Only these counts are approved, once.`, "Approve");
+    if (ok) act(() => call("approve-deletes", { root: b.dataset.approveRoot, local: +b.dataset.l, remote: +b.dataset.r }), "Approved; the next pass applies it.");
+  }
+  if (b.dataset.policy) {
+    const el = $("policy-" + b.dataset.policy);
+    try { const rep = await call("policy-report", { root: b.dataset.policy }) || [];
+      el.innerHTML = rep.length ? `<table style="margin-top:8px"><thead><tr><th>Folder</th><th>Policy</th><th>On this PC</th><th>Cloud only</th><th>State</th></tr></thead><tbody>${rep.map(i => `<tr><td class="mono">${esc(i.path)}</td><td>${esc(i.policy)}</td><td>${i.hydrated} (${fmtBytes(i.hydrated_bytes)})</td><td>${i.dehydrated} (${fmtBytes(i.dehydrated_bytes)})</td><td class="${i.satisfied ? "s-ok" : "s-warn"}">${i.missing ? "folder missing" : i.satisfied ? "as requested" : "in progress"}</td></tr>`).join("")}</tbody></table>` : `<p class="muted">No folder policies: every folder downloads files when they are opened.</p>`;
+    } catch (e) { el.innerHTML = `<p class="err">${esc(e.message || e)}</p>`; }
+  }
+  if (b.dataset.pair) {
+    const name = b.dataset.pair, op = b.dataset.op;
+    if (op === "init") { const p = (status.pairs || []).find(x => x.name === name), pv = p?.preview || {};
+      if (!await confirmBox("Start the first sync?", `"${name}": ${pv.OnlyLocal} file(s) upload, ${pv.OnlyRemote} download, ${pv.Differ} differ and are kept as conflict copies. Nothing is deleted.`, "Start first sync")) return; }
+    if (op === "approve" && !await confirmBox("Approve and continue?", `"${name}" will run once without its safety limit, applying the deletions or changes it detected. Deleted cloud files go to pCloud's trash.`, "Approve")) return;
+    act(() => call("pair", { name, op }), { run: "Sync queued.", preview: "Preview queued; results appear here.", init: "First sync started.", approve: "Approved; running now." }[op]);
+  }
+  if (b.dataset.resolve) {
+    const labels = { "use-this": ["Use this version?", "The original goes to the Recycle Bin (and pCloud's trash); this copy takes its name."],
+      "keep-both": ["Keep both?", "This copy is renamed to \"name (copy N)\" and stays next to the original."],
+      "discard": ["Discard this copy?", "The copy goes to the Recycle Bin and pCloud's trash; the original stays."] }[b.dataset.resolve];
+    if (await confirmBox(labels[0], labels[1])) act(() => call("conflict-resolve", { path: b.dataset.path, action: b.dataset.resolve }).then(loadConflicts), "Done.");
+  }
+});
+
+async function loadConflicts() {
+  const el = $("conflictsList");
+  try { const list = await call("conflicts") || []; setBadge("badgeConflicts", list.length);
+    el.innerHTML = list.length ? `<table><thead><tr><th>Conflict copy</th><th>Size</th><th>Changed</th><th></th></tr></thead><tbody>${list.map(c => `<tr>
+      <td><div class="mono">${esc(c.copy)}</div><div class="muted">${c.original_exists ? "Original: " + esc(c.original.split("\\").pop()) : "The original no longer exists"}</div></td>
+      <td>${fmtBytes(c.size)}</td><td>${fmtTime(c.modified)}</td>
+      <td><div class="actions"><button class="btn" data-open="${esc(c.copy.substring(0, c.copy.lastIndexOf("\\")))}">Open folder</button>
+        <button class="btn" data-resolve="use-this" data-path="${esc(c.copy)}">Use this version</button>
+        <button class="btn" data-resolve="keep-both" data-path="${esc(c.copy)}">Keep both</button>
+        <button class="btn danger" data-resolve="discard" data-path="${esc(c.copy)}">Discard copy</button></div></td></tr>`).join("")}</tbody></table>` : `<p class="muted">No conflicts.</p>`;
+  } catch (e) { el.innerHTML = `<p class="err">${esc(e.message || e)}</p>`; }
+}
+$("refreshConflicts").onclick = loadConflicts;
+
+let events = [];
+async function loadActivity() { try { events = await call("journal") || []; } catch { events = []; } renderActivity(); }
+function renderActivity() {
+  const f = $("activityFilter").value.toLowerCase();
+  $("activityBody").innerHTML = events.filter(e => !f || JSON.stringify(e).toLowerCase().includes(f)).slice(0, 300)
+    .map(e => `<tr><td>${fmtTime(e.t)}</td><td>${esc(e.k)}</td><td>${esc(e.s)}</td><td class="mono">${esc(e.d)}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">No events.</td></tr>`;
+}
+$("activityFilter").oninput = renderActivity;
+
+function renderSupport() {
+  $("agentInfo").innerHTML = status ? [["Version", status.version], ["Process ID", status.pid], ["pCloud login", status.auth], ["Running since", fmtTime(status.since)]]
+    .map(([k, v]) => `<tr><td class="muted">${esc(k)}</td><td>${esc(v)}</td></tr>`).join("") : `<tr><td class="muted">Agent not reachable.</td></tr>`;
+}
+$("mkDiag").onclick = () => act(async () => { const r = await call("diagnostics"); $("diagResult").innerHTML = `${esc(r.path)} <button class="btn" data-open="${esc(r.path)}">Show in folder</button>`; }, "Diagnostics bundle created.");
+$("openWeb").onclick = () => act(() => window.pcsOpenWeb("https://my.pcloud.com/"));
+
+// Setup wizard. It only edits settings; first syncs still wait for approval.
+const wiz = {
+  step: 0, inv: null, current: {}, choice: { mode: "mirror", folder: "", letter: "L", lease: false },
+  async render() {
+    document.querySelectorAll("#wizSteps span").forEach((s, i) => s.classList.toggle("on", i === this.step));
+    $("wizBack").disabled = this.step === 0;
+    $("wizNext").textContent = this.step === 4 ? "Save and apply" : "Next";
+    const body = $("wizBody");
+    if (this.step === 0) {
+      try { this.inv = await call("inventory"); this.current = await call("settings-get") || {}; } catch (e) { body.innerHTML = `<p class="err">${esc(e.message || e)}</p>`; return; }
+      const d = this.inv.drives.filter(x => x.type === "fixed" || x.type === "removable" || x.type === "official-pcloud");
+      body.innerHTML = `<h3>This PC</h3>
+        <p>${this.inv.official_client_running ? "The official pCloud app is running." : "The official pCloud app is not running."}
+        ${this.inv.official_drive_present ? " Its drive P: is present and stays untouched." : ""}</p>
+        <table><thead><tr><th>Drive</th><th>Name</th><th>Free</th><th>Size</th></tr></thead><tbody>${d.map(x => `<tr><td>${esc(x.letter)}:</td><td>${esc(x.label || x.type)}</td><td>${x.total_bytes ? fmtBytes(x.free_bytes) : ""}</td><td>${x.total_bytes ? fmtBytes(x.total_bytes) : ""}</td></tr>`).join("")}</tbody></table>
+        <p class="help">Your library is about 350 GB. A full mirror needs that much free space plus room to grow.</p>`;
+    } else if (this.step === 1) {
+      const opt = (v, t, d) => `<label class="radio"><input type="radio" name="mode" value="${v}" ${this.choice.mode === v ? "checked" : ""}><span><b>${t}</b><span class="muted">${d}</span></span></label>`;
+      body.innerHTML = `<h3>How should this PC keep your files?</h3>` +
+        opt("mirror", "Full mirror", "Every file is stored on this PC as an ordinary file and works like a local drive, even with the agent stopped. Needs about 350 GB.") +
+        opt("hybrid", "Hybrid", "All files are visible; folders you choose are kept on this PC, the rest download when opened.") +
+        opt("ondemand", "On demand", "All files are visible and download when opened. Uses the least disk space.");
+      body.querySelectorAll("input[name=mode]").forEach(r => r.onchange = () => this.choice.mode = r.value);
+    } else if (this.step === 2) {
+      const free = this.inv?.free_letters || [];
+      if (!free.includes(this.choice.letter)) this.choice.letter = free.includes("L") ? "L" : (free[0] || "");
+      const big = (this.inv?.drives || []).filter(x => x.type === "fixed" && x.letter !== "P").sort((a, b) => b.free_bytes - a.free_bytes)[0];
+      if (!this.choice.folder) this.choice.folder = (big ? big.letter + ":\\" : "D:\\") + (this.choice.mode === "mirror" ? "pCloud Mirror" : "pCloud");
+      body.innerHTML = `<h3>Location</h3>
+        <label class="field" for="wizFolder">Folder on this PC</label><p class="help">A new, empty folder is safest. Never use the official app's P: drive or your existing backup folder.</p>
+        <input type="text" id="wizFolder" value="${esc(this.choice.folder)}">
+        <label class="field" for="wizLetter">Drive letter</label><p class="help">Opens the folder as its own drive. P is reserved for the official app.</p>
+        <select id="wizLetter">${free.map(l => `<option ${l === this.choice.letter ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+      $("wizFolder").oninput = e => this.choice.folder = e.target.value; $("wizLetter").onchange = e => this.choice.letter = e.target.value;
+    } else if (this.step === 3) {
+      body.innerHTML = `<h3>Cross-PC lock</h3>
+        <p>PCs that sync the same files take turns using a small hidden folder <span class="mono">/.pcs</span> in your pCloud account. Without it, two PCs syncing at the same moment can overwrite each other's edits.</p>
+        <label class="radio"><input type="checkbox" id="wizLease" ${this.choice.lease ? "checked" : ""}><span><b>Create and use the hidden /.pcs folder in my pCloud account</b><span class="muted">Required for the full mirror and folder pairs. Not needed for hybrid or on-demand folders.</span></span></label>`;
+      $("wizLease").onchange = e => this.choice.lease = e.target.checked;
+    } else if (this.step === 4) {
+      const next = this.build(); const chk = await call("settings-check", next);
+      body.innerHTML = `<h3>Review</h3><p>${this.choice.mode === "mirror" ? `Full mirror of your whole pCloud account in <span class="mono">${esc(this.choice.folder)}</span>, drive ${esc(this.choice.letter)}:.` : `${this.choice.mode === "hybrid" ? "Hybrid" : "On-demand"} folder <span class="mono">${esc(this.choice.folder)}</span>, drive ${esc(this.choice.letter)}:.`}</p>
+        <p class="help">After saving, ${this.choice.mode === "mirror" ? "open Folder pairs, preview the first sync and start it when the numbers look right." : "the folder appears in Explorer within a minute."}</p>
+        ${chk.ok ? `<p class="s-ok">These settings are valid.</p>` : `<p class="err">${esc(JSON.stringify({ roots: chk.roots, pairs: chk.pairs, mounts: chk.mounts, general: chk.general }, null, 2))}</p>`}`;
+      this.lastCheck = chk;
+    }
+  },
+  build() {
+    const s = JSON.parse(JSON.stringify(this.current || {}));
+    s.remote = s.remote || "pcs";
+    if (this.choice.mode === "mirror") {
+      s.pairs = (s.pairs || []).filter(p => p.name !== "mirror");
+      s.pairs.push({ name: "mirror", local: this.choice.folder, remote: s.remote + ":", mode: "two-way", letter: this.choice.letter });
+      if (this.choice.lease) s.lease_root_id = 0; else delete s.lease_root_id;
+    } else {
+      s.roots = (s.roots || []).filter(r => r.name !== "main");
+      const root = { name: "main", remote: s.remote + ":", local: this.choice.folder, letter: this.choice.letter };
+      if (this.choice.mode === "ondemand") root.policies = [];
+      s.roots.push(root);
+      if (this.choice.lease) s.lease_root_id = 0;
+    }
+    return s;
+  },
+};
+$("wizBack").onclick = () => { if (wiz.step > 0) { wiz.step--; wiz.render(); } };
+$("wizNext").onclick = async () => {
+  if (wiz.step === 3 && wiz.choice.mode === "mirror" && !wiz.choice.lease) { toast("The full mirror needs the cross-PC lock."); return; }
+  if (wiz.step < 4) { wiz.step++; return wiz.render(); }
+  if (!wiz.lastCheck?.ok) { toast("Fix the problems listed above first."); return; }
+  act(() => call("settings-save", wiz.build()), "Saved; the agent is applying the new settings.");
+};
+$("rawLoad").onclick = async () => { try { $("rawSettings").value = JSON.stringify(await call("settings-get"), null, 2); $("rawResult").textContent = ""; } catch (e) { $("rawResult").textContent = e.message || e; } };
+$("rawCheck").onclick = async () => { try { const c = await call("settings-check", JSON.parse($("rawSettings").value)); $("rawResult").textContent = c.ok ? "Valid." : JSON.stringify(c, null, 2); } catch (e) { $("rawResult").textContent = e.message || e; } };
+$("rawSave").onclick = async () => { try { await call("settings-save", JSON.parse($("rawSettings").value)); $("rawResult").textContent = "Saved; the agent is applying the new settings."; } catch (e) { $("rawResult").textContent = e.message || e; } };
+
+show(location.hash.slice(1) || store.get("pcs-page") || "overview");
+$("rawLoad").click();
+refresh(); setInterval(refresh, 3000);
+</script>
+</body>
+</html>

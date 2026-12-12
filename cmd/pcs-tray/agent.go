@@ -1,0 +1,130 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"pcloudsync/internal/agentpath"
+	"pcloudsync/internal/ipc"
+)
+
+// allowed is the complete list of agent calls the dashboard may make.
+var allowed = map[string]bool{
+	"status": true, "journal": true, "conflicts": true, "conflict-resolve": true, "diagnostics": true,
+	"inventory": true, "settings-get": true, "settings-check": true, "settings-save": true,
+	"pair": true, "approve-deletes": true, "policy-report": true,
+}
+
+func agentCall(method string, params json.RawMessage) (json.RawMessage, error) {
+	if !allowed[method] {
+		return nil, errors.New("not allowed: " + method)
+	}
+	pipe, err := agentpath.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	var p any
+	if len(params) > 0 {
+		p = params
+	}
+	var out json.RawMessage
+	err = ipc.Call(ctx, pipe, method, p, &out)
+	return out, err
+}
+
+type agentStatus struct {
+	Summary struct {
+		State   string   `json:"state"`
+		Reasons []string `json:"reasons"`
+	} `json:"summary"`
+	Roots []struct {
+		Name, Local, Letter string
+	} `json:"roots"`
+	Pairs []struct {
+		Name, Local, Letter string
+	} `json:"pairs"`
+	Mounts []struct {
+		Name, Letter string
+	} `json:"mounts"`
+}
+
+func fetchStatus() (*agentStatus, error) {
+	raw, err := agentCall("status", nil)
+	if err != nil {
+		return nil, err
+	}
+	var s agentStatus
+	return &s, json.Unmarshal(raw, &s)
+}
+
+// openablePath allows only synced folders, their drive letters and the
+// agent's diagnostics folder, so the page can never open arbitrary programs.
+func openablePath(p string) (string, bool) {
+	p = filepath.Clean(p)
+	if _, err := os.Stat(p); err != nil {
+		return "", false
+	}
+	var roots []string
+	if s, err := fetchStatus(); err == nil {
+		for _, r := range s.Roots {
+			roots = append(roots, r.Local, r.Letter+`:\`)
+		}
+		for _, r := range s.Pairs {
+			roots = append(roots, r.Local, r.Letter+`:\`)
+		}
+		for _, m := range s.Mounts {
+			roots = append(roots, m.Letter+`:\`)
+		}
+	}
+	roots = append(roots, filepath.Join(agentpath.Home(), "diagnostics"))
+	lp := strings.ToLower(p)
+	for _, r := range roots {
+		if len(r) < 3 {
+			continue
+		}
+		lr := strings.ToLower(filepath.Clean(r))
+		if lp == lr || strings.HasPrefix(lp, strings.TrimSuffix(lr, `\`)+`\`) {
+			return p, true
+		}
+	}
+	return "", false
+}
+
+func openInExplorer(p string) error {
+	p, ok := openablePath(p)
+	if !ok {
+		return errors.New("that location is not one of your synced folders")
+	}
+	args := []string{p}
+	if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+		args = []string{"/select," + p}
+	}
+	cmd := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "explorer.exe"), args...)
+	return cmd.Start()
+}
+
+func openWeb(url string) error {
+	if !strings.HasPrefix(url, "https://my.pcloud.com/") && !strings.HasPrefix(url, "https://e.pcloud.com/") {
+		return errors.New("only pCloud's own website can be opened")
+	}
+	cmd := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "rundll32.exe"), "url.dll,FileProtocolHandler", url)
+	return cmd.Start()
+}
+
+// startAgent launches the keeper detached (normally Task Scheduler does this).
+func startAgent() error {
+	exe, _ := os.Executable()
+	agent := filepath.Join(filepath.Dir(exe), "pcs-agent.exe")
+	cmd := exec.Command(agent, "run")
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x00000008 | 0x00000200} // DETACHED_PROCESS | NEW_PROCESS_GROUP
+	return cmd.Start()
+}

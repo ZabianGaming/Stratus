@@ -1,40 +1,23 @@
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
+	"pcloudsync/internal/agentpath"
 	"pcloudsync/internal/creds"
 	"pcloudsync/internal/mount"
 	"pcloudsync/internal/ondemand"
 	"pcloudsync/internal/pairs"
 )
 
-// home is %LOCALAPPDATA%\PcloudSync\agent. PCS_HOME overrides it for tests
-// and gives that instance its own pipe and mutex names.
-func home() string {
-	if h := os.Getenv("PCS_HOME"); h != "" {
-		return h
-	}
-	return filepath.Join(os.Getenv("LOCALAPPDATA"), "PcloudSync", "agent")
-}
-
-func suffix() string {
-	h := os.Getenv("PCS_HOME")
-	if h == "" {
-		return ""
-	}
-	sum := sha256.Sum256([]byte(strings.ToLower(h)))
-	return "-" + hex.EncodeToString(sum[:4])
-}
+func home() string   { return agentpath.Home() }
+func suffix() string { return agentpath.Suffix() }
 
 func credStore() (*creds.Store, error) { return creds.Open(filepath.Join(home(), "creds")) }
 

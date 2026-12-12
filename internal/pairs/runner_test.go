@@ -375,3 +375,15 @@ func TestAllFilesChangedIsASafetyHold(t *testing.T) {
 		t.Fatalf("classified as %s", o)
 	}
 }
+
+func TestOneWayPairNeedsInitBeforeFirstRun(t *testing.T) {
+	g := newRig(t, Backup, "")
+	if res := g.run(Run); res.Outcome != NeedsInit {
+		t.Fatalf("uninitialized backup pair: %+v", res)
+	}
+	initPair(t, g, 1)
+	os.Remove(filepath.Join(g.local, CheckFile))
+	if res := g.run(Run); res.Outcome != RootMissing {
+		t.Fatalf("initialized pair with marker gone: %+v", res)
+	}
+}

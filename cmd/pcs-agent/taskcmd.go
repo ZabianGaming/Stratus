@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"pcloudsync/internal/task"
 	"pcloudsync/internal/winfs"
@@ -20,10 +21,15 @@ func taskCmd(args []string) int {
 		if exe, err = os.Executable(); err == nil {
 			if sid, err = winfs.CurrentUserSID(); err == nil {
 				err = task.Install(task.Name, exe, sid)
+				tray := filepath.Join(filepath.Dir(exe), "pcs-tray.exe")
+				if _, serr := os.Stat(tray); err == nil && serr == nil {
+					err = task.InstallArgs(task.TrayName, tray, "", sid)
+				}
 			}
 		}
 	case "uninstall":
 		err = task.Uninstall(task.Name)
+		task.Uninstall(task.TrayName) // may not exist
 	default:
 		return 2
 	}

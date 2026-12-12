@@ -69,17 +69,17 @@ func Summarize(in Input) Summary {
 	}
 	switch in.Auth {
 	case "unconfigured":
-		consider(Unconfigured, "sign in to pCloud to start syncing")
+		consider(Unconfigured, "Sign in to pCloud to start syncing")
 	case "authorization-required":
 		consider(AuthRequired, "pCloud rejected the stored login; sign in again (nothing was deleted)")
 	case "offline":
-		consider(Offline, "pCloud is unreachable; offline files keep working")
+		consider(Offline, "pCloud is unreachable; files on this PC keep working")
 	case "degraded":
 		consider(Degraded, "pCloud is answering with errors; retrying")
 	case "recovering":
-		consider(Recovering, "checking the pCloud connection")
+		consider(Recovering, "Checking the pCloud connection")
 	case "credential-error":
-		consider(Attention, "stored login could not be read")
+		consider(Attention, "The stored login could not be read")
 	}
 	busy := false
 	for _, group := range [][]Item{in.Roots, in.Mounts, in.Pairs} {
