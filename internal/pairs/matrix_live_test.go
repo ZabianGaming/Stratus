@@ -266,7 +266,8 @@ func TestLiveFiveDeviceMatrix(t *testing.T) {
 	os.WriteFile(sentinel, []byte("matrix"), 0o644)
 	m.cli("copyto", sentinel, m.remote+"/.pcs-root")
 	m.e = &ondemand.Worker{Root: ondemand.Root{Name: "deve", Remote: m.remote, Local: filepath.Join(base, "dev-e")},
-		Bin: pcs, Config: conf, StateDir: filepath.Join(base, "state-e"), LogDir: base, PasswordCommand: dummyPw}
+		Bin: pcs, Config: conf, StateDir: filepath.Join(base, "state-e"), LogDir: base, PasswordCommand: dummyPw,
+		WriteGate: os.Getenv("PCS_MATRIX_GATE") != "0"}
 	devE := m.e.Local
 	if withE {
 		ectx, ecancel := context.WithCancel(context.Background())
@@ -275,6 +276,14 @@ func TestLiveFiveDeviceMatrix(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer func() { ecancel(); ecmd.Wait(); m.e.Unregister(context.Background()) }()
+		if m.e.WriteGate { // fork P-08: E writes the cloud only while holding the account lease
+			el := ManagerLeaser{M: &lease.Manager{API: api, Root: root, Device: "matrix-e", TTL: 5 * time.Minute,
+				Margin: time.Minute, Poll: 2 * time.Second}}
+			g := &ondemand.GateController{T: m.e, Poll: 2 * time.Second,
+				Acquire: func(ctx context.Context) (ondemand.Held, error) { return el.Acquire(ctx, LeaseTree) },
+				Log:     func(kind, detail string) { t.Logf("E %s %s", kind, detail) }}
+			go g.Run(ectx)
+		}
 		m.waitEngineIdle()
 	} else {
 		m.e = nil
@@ -352,4 +361,18 @@ func TestLiveFiveDeviceMatrix(t *testing.T) {
 	m.waitEngineIdle()
 	m.converge()
 	m.verify("S6")
+
+	// S7: E edits files while A and B, which edit the same files, run bisync at
+	// the same moment (the race fork P-08 closes: an engine upload landing
+	// between a bisync listing and its writes).
+	for i := 0; i < 4; i++ {
+		f := fmt.Sprintf("s5/f%02d.txt", i)
+		m.write(devE, f, "S7 E")
+		m.write(dev(0), f, "S7 A")
+		m.write(dev(1), f, "S7 B")
+	}
+	m.concurrently(0, 1)
+	m.waitEngineIdle()
+	m.converge()
+	m.verify("S7")
 }

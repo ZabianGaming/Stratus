@@ -55,6 +55,8 @@ type StatusSnapshot struct {
 	UpdatedAt      time.Time        `json:"updated_at"`
 	ResyncPending  bool             `json:"resync_pending"`
 	DeletesBlocked *DeletesBlocked  `json:"deletes_blocked,omitempty"`
+	WriteGate      string           `json:"write_gate,omitempty"` // pcs P-08: "open" or "closed" when enabled
+	WritesWaiting  int              `json:"writes_waiting"`       // remote writes held by a closed gate
 }
 
 type activeEntry struct {
@@ -297,6 +299,18 @@ func ReadStatus(stateDir string) (StatusSnapshot, error) {
 		LastSync:      meta.LastSync,
 		ResyncPending: meta.ResyncPending,
 	}, nil
+}
+
+func (t *statusTracker) setWriteGate(state string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.snap.WriteGate = state
+}
+
+func (t *statusTracker) setWritesWaiting(n int) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.snap.WritesWaiting = n
 }
 
 func (t *statusTracker) setDeletesBlocked(b *DeletesBlocked) {

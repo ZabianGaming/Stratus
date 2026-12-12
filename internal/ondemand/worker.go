@@ -36,6 +36,7 @@ type Worker struct {
 	StateDir        string
 	LogDir          string
 	PasswordCommand []string
+	WriteGate       bool // hold cloud writes until the agent holds the cross-device lease (fork P-08)
 
 	proc rcproc.Proc
 }
@@ -60,6 +61,9 @@ func (w *Worker) Command(ctx context.Context) *exec.Cmd {
 	if w.MaxDeletePercent > 0 {
 		args = append(args, "--max-delete-percent", strconv.Itoa(w.MaxDeletePercent))
 	}
+	if w.WriteGate {
+		args = append(args, "--write-gate")
+	}
 	args = append(args, policy.ExcludeArgs(w.Policies)...)
 	return w.proc.Command(ctx, args...)
 }
@@ -82,7 +86,12 @@ type Status struct {
 	PendingCount   int             `json:"pending_count"`
 	LastSync       time.Time       `json:"last_sync"`
 	DeletesBlocked *DeletesBlocked `json:"deletes_blocked,omitempty"`
-	RecentErrors   []struct {
+	WriteGate      string          `json:"write_gate,omitempty"` // fork P-08: "open"/"closed" when enabled
+	WritesWaiting  int             `json:"writes_waiting"`
+	Active         []struct {
+		Operation string `json:"operation"`
+	} `json:"active,omitempty"`
+	RecentErrors []struct {
 		Op   string `json:"op"`
 		Path string `json:"path"`
 	} `json:"recent_errors,omitempty"`
@@ -106,6 +115,11 @@ func (w *Worker) Status(ctx context.Context) (Status, error) {
 func (w *Worker) Health(ctx context.Context) error {
 	_, err := w.Status(ctx)
 	return err
+}
+
+// SetWriteGate opens or closes the engine's cross-device write gate (fork P-08).
+func (w *Worker) SetWriteGate(ctx context.Context, open bool) error {
+	return w.call(ctx, "ondemand/write-gate", map[string]bool{"open": open}, nil)
 }
 
 // ApproveDeletes forwards a reviewed approval to the engine.

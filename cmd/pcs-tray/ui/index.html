@@ -433,7 +433,7 @@ const wiz = {
     } else if (this.step === 3) {
       const next = this.build(); const chk = await call("settings-check", next);
       body.innerHTML = `<h3>Review</h3><p>${this.choice.mode === "mirror" ? `Full mirror of ${this.choice.cloud ? `<span class="mono">/${esc(this.choice.cloud)}</span>` : "your whole pCloud account"} in <span class="mono">${esc(this.choice.folder)}</span>, ${this.choice.letter ? `drive ${esc(this.choice.letter)}:` : "no drive letter"}.` : `${this.choice.mode === "hybrid" ? "Hybrid" : "On-demand"} copy of ${this.choice.cloud ? `<span class="mono">/${esc(this.choice.cloud)}</span>` : "your whole pCloud account"} in <span class="mono">${esc(this.choice.folder)}</span>, ${this.choice.letter ? `drive ${esc(this.choice.letter)}:` : "no drive letter"}.`}</p>
-        ${this.choice.mode === "mirror" ? `<p>${this.current?.lease_root_id === undefined ? `This also creates a small hidden folder <span class="mono">/.pcs</span> at the top of your pCloud account so your PCs take turns syncing. It holds no files.` : `Your PCs take turns syncing using the existing hidden <span class="mono">/.pcs</span> folder.`}</p>` : ""}
+        <p>${this.current?.lease_root_id === undefined ? `This also creates a small hidden folder <span class="mono">/.pcs</span> at the top of your pCloud account so your PCs take turns writing to pCloud. It holds no files.` : `Your PCs take turns writing to pCloud using the existing hidden <span class="mono">/.pcs</span> folder.`}</p>
         <p class="help">After saving, ${this.choice.mode === "mirror" ? "open Folder pairs, preview the first sync and start it when the numbers look right." : `the marker file is created in pCloud and the folder appears in Explorer within a minute.`}</p>
         ${chk.ok ? `<p class="s-ok">These settings are valid.</p>` : `<p class="err">${esc(JSON.stringify({ roots: chk.roots, pairs: chk.pairs, mounts: chk.mounts, general: chk.general }, null, 2))}</p>`}`;
       this.lastCheck = chk;
@@ -466,14 +466,15 @@ const wiz = {
     if (this.choice.mode === "mirror") {
       s.pairs = (s.pairs || []).filter(p => p.name !== "mirror");
       s.pairs.push({ name: "mirror", local: this.choice.folder, remote: s.remote + ":" + this.choice.cloud, mode: "two-way", letter: this.choice.letter });
-      // The mirror always needs the cross-PC lock; saving after the Review notice is the approval.
-      if (s.lease_root_id === undefined) s.lease_root_id = 0;
     } else {
       s.roots = (s.roots || []).filter(r => r.name !== "main");
       const root = { name: "main", remote: s.remote + ":" + this.choice.cloud, local: this.choice.folder, letter: this.choice.letter };
       if (this.choice.mode === "ondemand") root.policies = [];
-      s.roots.push(root); // Cloud Files folders do not use the lock yet (Phase 5); leave it as it is.
+      s.roots.push(root);
     }
+    // Every mode writes through the cross-PC lock (fork P-08 for Cloud Files folders);
+    // saving after the Review notice is the approval (ADR-0008). Never removed here.
+    if (s.lease_root_id === undefined) s.lease_root_id = 0;
     return s;
   },
 };

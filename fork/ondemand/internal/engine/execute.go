@@ -25,7 +25,16 @@ func (e *Engine) executeActions(ctx context.Context, rootID string, actions []Ac
 		e.noteRootUnavailable(gerr)
 		return map[string]bool{}, map[string]bool{}, gerr
 	}
+	allowed, waiting := e.gateActions(allowed)
 	touched, failed, passErr := e.executeAllowedActions(ctx, rootID, allowed, respectBackoff)
+	for _, a := range waiting {
+		// Gated writes are retried when the gate opens (pcs P-08); like held
+		// deletions they count as failed so cursors do not advance past them.
+		failed[e.pathKey(a.RelPath)] = true
+		if a.OldRelPath != "" {
+			failed[e.pathKey(a.OldRelPath)] = true
+		}
+	}
 	for _, a := range held {
 		// Held deletions count as failed so cursors do not advance past them
 		// and their parent directories are not marked in sync.
@@ -275,6 +284,9 @@ func (e *Engine) applyCreatePlaceholderChunk(ctx context.Context, rootID string,
 }
 
 func (e *Engine) applyAction(ctx context.Context, rootID string, act Action, activeID uint64) error {
+	if writesRemote(act) && !e.writesAllowed() {
+		return ErrWritesGated // gate closed mid-pass (lease lost): stop before the next write
+	}
 	switch act.Kind {
 	case ActionConvergeBase:
 		if act.DeleteBase {

@@ -146,6 +146,10 @@ var OptionsInfo = fs.Options{{
 	Default: engine.DefaultMaxDeletePercent,
 	Help:    "Hold a pass for review if it would delete more than this percentage of tracked entries in one direction",
 }, {
+	Name:    "write_gate",
+	Default: false,
+	Help:    "Hold all remote writes until rc ondemand/write-gate opens the gate (cross-device lease, pcs)",
+}, {
 	Name:    "full_sync_interval",
 	Default: fs.Duration(engine.DefaultFullSyncInterval),
 	Help:    "Interval between full remote reconciliations when change notifications are available",
@@ -185,6 +189,7 @@ type Options struct {
 	MaxDelete         int                `config:"max_delete"`
 	MaxDeletePercent  int                `config:"max_delete_percent"`
 	FullSyncInterval  fs.Duration        `config:"full_sync_interval"`
+	WriteGate         bool               `config:"write_gate"`
 }
 
 // Opt holds the active ondemand command options.
@@ -344,6 +349,7 @@ See [full ondemand documentation](https://rclone.org/ondemand/) for details.`,
 				MaxDelete:         Opt.MaxDelete,
 				MaxDeletePercent:  Opt.MaxDeletePercent,
 				FullSyncInterval:  time.Duration(Opt.FullSyncInterval),
+				WriteGate:         Opt.WriteGate,
 				Platform:          plat,
 				RemoteFactory:     remoteFactory,
 				OnReady: func() {

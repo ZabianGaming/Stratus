@@ -66,6 +66,8 @@ type Config struct {
 	// FullSyncInterval bounds how long a missed change notification can go
 	// unnoticed (pcs P-04). 0 = DefaultFullSyncInterval.
 	FullSyncInterval time.Duration
+	// WriteGate holds every remote write until SetWriteGate(true) (pcs P-08).
+	WriteGate bool
 }
 
 type recentWrite struct {
@@ -129,6 +131,7 @@ type Engine struct {
 	store     *Store
 	tempDir   string
 	approval  deleteApproval
+	gate      writeGate
 	status    *statusTracker
 	transfers transferLimiter
 
@@ -263,6 +266,9 @@ func NewEngine(cfg Config, f fs.Fs) (*Engine, error) {
 	}
 	// Apply persisted or connected remote case-insensitivity immediately so offline FUSE operations enforce it.
 	eng.syncCaseInsensitive()
+	if cfg.WriteGate {
+		eng.status.setWriteGate("closed")
+	}
 	return eng, nil
 }
 

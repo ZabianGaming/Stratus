@@ -72,6 +72,21 @@ Parameters:
 `,
 	})
 	rc.Add(rc.Call{
+		Path:  "ondemand/write-gate",
+		Fn:    rcWriteGate,
+		Title: "Open or close the cross-device write gate of an ondemand sync root (pcs).",
+		Help: `With --write-gate the engine makes no remote change until the gate is opened.
+The caller opens it only while holding the cross-device lease and closes it
+before releasing the lease.
+
+Parameters:
+
+- open - true to allow remote writes, false to hold them
+- local_path - optional local sync root path (required when multiple roots are active)
+- state_dir - optional explicit state directory path
+`,
+	})
+	rc.Add(rc.Call{
 		Path:  "ondemand/hydrate",
 		Fn:    rcHydrate,
 		Title: "Hydrate a placeholder file in an active ondemand sync root.",
@@ -238,4 +253,21 @@ func rcApproveDeletes(ctx context.Context, in rc.Params) (rc.Params, error) {
 	}
 	eng.ApproveDeletes(int(local), int(remote))
 	return rc.Params{"approved_local": local, "approved_remote": remote}, nil
+}
+
+func rcWriteGate(ctx context.Context, in rc.Params) (rc.Params, error) {
+	open, err := in.GetBool("open")
+	if err != nil {
+		return nil, err
+	}
+	localPath, _ := in.GetString("local_path")
+	stateDir, _ := in.GetString("state_dir")
+	eng, err := findActiveEngine(localPath, stateDir)
+	if err != nil {
+		return nil, err
+	}
+	if err := eng.SetWriteGate(open); err != nil {
+		return nil, err
+	}
+	return rc.Params{"open": open}, nil
 }

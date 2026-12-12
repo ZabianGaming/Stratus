@@ -16,6 +16,7 @@ import (
 	"pcloudsync/internal/drive"
 	"pcloudsync/internal/mount"
 	"pcloudsync/internal/ondemand"
+	"pcloudsync/internal/pairs"
 	"pcloudsync/internal/policy"
 	"pcloudsync/internal/supervisor"
 )
@@ -86,6 +87,12 @@ func startRoots(ctx context.Context, cfg settings, sup *supervisor.Supervisor, r
 		return rr
 	}
 	exe, _ := os.Executable()
+	// With the cross-device lease configured, every engine holds its cloud writes
+	// until this device holds the lease (fork P-08), like folder pairs do.
+	leaser, lerr := buildLeaser(cfg)
+	if lerr != nil && len(cfg.Roots) > 0 {
+		rec.Record("root-gate-off", "", "cloud writes are not coordinated with other PCs: "+lerr.Error())
+	}
 	for _, r := range cfg.Roots {
 		if msg, bad := rr.errs[r.Name]; bad {
 			rec.Record("root-refused", r.Name, msg)
@@ -97,7 +104,7 @@ func startRoots(ctx context.Context, cfg settings, sup *supervisor.Supervisor, r
 		}
 		w := &ondemand.Worker{Root: r, Bin: cfg.Engine, Config: store.ConfigPath(),
 			StateDir: filepath.Join(home(), "engines", r.Name), LogDir: filepath.Join(home(), "logs"),
-			PasswordCommand: []string{exe, "credhelper"}}
+			PasswordCommand: []string{exe, "credhelper"}, WriteGate: leaser != nil}
 		rr.workers[r.Name] = w
 		if r.Letter != "" {
 			letter := strings.ToUpper(r.Letter)
@@ -109,6 +116,13 @@ func startRoots(ctx context.Context, cfg settings, sup *supervisor.Supervisor, r
 			}
 		}
 		go sup.Run(ctx, supervisor.Spec{Name: specName(r.Name), Command: w.Command, Health: w.Health})
+		if leaser != nil {
+			name := r.Name
+			g := &ondemand.GateController{T: w,
+				Acquire: func(ctx context.Context) (ondemand.Held, error) { return leaser.Acquire(ctx, pairs.LeaseTree) },
+				Log:     func(kind, detail string) { rec.Record(kind, name, detail) }}
+			go g.Run(ctx)
+		}
 		rec.Record("root-start", r.Name, r.Local)
 		if len(r.Policies) > 0 {
 			go rr.applyPolicies(ctx, w)
@@ -188,6 +202,8 @@ type rootStatus struct {
 	PendingCount   int                      `json:"pending_count"`
 	LastSync       time.Time                `json:"last_sync,omitempty"`
 	DeletesBlocked *ondemand.DeletesBlocked `json:"deletes_blocked,omitempty"`
+	WriteGate      string                   `json:"write_gate,omitempty"`
+	WritesWaiting  int                      `json:"writes_waiting,omitempty"`
 }
 
 func (rr *rootRunner) status(ctx context.Context, cfg settings) []rootStatus {
@@ -217,6 +233,7 @@ func (rr *rootRunner) status(ctx context.Context, cfg settings) []rootStatus {
 			} else {
 				s.Phase, s.TrackedFiles, s.PendingCount, s.LastSync, s.DeletesBlocked =
 					es.Phase, es.TrackedFiles, es.PendingCount, es.LastSync, es.DeletesBlocked
+				s.WriteGate, s.WritesWaiting = es.WriteGate, es.WritesWaiting
 				if es.DeletesBlocked != nil {
 					s.State = "attention"
 				}

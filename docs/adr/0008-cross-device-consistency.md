@@ -78,3 +78,20 @@ approval at pilot time. In Phase 0 it existed only inside the sandbox.
   not take the lease yet. When it does (Phase 5), those modes get the same automatic
   behaviour and Review notice.
 - An existing `lease_root_id` is never removed by the wizard.
+
+## Phase 5: Cloud Files engine takes the lease (2026-12-12)
+- Fork P-08 adds a write gate to the CFAPI engine. When `lease_root_id` is configured, the
+  agent starts every engine with `--write-gate` and runs a gate controller per root
+  (`internal/ondemand/gate.go`): when the engine reports `writes_waiting`, it acquires the
+  account lease, opens the gate, waits until no writes are waiting or in flight (at most
+  10 minutes per turn so other PCs get theirs), closes the gate, waits for in-flight
+  transfers, then releases the lease. Lease loss closes the gate at once.
+- Downloads, placeholders and hydration are never gated, so opening files is not slowed by
+  another PC's sync. Only uploads, remote deletes and moves wait.
+- Residual window: a transfer already running when the lease is lost finishes. This matches
+  bisync runs (cancelled on lease loss) and is covered by revision-checked writes and
+  conflict copies.
+- Without `lease_root_id` the engine writes freely as before and the agent records
+  `root-gate-off`. The Setup wizard now turns the lease on for every mode (same Review
+  notice), completing the "Setup approval" note above. Live evidence: matrix S6 and S7 with
+  the gate on, 0 versions lost (`docs/test-results/2026-12-12-phase5.md`).
