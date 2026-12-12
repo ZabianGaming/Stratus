@@ -207,6 +207,11 @@ func classify(out string, err error) (Outcome, string) {
 	switch {
 	case err == nil:
 		return OK, ""
+	case strings.Contains(low, "being used by another process"), strings.Contains(low, "locked a portion of the file"):
+		// A file held open by another program. bisync aborts this run, and the
+		// next one recovers from its backup listings (--recover): retry, do not
+		// ask the owner for a new init.
+		return Failed, "a file is open in another program and could not be read; retrying: " + lockedName(out)
 	case strings.Contains(low, "too many deletes"), strings.Contains(low, "max delete limit"),
 		strings.Contains(low, "all files were changed"),
 		strings.Contains(low, "max-delete"):
@@ -218,6 +223,21 @@ func classify(out string, err error) (Outcome, string) {
 		return NeedsInit, tail
 	}
 	return Failed, tail
+}
+
+// lockedName extracts the path rclone reported as in use.
+func lockedName(out string) string {
+	for _, line := range strings.Split(out, "\n") {
+		if strings.Contains(strings.ToLower(line), "being used by another process") {
+			if i := strings.Index(line, "ERROR : "); i >= 0 {
+				line = line[i+8:]
+			}
+			if j := strings.Index(line, ": "); j > 0 {
+				return strings.TrimSpace(line[:j])
+			}
+		}
+	}
+	return "unknown file"
 }
 
 func lastLines(s string, n int) string {
@@ -318,6 +338,14 @@ func (r *Runner) execute(ctx context.Context, op Op) Result {
 			return Result{Outcome: Failed, Detail: err.Error()}
 		}
 	}
+	if r.Mode == TwoWay {
+		r.clearStaleLocks()
+		if op != Init {
+			if ok, damaged := r.quarantineDamagedListings(); damaged && !ok {
+				return Result{Outcome: NeedsInit, Detail: "sync history on this PC is damaged and has no valid backup: preview, then start the first sync again (nothing is lost)"}
+			}
+		}
+	}
 	var out bytes.Buffer
 	cmd := r.command(runCtx, r.Args(op)...)
 	cmd.Stdout, cmd.Stderr = &out, &out
@@ -329,6 +357,9 @@ func (r *Runner) execute(ctx context.Context, op Op) Result {
 	o, d := classify(out.String(), err)
 	if op == Init && o == OK {
 		os.WriteFile(filepath.Join(r.WorkDir, "initialized"), []byte(time.Now().Format(time.RFC3339)), 0o600)
+	}
+	if r.Mode == TwoWay && o == OK {
+		r.ensureBackupListings()
 	}
 	return Result{Outcome: o, Detail: d}
 }
