@@ -280,6 +280,17 @@ func (e *Engine) applyAction(ctx context.Context, rootID string, act Action, act
 		if act.DeleteBase {
 			return e.store.DeleteBase(act.RelPath)
 		}
+		// pcs P-07: size+modtime equality is only a hint. When the local file has
+		// real bytes, verify content before adopting the remote revision; on a
+		// mismatch keep both versions instead of silently diverging.
+		if act.Local != nil && act.Remote != nil && !act.Local.IsDir && !act.Local.IsSymlink &&
+			act.Local.IsFullyHydrated() && !e.verifySameContent(ctx, *act.Local, *act.Remote) {
+			fs.Logf(nil, "ondemand: %s differs despite equal size and time; keeping both versions", act.RelPath)
+			conflict := act
+			conflict.Kind = ActionConflictPreserve
+			conflict.ConflictPath = ConflictName(act.RelPath, time.Now().UTC().Format("20060102-150405"))
+			return e.applyAction(ctx, rootID, conflict, activeID)
+		}
 		return e.convergeEntry(ctx, rootID, *act.Local, *act.Remote, act.Base)
 
 	case ActionCreateLocalPlaceholder:

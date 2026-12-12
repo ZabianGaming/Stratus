@@ -9,6 +9,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -256,4 +257,55 @@ func TestFreeRefusesPinnedFiles(t *testing.T) {
 		require.NoError(t, err)
 		assert.Greater(t, st.OnDisk, int64(0), "%s evicted", rel)
 	}
+}
+
+// pcs P-07: two different edits with equal size and equal modtime (within
+// the backend's precision) must not be "converged" without a content check.
+// Found live by the five-device matrix: the local edit was never uploaded.
+func TestEqualSizeAndTimeEditsAreNotConvergedBlindly(t *testing.T) {
+	ctx := context.Background()
+	f, err := fs.NewFs(ctx, ":memory:pcs-p07")
+	require.NoError(t, err)
+	t0 := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
+	putRemoteFile(t, f, "mixed.txt", []byte("seed-version"), t0)
+	plat := newFakePlatform()
+	localRoot := filepath.Join(t.TempDir(), "root")
+	eng, err := newTestEngine(t, ":memory:pcs-p07", plat, f, localRoot, filepath.Join(t.TempDir(), "state"), nil)
+	require.NoError(t, err)
+	defer func() { _ = eng.Close() }()
+	require.NoError(t, plat.EnsureRegistered(ctx, cfapi.Registration{Path: localRoot, RootID: "r1"}))
+	require.NoError(t, eng.SyncOnce(ctx))
+	require.NoError(t, eng.Hydrate(ctx, "mixed.txt"))
+
+	t1 := t0.Add(time.Minute)
+	plat.modifyLocal("mixed.txt", []byte("edit-local-E"), t1) // same size as the remote edit
+	putRemoteFile(t, f, "mixed.txt", []byte("edit-cloud-A"), t1)
+	require.NoError(t, eng.SyncOnce(ctx))
+	require.NoError(t, eng.SyncOnce(ctx))
+
+	// Both versions must reach the cloud (the losing one as a conflict copy);
+	// a local edit that stays only on this device is a silent divergence.
+	versions := map[string]bool{}
+	entries, err := f.List(ctx, "")
+	require.NoError(t, err)
+	for _, de := range entries {
+		if o, ok := de.(fs.Object); ok {
+			rc, err := o.Open(ctx)
+			require.NoError(t, err)
+			b, _ := io.ReadAll(rc)
+			rc.Close()
+			versions[string(b)] = true
+		}
+	}
+	assert.True(t, versions["edit-local-E"], "local edit never reached the cloud")
+	assert.True(t, versions["edit-cloud-A"], "cloud edit lost")
+}
+
+func (p *fakePlatform) content(rel string) []byte {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if fe, ok := p.entries[PathKey(rel)]; ok {
+		return append([]byte(nil), fe.content...)
+	}
+	return nil
 }

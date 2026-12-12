@@ -237,6 +237,12 @@ func TestLiveFiveDeviceMatrix(t *testing.T) {
 	api := pcloudapi.New("https://"+sec["hostname"], tok.AccessToken)
 	api.MinInterval = 400 * time.Millisecond // shared pacing for all lease traffic
 	base := t.TempDir()
+	if os.Getenv("PCS_MATRIX_KEEP") == "1" { // keep logs and folders for diagnosis
+		base, _ = filepath.Abs(filepath.Join("..", "..", ".poc-fixtures", "p3-matrix"))
+		os.RemoveAll(base)
+		os.MkdirAll(base, 0o755)
+	}
+	only := os.Getenv("PCS_MATRIX_ONLY")
 	dummyPw := []string{"cmd.exe", "/c", "echo", "unused"} // plaintext sandbox config: never called
 	for i := 0; i < 4; i++ {
 		name := string(rune('a' + i))
@@ -284,46 +290,56 @@ func TestLiveFiveDeviceMatrix(t *testing.T) {
 	}
 	m.converge()
 
-	// S1: the same file edited on A and B, both run at the same moment.
-	m.write(dev(0), "s1/shared.txt", "S1 A")
-	m.write(dev(1), "s1/shared.txt", "S1 B")
-	m.concurrently(0, 1)
-	m.converge()
-	m.verify("S1")
-
-	// S2: delete on A vs edit on C, concurrent.
-	os.Remove(filepath.Join(dev(0), "s2", "victim.txt"))
-	m.write(dev(2), "s2/victim.txt", "S2 C")
-	m.concurrently(0, 2)
-	m.converge()
-	m.verify("S2")
-
-	// S3: rename on B vs edit on D, concurrent.
-	os.Rename(filepath.Join(dev(1), "s3", "doc.txt"), filepath.Join(dev(1), "s3", "renamed.txt"))
-	m.write(dev(3), "s3/doc.txt", "S3 D")
-	m.concurrently(1, 3)
-	m.converge()
-	m.verify("S3")
-
-	// S4: D is offline (does not run) while A and B edit; D edits too, then reconnects.
-	m.write(dev(0), "s4/offline.txt", "S4 A")
-	m.run(0)
-	m.write(dev(1), "s4/other.txt", "S4 B")
-	m.run(1)
-	m.write(dev(3), "s4/offline.txt", "S4 D-offline")
-	m.run(3)
-	m.converge()
-	m.verify("S4")
-
-	// S5: stale-listing race: all four devices edit different files and one
-	// shared file, then all run at the same moment (Phase 0: 10/10 lost without the lease).
-	for i := 0; i < 4; i++ {
-		m.write(dev(i), fmt.Sprintf("s5/f%02d.txt", i*4), fmt.Sprintf("S5 %c", 'A'+i))
-		m.write(dev(i), "s5/f19.txt", fmt.Sprintf("S5 %c-shared", 'A'+i))
+	if only == "" || only == "S1" {
+		// S1: the same file edited on A and B, both run at the same moment.
+		m.write(dev(0), "s1/shared.txt", "S1 A")
+		m.write(dev(1), "s1/shared.txt", "S1 B")
+		m.concurrently(0, 1)
+		m.converge()
+		m.verify("S1")
 	}
-	m.concurrently(0, 1, 2, 3)
-	m.converge()
-	m.verify("S5")
+
+	if only == "" || only == "S2" {
+		// S2: delete on A vs edit on C, concurrent.
+		os.Remove(filepath.Join(dev(0), "s2", "victim.txt"))
+		m.write(dev(2), "s2/victim.txt", "S2 C")
+		m.concurrently(0, 2)
+		m.converge()
+		m.verify("S2")
+	}
+
+	if only == "" || only == "S3" {
+		// S3: rename on B vs edit on D, concurrent.
+		os.Rename(filepath.Join(dev(1), "s3", "doc.txt"), filepath.Join(dev(1), "s3", "renamed.txt"))
+		m.write(dev(3), "s3/doc.txt", "S3 D")
+		m.concurrently(1, 3)
+		m.converge()
+		m.verify("S3")
+	}
+
+	if only == "" || only == "S4" {
+		// S4: D is offline (does not run) while A and B edit; D edits too, then reconnects.
+		m.write(dev(0), "s4/offline.txt", "S4 A")
+		m.run(0)
+		m.write(dev(1), "s4/other.txt", "S4 B")
+		m.run(1)
+		m.write(dev(3), "s4/offline.txt", "S4 D-offline")
+		m.run(3)
+		m.converge()
+		m.verify("S4")
+	}
+
+	if only == "" || only == "S5" {
+		// S5: stale-listing race: all four devices edit different files and one
+		// shared file, then all run at the same moment (Phase 0: 10/10 lost without the lease).
+		for i := 0; i < 4; i++ {
+			m.write(dev(i), fmt.Sprintf("s5/f%02d.txt", i*4), fmt.Sprintf("S5 %c", 'A'+i))
+			m.write(dev(i), "s5/f19.txt", fmt.Sprintf("S5 %c-shared", 'A'+i))
+		}
+		m.concurrently(0, 1, 2, 3)
+		m.converge()
+		m.verify("S5")
+	}
 
 	if m.e == nil {
 		return
