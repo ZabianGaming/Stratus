@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased — Phase 6 packaging and updates (2026-12-12)
+- The app is now **Stratus**: per-user installer `Stratus-Setup-<version>.exe` (no admin),
+  Start menu entry, Apps & features entry, logon tasks "Stratus Agent"/"Stratus Tray" (old
+  "PcloudSync" tasks removed). Settings and login stay in `%LOCALAPPDATA%\PcloudSync`.
+- Updates from GitHub Releases: signed manifests (Ed25519), shown in the tray and
+  Support → Updates, installed with one click after running syncs finish; a version that
+  does not start is replaced by the previous one automatically; `Stratus.exe rollback`.
+- The agent verifies its own program files at start and runs no syncs if they do not match
+  the release.
+- All logs rotate at 10 MB, keeping 3 old files.
+- Release workflow, weekly rclone dependency canary with upgrade/rollback continuity test,
+  Dependabot, pinned and checksum-verified dependencies (`packaging/dependencies.json`).
+- The development launcher is now `Stratus.exe` (was `pCloud Sync.exe`).
+
 ## Unreleased — Phase 5 hardening (2026-12-12)
 - Project published to GitHub (`ZabianGaming/Stratus`). CI fix: the pipe and private-folder
   permission tests compare SIDs instead of SDDL text, which abbreviates the built-in

@@ -96,6 +96,15 @@ read-only timing of the real library listing, benchmarks against the official cl
 (H07/H08, need real data and an elevated session for Process Monitor), sleep/resume and
 disk-full checks on a VM.
 
+## Phase 6 — Packaging and updates
+**In progress 2026-12-12** (ADR-0013, `docs/test-results/2026-12-12-phase6.md`). Done: name
+Stratus; log rotation; per-user installer (`Stratus-Setup-<v>.exe`) with verified payload,
+versioned layout, update with automatic switch-back, rollback and uninstall; Ed25519-signed
+release manifests; one-click updates from GitHub Releases with drain; startup integrity
+check; release workflow; pinned and verified dependencies; weekly dependency canary with
+upgrade/rollback history continuity; Dependabot. Open: first published release (owner),
+the small-folder pilot.
+
 ## Phase 6–7 — Pilot and release
 Installer (per-user, pinned binaries, checksums), a small-folder pilot, then staged
 migration (ADR-0010). The owner approves each stage.

@@ -21,6 +21,10 @@ Binaries live outside Git (see `.gitignore`). Go module hashes are pinned in `go
 | pcs-rclone | v1.76.1 + `fork/ondemand` (import of `alan16742/rclone@0f02a321`, patches P-01…) built by `fork/build.sh`; SHA-256 printed per build | MIT | CFAPI engine |
 | rclone (official binary) | v1.76.1 (checksum below) | MIT | bisync, mount |
 
+Release builds read these pins from `packaging/dependencies.json` (rclone URL and SHA-256,
+source tag and commit, Go version) and refuse a mismatching download; see ADR-0013 for how
+versions change (dependency canary, continuity test, release-only rollout).
+
 ## Phase 0 proofs and engines
 
 | Dependency | Version / ref | Source | SHA256 | License | Use |

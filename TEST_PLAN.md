@@ -51,6 +51,17 @@
   `.poc-fixtures/p3-matrix`.
 - E2E tests set `PCS_HOME`, which also suffixes the pipe and mutex names, so they never
   collide with a real agent.
+- Installer: `go test ./internal/install` (verified payload, tampered/unlisted files refused,
+  update keeps previous and prunes, failed update switches back and discards the broken
+  version, rollback, uninstall keeps user data). Real binaries, isolated root and agent home:
+  build two payloads with `scripts/build-release.sh` into `.poc-fixtures/release/`, then
+  `PCS_E2E_SETUP=1 go test -run TestRealInstallLifecycle -v ./internal/install`.
+- Updates: `go test -run "Update|Download" ./cmd/pcs-agent` (fake GitHub: only newer signed
+  releases offered, untrusted key and tampered manifest refused, swapped setup refused);
+  `go test ./internal/release`; Setup outlives the agent's jobs: `go test ./internal/jobobj`.
+- Dependency continuity: `PCS_RCLONE_OLD=<a> PCS_RCLONE_NEW=<b> go test -run
+  TestBaselineContinuity ./internal/pairs` (`scripts/fetch-rclone.sh <version> <out>` fetches
+  and verifies any rclone release).
 - Fault injection (fixtures, real rclone): `go test -run TestFault ./internal/pairs` (killed
   bisync, cloud outage via a stopped local WebDAV server, file locked by another program,
   damaged sync history). Engine write gate: `bash fork/build.sh test` (`TestWriteGate*`),

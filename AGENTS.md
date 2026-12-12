@@ -22,7 +22,9 @@ global instructions wherever the two differ.
   `scripts/check.sh`). Never edit the pinned checkout in `.tools/` by hand.
 - Code: `cmd/pcs-agent` (entry point), `internal/*` (one package per concern). Toolchain:
   `. scripts/goenv.sh`. Full check: `bash scripts/check.sh`. Runnable app:
-  `bash scripts/build-app.sh` (`pCloud Sync.exe` at the root, binaries in `app/`). Live tests are opt-in:
+  `bash scripts/build-app.sh` (`Stratus.exe` at the root, binaries in `app/`). Release:
+  `bash scripts/build-release.sh <version>` (installer, ADR-0013); publishing is the
+  `release` workflow on a `v*` tag. Dependencies are pinned in `packaging/dependencies.json`. Live tests are opt-in:
   `PCS_LIVE=1` (sandbox only), `PCS_LIVE_TASK=1` (throwaway scheduled task).
 - **Live pCloud tests may only touch `/pCloud Sync Test`** (remote `pcs-sandbox:` is scoped
   by `root_folder_id`). Never touch `D:\pCloud Local Backup` (the owner's production synced copy) or any other folder without
