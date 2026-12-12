@@ -56,3 +56,16 @@ Status: **Accepted (evidence-backed, 2026-12-11)**.
 The lease lives in a hidden `/.pcs/` folder at the account root, outside every user
 folder and excluded from all syncs. Creating it in the production account needs owner
 approval at pilot time. In Phase 0 it existed only inside the sandbox.
+
+## Phase 3 (2026-12-11)
+- **One account-wide lease** (`/.pcs/leases/account`) for every cloud-writing pair or
+  full-mirror run, not one per tree: a full mirror on one device and a pair inside it on
+  another could otherwise interleave. Runs are short, so serialization costs seconds.
+- Live five-device matrix (4 bisync devices with the lease + 1 CFAPI engine device, sandbox):
+  concurrent edits, delete vs edit, rename vs edit, offline reconnect, the four-way
+  stale-listing race and a CFAPI-vs-bisync edit all ended with every version in the cloud
+  (`docs/test-results/2026-12-11-phase3.md`).
+- The CFAPI engine still does not take the lease. Its safety against concurrent bisync
+  writers comes from revision-checked uploads/deletes and conflict copies, plus fork P-07
+  (content check before converging). Taking the lease around engine upload batches remains
+  backlog for Phase 5 hardening; the matrix found no loss without it.

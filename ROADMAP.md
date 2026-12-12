@@ -61,6 +61,11 @@ stable path, cache safety, adoption proof, optional mount. Open: fork Linux-code
 - P2-7 Optional cloud-only mount mode (WinFsp), separate drive letter.
 
 ## Phase 3 — Sync (gate: five-device safety, H05)
+**Done 2026-12-11** (`docs/test-results/2026-12-11-phase3.md`): folder pairs in five modes,
+lossless owner-driven init, account lease on every cloud-writing run, fail-closed checks,
+full-mirror seeding, live five-device matrix with no loss. Found and fixed: marker rewrite
+on init (all-files-changed aborts) and fork P-07 (blind converge). Open: production
+`/.pcs/` approval, full-mirror timing at 85k files, CFAPI engine lease (Phase 5).
 - P3-1 Folder pairs with modes (two-way, upload-only, download-only, backup, mirror),
   overlap rejection (ADR-0004), alias remotes for MAX_PATH, `*.partial` filters.
 - P3-2 Cross-device `createfolder` lease (proven atomic, ADR-0008) around every full-mirror and folder-pair bisync run, including stale-lease breaking and renewal.

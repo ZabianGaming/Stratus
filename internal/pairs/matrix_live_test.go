@@ -228,7 +228,7 @@ func TestLiveFiveDeviceMatrix(t *testing.T) {
 		t.Fatalf("mkdir: %v %s", err, out)
 	}
 	defer func() {
-		os.WriteFile(filepath.Join("..", "..", "docs", "test-results", "p3-matrix-last-run.txt"),
+		os.WriteFile(filepath.Join("..", "..", ".poc-fixtures", "p3-matrix-last-run.txt"),
 			[]byte(strings.Join(m.report, "\n")+"\n"), 0o644)
 		m.cli("purge", m.remote)
 		m.cli("purge", "pcs-sandbox:.pcs")

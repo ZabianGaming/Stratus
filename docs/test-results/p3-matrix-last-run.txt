@@ -1,1 +1,0 @@
-S6: 2 versions written, 0 lost [], 1 unpropagated [S6 E s6/mixed.txt]

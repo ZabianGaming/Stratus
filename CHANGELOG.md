@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased — Phase 3 sync (2026-12-11)
+- Folder pairs (`internal/pairs`): two-way (bisync), upload, download, backup (keeps
+  overwritten cloud versions), mirror (confirmed); lossless owner-driven `preview`/`init`
+  (differing local files kept as conflict copies before `--resync`); `approve` for safety
+  aborts; `.pcs-pair` marker with `--check-access`; fail-closed on missing or emptied folders;
+  short junctions for deep paths; `--tpslimit`.
+- Every cloud-writing run holds the account-wide `createfolder` lease; lease loss cancels the
+  run. Pairs refuse to run until `lease_root_id` is configured.
+- Agent schedules pairs (interval, change watcher, owner commands) and maps pair drive letters;
+  the full mirror is a two-way pair on `pcs:` seeded by download.
+- Fork P-07: content check before converging equal-size/equal-time edits.
+- Live five-device matrix against the sandbox (4 bisync + 1 CFAPI device).
+
 ## Unreleased — Phase 2 storage (2026-12-11)
 - Forked the `ondemand` CFAPI engine into `fork/` (verbatim import + patches, assembled onto
   rclone v1.76.1 by `fork/build.sh`). Patches: P-01 OVERLAPPED memory-safety fix (the

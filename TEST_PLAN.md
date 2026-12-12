@@ -42,6 +42,10 @@
 - Fork suite: `bash fork/build.sh test`. Real-CFAPI agent tests (`internal/ondemand`,
   `internal/policy`, `cmd/pcs-agent` e2e) need `.tools/out/pcs-rclone.exe` and skip without it.
 - Live engine check (sandbox only): `python -u poc/live/p2_ondemand_live.py`.
+- Five-device matrix (sandbox only, ~20 min): `PCS_LIVE=1 go test -run TestLiveFiveDeviceMatrix
+  -timeout 50m ./internal/pairs`; `PCS_MATRIX_CFAPI=0` drops the CFAPI device,
+  `PCS_MATRIX_ONLY=S6` runs one scenario, `PCS_MATRIX_KEEP=1` keeps folders and logs in
+  `.poc-fixtures/p3-matrix`.
 - E2E tests set `PCS_HOME`, which also suffixes the pipe and mutex names, so they never
   collide with a real agent.
 
@@ -59,3 +63,7 @@
   archive cmdlets in harnesses.
 - A test stub that embeds a nil interface (e.g. `cfapi.LocalPlatform`) panics when new
   code calls a method it doesn't override; give stubs explicit methods.
+
+- Verify "no loss" against every device and the cloud separately: a version that exists
+  only on one device is a divergence, not a pass.
+- `cmd | grep` hides the command's exit status; capture `$?` before filtering output.

@@ -22,7 +22,7 @@ flowchart TD
 | Layer | Component | Disposition |
 |---|---|---|
 | Transport, OAuth, hashes, events | rclone v1.76.x | REUSE |
-| Full mirror and folder pairs | `rclone bisync` plus the agent's lease and guards | REUSE + thin BUILD |
+| Full mirror and folder pairs | `rclone bisync`/`copy`/`sync` via `internal/pairs`, account lease, lossless init | REUSE + thin BUILD |
 | Hybrid / on-demand | `pcs-rclone ondemand` (fork/ondemand on rclone v1.76.1) | FORK, patches P-01…P-06 |
 | Cloud-only drive | `rclone mount` + WinFsp (`internal/mount`) | REUSE (optional) |
 | Stable path, root checks, policies | `internal/drive`, `internal/cfroot`, `internal/policy` | BUILD |

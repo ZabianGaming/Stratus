@@ -10,8 +10,10 @@ global instructions wherever the two differ.
   `docs/test-results/`.
 - Plan: `ROADMAP.md`. Tests: `TEST_PLAN.md`. Dependencies: `docs/research/dependency-inventory.md`.
 - Disposable proofs: `poc/`. Their fixtures go in `.poc-fixtures/` (git-ignored).
-- Current phase: **Phase 2 complete (storage).** Next: Phase 3 (sync: folder pairs,
-  bisync full mirror with the lease, five-device matrix).
+- Current phase: **Phase 3 complete (sync).** Next: Phase 4 (UX: tray, dashboard, pair and
+  conflict views, migration wizard).
+- Folder pairs and the full mirror never run `--resync` or `--force` on their own: only the
+  owner's `pair <name> init|approve` does. Every cloud-writing run holds the account lease.
 - Fork: edit only `fork/ondemand/`. Every change gets a regression test and a row in
   `fork/PATCHES.md`. Build and test with `bash fork/build.sh test` (also run by
   `scripts/check.sh`). Never edit the pinned checkout in `.tools/` by hand.
