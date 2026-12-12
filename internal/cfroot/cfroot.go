@@ -23,6 +23,10 @@ var (
 	hresultNotFound         = uintptr(0x80070490) // ERROR_NOT_FOUND
 	hresultFileNotFound     = uintptr(0x80070002)
 	hresultPathNotFound     = uintptr(0x80070003)
+	// ERROR_INVALID_FUNCTION: the Cloud Files filter is not attached to this
+	// volume because no sync root was ever registered on it (seen on a data
+	// drive root, 2026-12-12). Nothing there can be a sync root.
+	hresultInvalidFunction = uintptr(0x80070001)
 )
 
 // CF_SYNC_ROOT_STANDARD_INFO (cfapi.h), followed by the variable identity.
@@ -62,7 +66,8 @@ func Lookup(path string) (Info, error) {
 		uintptr(unsafe.Pointer(&buf)), unsafe.Sizeof(buf), uintptr(unsafe.Pointer(&n)))
 	switch uint32(hr) {
 	case 0:
-	case uint32(hresultNotUnderSyncRoot), uint32(hresultNotFound), uint32(hresultFileNotFound), uint32(hresultPathNotFound):
+	case uint32(hresultNotUnderSyncRoot), uint32(hresultNotFound), uint32(hresultFileNotFound), uint32(hresultPathNotFound),
+		uint32(hresultInvalidFunction):
 		return Info{}, nil
 	default:
 		return Info{}, fmt.Errorf("cfroot: CfGetSyncRootInfoByPath: HRESULT 0x%08X", uint32(hr))

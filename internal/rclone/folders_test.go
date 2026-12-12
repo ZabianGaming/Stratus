@@ -1,0 +1,101 @@
+package rclone
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strconv"
+	"testing"
+
+	"pcloudsync/internal/rcloneconf"
+)
+
+func TestCleanPath(t *testing.T) {
+	ok := map[string]string{"": "", "/": "", "/pCloud Sync Test/": "pCloud Sync Test", `a\b`: "a/b", "a/b c/d": "a/b c/d"}
+	for in, want := range ok {
+		if got, err := CleanPath(in); err != nil || got != want {
+			t.Errorf("CleanPath(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"..", "a/../b", "a//b", "./a", "a/ b", "a\x00b", "a/b "} {
+		if _, err := CleanPath(in); !errors.Is(err, ErrBadPath) {
+			t.Errorf("CleanPath(%q) accepted", in)
+		}
+	}
+}
+
+func TestParseDirsSortsAndHidesAgentFolders(t *testing.T) {
+	out := []byte(`[{"Name":"beta","IsDir":true},{"Name":".pcs","IsDir":true},{"Name":"Alpha","IsDir":true},
+		{"Name":"file.txt","IsDir":false},{"Name":".pcs-root","IsDir":false}]`)
+	got, err := parseDirs(out)
+	if err != nil || !reflect.DeepEqual(got, []string{"Alpha", "beta"}) {
+		t.Fatalf("got %v %v", got, err)
+	}
+	if got, _ := parseDirs([]byte("[]")); got == nil || len(got) != 0 {
+		t.Fatalf("empty listing should be an empty list, got %#v", got)
+	}
+}
+
+func TestPlaceMarkerRejectsBadNames(t *testing.T) {
+	r := Runner{Bin: "unused"}
+	for _, s := range []string{"", "a/b", `a\b`} {
+		if err := r.PlaceMarker(context.Background(), "x", "", s); !errors.Is(err, ErrBadPath) {
+			t.Errorf("sentinel %q accepted", s)
+		}
+	}
+	if err := r.PlaceMarker(context.Background(), "x", "../up", ".pcs-root"); !errors.Is(err, ErrBadPath) {
+		t.Error("escaping path accepted")
+	}
+}
+
+// Live, sandbox only: list, mark, re-mark (idempotent), refuse a non-empty file.
+func TestLiveListDirsAndPlaceMarker(t *testing.T) {
+	if os.Getenv("PCS_LIVE") != "1" {
+		t.Skip("set PCS_LIVE=1 to run against the pCloud sandbox")
+	}
+	conf := filepath.Join(os.Getenv("LOCALAPPDATA"), "PcloudSync", "sandbox", "rclone.conf")
+	plain, err := os.ReadFile(conf)
+	if err != nil {
+		t.Skip("sandbox config not present")
+	}
+	secs, _ := rcloneconf.Parse(plain)
+	if id, err := strconv.ParseUint(secs["pcs-sandbox"]["root_folder_id"], 10, 64); err != nil || id == 0 {
+		t.Fatal("sandbox remote is not scoped by root_folder_id; refusing")
+	}
+	bin, _ := filepath.Abs("../../.poc-fixtures/bin/rclone.exe")
+	r := Runner{Bin: bin, Config: conf, PasswordCommand: []string{"cmd.exe", "/c", "echo", "unused"}}
+	cli := func(args ...string) {
+		out, err := exec.Command(bin, append([]string{"--config", conf}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v: %v %s", args, err, out)
+		}
+	}
+	const dir = "picker-test"
+	ctx := context.Background()
+	cli("mkdir", "pcs-sandbox:"+dir+"/Sub One")
+	cli("mkdir", "pcs-sandbox:"+dir+"/other")
+	defer exec.Command(bin, "--config", conf, "purge", "pcs-sandbox:"+dir).Run()
+
+	got, err := r.ListDirs(ctx, "pcs-sandbox", "/"+dir+"/")
+	if err != nil || !reflect.DeepEqual(got, []string{"other", "Sub One"}) {
+		t.Fatalf("ListDirs = %v, %v", got, err)
+	}
+	if err := r.PlaceMarker(ctx, "pcs-sandbox", dir+"/Sub One", ".pcs-root"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.PlaceMarker(ctx, "pcs-sandbox", dir+"/Sub One", ".pcs-root"); err != nil {
+		t.Fatalf("second PlaceMarker: %v", err)
+	}
+	src := filepath.Join(t.TempDir(), ".pcs-root")
+	os.WriteFile(src, []byte("not a marker"), 0o600)
+	cli("copyto", src, "pcs-sandbox:"+dir+"/other/.pcs-root")
+	if err := r.PlaceMarker(ctx, "pcs-sandbox", dir+"/other", ".pcs-root"); err == nil {
+		t.Fatal("PlaceMarker accepted a non-empty existing file")
+	}
+	if _, err := r.ListDirs(ctx, "pcs-sandbox", dir+"/missing"); err == nil {
+		t.Fatal("listing a missing folder succeeded")
+	}
+}

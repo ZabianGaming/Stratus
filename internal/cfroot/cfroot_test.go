@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"golang.org/x/sys/windows"
 )
 
 func TestUnregisteredFolderIsFree(t *testing.T) {
@@ -52,5 +54,23 @@ func TestRejectsFolderInsideOneDrive(t *testing.T) {
 	}
 	if err := CheckCandidate(filepath.Join(od, "pcs-would-be-root")); err == nil {
 		t.Fatal("folder inside OneDrive accepted as sync root")
+	}
+}
+
+// Regression: a fixed drive with no sync root ever registered answers
+// ERROR_INVALID_FUNCTION, which made Setup reject every folder on it.
+func TestLookupOnEveryFixedDriveRootIsNotAnError(t *testing.T) {
+	mask, err := windows.GetLogicalDrives()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 26; i++ {
+		root := string(rune('A'+i)) + `:\`
+		if mask&(1<<i) == 0 || windows.GetDriveType(windows.StringToUTF16Ptr(root)) != windows.DRIVE_FIXED {
+			continue
+		}
+		if _, err := Lookup(root); err != nil {
+			t.Errorf("Lookup(%s): %v", root, err)
+		}
 	}
 }

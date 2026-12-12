@@ -97,6 +97,7 @@ func core() int {
 	restartCode := 0
 	restartCore := func() { restartCode = exitRestart; stop() }
 	lg := &loginState{}
+	rf := &remoteFolders{}
 	pipe, err := ipc.AgentPipeName()
 	if err != nil {
 		return 1
@@ -122,6 +123,8 @@ func core() int {
 		"policy-report":   func(p json.RawMessage) (any, error) { return roots.policyReport(p) },
 		"pair":            func(p json.RawMessage) (any, error) { return pm.command(p) },
 		"journal":         func(json.RawMessage) (any, error) { return j.Recent(100) },
+		"remote-folders":  func(p json.RawMessage) (any, error) { return rf.list(ctx, p) },
+		"remote-mark":     func(p json.RawMessage) (any, error) { return rf.mark(ctx, p) },
 	})
 	if err != nil {
 		rec.Record("ipc-error", "", err.Error())

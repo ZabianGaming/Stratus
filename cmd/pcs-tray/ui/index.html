@@ -66,6 +66,15 @@ tr:last-child td { border-bottom: 0; }
 .stat .l { color: var(--muted); font-size: 12px; }
 label.field { display: block; margin: 10px 0 4px; font-weight: 600; }
 .help { color: var(--muted); font-size: 13px; margin: 2px 0 6px; }
+.cloudpick { border: 1px solid var(--border); border-radius: var(--radius); margin-top: 6px; }
+.cloudpick .crumbs { display: flex; flex-wrap: wrap; gap: 2px; align-items: center; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+.cloudpick .crumbs button, .cloudpick .list button { background: none; border: 0; color: var(--text); font: inherit; cursor: pointer; border-radius: 4px; }
+.cloudpick .crumbs button { padding: 2px 6px; color: var(--accent); }
+.cloudpick .list { max-height: 220px; overflow-y: auto; padding: 4px; }
+.cloudpick .list button { display: block; width: 100%; text-align: left; padding: 6px 8px; }
+.cloudpick .list button:hover, .cloudpick .crumbs button:hover { background: var(--accent-weak); }
+.cloudpick .foot { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border-top: 1px solid var(--border); }
+.cloudpick .foot .muted { flex: 1; font-size: 13px; }
 .pick { display: flex; gap: 8px; align-items: center; }
 .pick input { flex: 1; min-width: 0; }
 .pick .btn { flex: none; }
@@ -374,7 +383,7 @@ async function signIn() {
 
 // Setup wizard. It only edits settings; first syncs still wait for approval.
 const wiz = {
-  step: 0, inv: null, current: {}, choice: { mode: "mirror", folder: "", letter: "L", lease: false },
+  step: 0, inv: null, current: {}, choice: { mode: "mirror", folder: "", letter: "L", lease: false, cloud: "", mark: false, folderAuto: true }, browse: null,
   async render() {
     document.querySelectorAll("#wizSteps span").forEach((s, i) => s.classList.toggle("on", i === this.step));
     $("wizBack").disabled = this.step === 0;
@@ -399,18 +408,26 @@ const wiz = {
       const free = this.inv?.free_letters || [];
       if (this.choice.letter && !free.includes(this.choice.letter)) this.choice.letter = free.includes("L") ? "L" : (free[0] || "");
       const big = (this.inv?.drives || []).filter(x => x.type === "fixed" && x.letter !== "P").sort((a, b) => b.free_bytes - a.free_bytes)[0];
-      if (!this.choice.folder) this.choice.folder = (big ? big.letter + ":\\" : "D:\\") + (this.choice.mode === "mirror" ? "pCloud Mirror" : "pCloud");
+      if (this.choice.folderAuto || !this.choice.folder) this.choice.folder = (big ? big.letter + ":\\" : "D:\\") + (this.choice.mode === "mirror" ? "pCloud Mirror" : "pCloud");
+      const cloudLabel = this.choice.cloud ? "/" + this.choice.cloud : "Whole pCloud account";
       body.innerHTML = `<h3>Location</h3>
+        <label class="field" for="wizCloud">Folder in pCloud</label><p class="help">Only this folder and what's inside it syncs. Start with a test folder before choosing your whole account.</p>
+        <div class="pick"><input type="text" id="wizCloud" value="${esc(cloudLabel)}" readonly><button class="btn" id="wizCloudBrowse" type="button">Choose…</button></div>
+        <div id="wizCloudPick"></div>
+        ${this.choice.mode === "mirror" ? "" : `<label class="radio"><input type="checkbox" id="wizMark" ${this.choice.mark ? "checked" : ""}><span><b>Create the marker file <span class="mono">.pcs-root</span> in this pCloud folder</b><span class="muted">An empty file that proves this is the right folder before anything syncs. If the folder ever goes missing or is swapped, syncing stops instead of deleting. Required.</span></span></label>`}
         <label class="field" for="wizFolder">Folder on this PC</label><p class="help">A new, empty folder is safest. Never use the official app's P: drive or your existing backup folder.</p>
         <div class="pick"><input type="text" id="wizFolder" value="${esc(this.choice.folder)}"><button class="btn" id="wizBrowse" type="button">Browse…</button></div>
         <label class="field" for="wizLetter">Drive letter (optional)</label><p class="help">A shortcut: the same folder also appears in This PC as its own drive, like <span class="mono">${esc(this.choice.letter || "L")}:</span>. Nothing extra is downloaded or stored, and removing the letter never touches your files. P is reserved for the official app.</p>
         <select id="wizLetter"><option value="" ${this.choice.letter ? "" : "selected"}>No drive letter</option>${free.map(l => `<option value="${l}" ${l === this.choice.letter ? "selected" : ""}>${l}:</option>`).join("")}</select>`;
-      $("wizFolder").oninput = e => this.choice.folder = e.target.value; $("wizLetter").onchange = e => this.choice.letter = e.target.value;
+      $("wizFolder").oninput = e => { this.choice.folder = e.target.value; this.choice.folderAuto = false; }; $("wizLetter").onchange = e => this.choice.letter = e.target.value;
       $("wizBrowse").disabled = typeof window.pcsPickFolder !== "function";
+      if ($("wizMark")) $("wizMark").onchange = e => this.choice.mark = e.target.checked;
+      $("wizCloudBrowse").onclick = () => this.browse ? this.closeBrowse() : this.openBrowse(this.choice.cloud);
+      if (this.browse) this.openBrowse(this.browse.path);
       $("wizBrowse").onclick = async () => {
         try {
           const p = await window.pcsPickFolder(this.choice.folder);
-          if (p) { this.choice.folder = p; $("wizFolder").value = p; }
+          if (p) { this.choice.folder = p; this.choice.folderAuto = false; $("wizFolder").value = p; }
         } catch (e) { toast(String(e)); }
       };
     } else if (this.step === 3) {
@@ -420,22 +437,43 @@ const wiz = {
       $("wizLease").onchange = e => this.choice.lease = e.target.checked;
     } else if (this.step === 4) {
       const next = this.build(); const chk = await call("settings-check", next);
-      body.innerHTML = `<h3>Review</h3><p>${this.choice.mode === "mirror" ? `Full mirror of your whole pCloud account in <span class="mono">${esc(this.choice.folder)}</span>, ${this.choice.letter ? `drive ${esc(this.choice.letter)}:` : "no drive letter"}.` : `${this.choice.mode === "hybrid" ? "Hybrid" : "On-demand"} folder <span class="mono">${esc(this.choice.folder)}</span>, ${this.choice.letter ? `drive ${esc(this.choice.letter)}:` : "no drive letter"}.`}</p>
-        <p class="help">After saving, ${this.choice.mode === "mirror" ? "open Folder pairs, preview the first sync and start it when the numbers look right." : "the folder appears in Explorer within a minute."}</p>
+      body.innerHTML = `<h3>Review</h3><p>${this.choice.mode === "mirror" ? `Full mirror of ${this.choice.cloud ? `<span class="mono">/${esc(this.choice.cloud)}</span>` : "your whole pCloud account"} in <span class="mono">${esc(this.choice.folder)}</span>, ${this.choice.letter ? `drive ${esc(this.choice.letter)}:` : "no drive letter"}.` : `${this.choice.mode === "hybrid" ? "Hybrid" : "On-demand"} copy of ${this.choice.cloud ? `<span class="mono">/${esc(this.choice.cloud)}</span>` : "your whole pCloud account"} in <span class="mono">${esc(this.choice.folder)}</span>, ${this.choice.letter ? `drive ${esc(this.choice.letter)}:` : "no drive letter"}.`}</p>
+        <p class="help">After saving, ${this.choice.mode === "mirror" ? "open Folder pairs, preview the first sync and start it when the numbers look right." : `the marker file is created in pCloud and the folder appears in Explorer within a minute.`}</p>
         ${chk.ok ? `<p class="s-ok">These settings are valid.</p>` : `<p class="err">${esc(JSON.stringify({ roots: chk.roots, pairs: chk.pairs, mounts: chk.mounts, general: chk.general }, null, 2))}</p>`}`;
       this.lastCheck = chk;
     }
+  },
+  closeBrowse() { this.browse = null; const el = $("wizCloudPick"); if (el) el.innerHTML = ""; },
+  async openBrowse(path, refresh) {
+    const el = $("wizCloudPick"); if (!el) return;
+    this.browse = { path, folders: null };
+    const segs = path ? path.split("/") : [];
+    const crumbs = `<button data-cp="">pCloud</button>` + segs.map((x, i) => `<span class="muted">/</span><button data-cp="${esc(segs.slice(0, i + 1).join("/"))}">${esc(x)}</button>`).join("");
+    const frame = list => `<div class="cloudpick"><div class="crumbs">${crumbs}</div><div class="list">${list}</div>
+      <div class="foot"><span class="muted">${path ? "/" + esc(path) : "Whole pCloud account"}</span><button class="btn" type="button" data-cp-refresh>Refresh</button><button class="btn primary" type="button" data-cp-use>Use this folder</button></div></div>`;
+    el.innerHTML = frame(`<p class="muted" style="padding:6px 8px">Loading…</p>`);
+    let folders;
+    try { folders = (await call("remote-folders", { path, refresh: !!refresh })).folders || []; }
+    catch (e) { el.innerHTML = frame(`<p class="err" style="padding:6px 8px">${esc(e.message || e)}</p>`); folders = null; }
+    if (!this.browse || this.browse.path !== path) return; // user moved on
+    if (folders) el.innerHTML = frame(folders.length ? folders.map(f => `<button type="button" data-cp="${esc(path ? path + "/" + f : f)}">📁 ${esc(f)}</button>`).join("") : `<p class="muted" style="padding:6px 8px">No folders inside.</p>`);
+    el.querySelectorAll("[data-cp]").forEach(b => b.onclick = () => this.openBrowse(b.dataset.cp));
+    el.querySelector("[data-cp-refresh]").onclick = () => this.openBrowse(path, true);
+    el.querySelector("[data-cp-use]").onclick = () => {
+      this.choice.cloud = path; this.closeBrowse();
+      $("wizCloud").value = path ? "/" + path : "Whole pCloud account";
+    };
   },
   build() {
     const s = JSON.parse(JSON.stringify(this.current || {}));
     s.remote = s.remote || "pcs";
     if (this.choice.mode === "mirror") {
       s.pairs = (s.pairs || []).filter(p => p.name !== "mirror");
-      s.pairs.push({ name: "mirror", local: this.choice.folder, remote: s.remote + ":", mode: "two-way", letter: this.choice.letter });
+      s.pairs.push({ name: "mirror", local: this.choice.folder, remote: s.remote + ":" + this.choice.cloud, mode: "two-way", letter: this.choice.letter });
       if (this.choice.lease) s.lease_root_id = 0; else delete s.lease_root_id;
     } else {
       s.roots = (s.roots || []).filter(r => r.name !== "main");
-      const root = { name: "main", remote: s.remote + ":", local: this.choice.folder, letter: this.choice.letter };
+      const root = { name: "main", remote: s.remote + ":" + this.choice.cloud, local: this.choice.folder, letter: this.choice.letter };
       if (this.choice.mode === "ondemand") root.policies = [];
       s.roots.push(root);
       if (this.choice.lease) s.lease_root_id = 0;
@@ -445,10 +483,15 @@ const wiz = {
 };
 $("wizBack").onclick = () => { if (wiz.step > 0) { wiz.step--; wiz.render(); } };
 $("wizNext").onclick = async () => {
+  if (wiz.step === 2 && wiz.choice.mode !== "mirror" && !wiz.choice.mark) { toast("Tick the marker file box: the folder will not sync without it."); return; }
+  if (wiz.step === 2) wiz.closeBrowse();
   if (wiz.step === 3 && wiz.choice.mode === "mirror" && !wiz.choice.lease) { toast("The full mirror needs the cross-PC lock."); return; }
   if (wiz.step < 4) { wiz.step++; return wiz.render(); }
   if (!wiz.lastCheck?.ok) { toast("Fix the problems listed above first."); return; }
-  act(() => call("settings-save", wiz.build()), "Saved; the agent is applying the new settings.");
+  act(async () => {
+    if (wiz.choice.mode !== "mirror") await call("remote-mark", { path: wiz.choice.cloud, confirm: true });
+    return call("settings-save", wiz.build());
+  }, "Saved; the agent is applying the new settings.");
 };
 $("rawLoad").onclick = async () => { try { $("rawSettings").value = JSON.stringify(await call("settings-get"), null, 2); $("rawResult").textContent = ""; } catch (e) { $("rawResult").textContent = e.message || e; } };
 $("rawCheck").onclick = async () => { try { const c = await call("settings-check", JSON.parse($("rawSettings").value)); $("rawResult").textContent = c.ok ? "Valid." : JSON.stringify(c, null, 2); } catch (e) { $("rawResult").textContent = e.message || e; } };

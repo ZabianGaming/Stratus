@@ -10,6 +10,18 @@
 - Setup → Location: **Browse…** opens the standard Windows folder picker (with New folder);
   the drive letter is optional ("No drive letter") and its help text says it is only a
   shortcut to the same folder. Picker test opens the real dialog (`PCS_UI_TEST=1`).
+- Setup → Location: **Folder in pCloud** picker (breadcrumbs, one level at a time). Agent
+  methods `remote-folders` (read-only `lsjson --dirs-only`, serialised, 30 s cache, ≥400 ms
+  apart) and `remote-mark` (needs `{"confirm":true}`; creates only the empty `.pcs-root`
+  marker, refuses a non-empty file of that name). Paths are cleaned (`..`, empty segments,
+  control characters rejected). Hybrid/on-demand setups now require ticking "Create the
+  marker file"; previously nothing created it, so wizard-made folders could never start.
+- Fix: Setup rejected every folder on a drive with no Cloud Files folder yet
+  (`CfGetSyncRootInfoByPath` returns ERROR_INVALID_FUNCTION there); now treated as "not a
+  sync root". The suggested PC folder follows the storage mode until edited.
+- Evidence: sandbox live test `TestLiveListDirsAndPlaceMarker` passed (list, mark, re-mark,
+  refuse non-empty, missing folder); wizard driven end to end against a sandbox-only agent
+  up to Review (Save not exercised: it would register a sync root on D:).
 
 ## Unreleased — Phase 4 UX (2026-12-11)
 - `pcs-tray`: tray icon with state colours and menu; dashboard window (WebView2, own process)
