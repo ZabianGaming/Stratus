@@ -20,7 +20,9 @@ var secretPatterns = []struct {
 	re   *regexp.Regexp
 	repl string
 }{
-	{regexp.MustCompile(`"access_token"\s*:\s*"[^"]*"`), `"access_token":"<redacted>"`},
+	{regexp.MustCompile(`"(access_token|refresh_token|id_token|client_secret|code)"\s*:\s*"[^"]*"`), `"$1":"<redacted>"`},
+	// Query parameters: OAuth redirects (code, state) and token-in-URL APIs.
+	{regexp.MustCompile(`(?i)([?&](?:access_token|refresh_token|auth|code|state|client_secret)=)[^&\s"']+`), `${1}<redacted>`},
 	{regexp.MustCompile(`(?i)\bbearer\s+[A-Za-z0-9._~+/=\-]+`), `Bearer <redacted>`},
 	{regexp.MustCompile(`(?i)(token\s*=\s*)\{.*\}`), `${1}<redacted>`},
 	{regexp.MustCompile(`(?i)(RCLONE_(?:RC_PASS|CONFIG_PASS)=)\S+`), `${1}<redacted>`},

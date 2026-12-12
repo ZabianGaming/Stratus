@@ -77,6 +77,9 @@ func buildLeaser(cfg settings) (pairs.Leaser, error) {
 		return nil, fmt.Errorf("remote %q has no pCloud token", name)
 	}
 	base := cfg.LeaseAPIURL
+	if base != "" && !strings.HasPrefix(base, "https://") && !strings.HasPrefix(base, "http://127.0.0.1:") {
+		return nil, fmt.Errorf("lease_api_url must be https (or loopback for tests)")
+	}
 	if base == "" {
 		host := sec["hostname"]
 		if host == "" {

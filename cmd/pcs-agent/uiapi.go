@@ -167,6 +167,9 @@ func settingsSave(raw json.RawMessage, rec journalRecorder, restart func()) (any
 	if err := dec.Decode(&cfg); err != nil {
 		return nil, fmt.Errorf("settings: %w", err)
 	}
+	if err := lockedFieldsUnchanged(cfg); err != nil {
+		return nil, err
+	}
 	if chk := checkSettings(cfg); chk["ok"] != true {
 		b, _ := json.Marshal(chk)
 		return nil, errors.New("settings rejected: " + string(b))
@@ -184,6 +187,28 @@ func settingsSave(raw json.RawMessage, rec journalRecorder, restart func()) (any
 	rec.Record("settings-saved", "", "core restarting to apply")
 	go func() { time.Sleep(300 * time.Millisecond); restart() }()
 	return map[string]bool{"saved": true}, nil
+}
+
+// lockedFieldsUnchanged refuses IPC changes to the programs the agent runs and
+// to the lease API endpoint (which receives the pCloud token). Anything that can
+// reach the pipe, including a compromised dashboard page, could otherwise turn
+// settings-save into running an arbitrary program or sending the token
+// elsewhere. These fields can still be changed by editing settings.json.
+func lockedFieldsUnchanged(cfg settings) error {
+	var cur settings
+	if b, err := os.ReadFile(filepath.Join(home(), "settings.json")); err == nil {
+		if err := json.Unmarshal(b, &cur); err != nil {
+			return fmt.Errorf("current settings.json is unreadable: %w", err)
+		}
+	}
+	for _, f := range []struct{ name, old, new string }{
+		{"rclone", cur.Rclone, cfg.Rclone}, {"engine", cur.Engine, cfg.Engine}, {"lease_api_url", cur.LeaseAPIURL, cfg.LeaseAPIURL},
+	} {
+		if f.old != f.new {
+			return fmt.Errorf("settings: %q can only be changed by editing settings.json", f.name)
+		}
+	}
+	return nil
 }
 
 func settingsGet() (any, error) {
