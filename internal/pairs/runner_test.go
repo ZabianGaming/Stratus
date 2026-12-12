@@ -17,6 +17,9 @@ import (
 func rcloneBin(t *testing.T) string {
 	t.Helper()
 	p, _ := filepath.Abs("../../.poc-fixtures/bin/rclone.exe")
+	if e := os.Getenv("PCS_RCLONE"); e != "" { // CI / dependency canary
+		p = e
+	}
 	if _, err := os.Stat(p); err != nil {
 		t.Skip("official rclone not available")
 	}

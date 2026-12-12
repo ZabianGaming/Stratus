@@ -8,6 +8,8 @@ set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../scripts/goenv.sh"
 TAG=v1.76.1
 COMMIT=90b51bb9bccc1df9ab0edb9524b30345315ab00b
+# Dependency canary only: build against a candidate rclone release.
+if [ -n "${PCS_RCLONE_TAG:-}" ]; then TAG="$PCS_RCLONE_TAG"; COMMIT="$PCS_RCLONE_COMMIT"; fi
 SRC="$ROOT/.tools/rclone-$TAG"
 FORK_VERSION="$TAG-pcs.$(git -C "$ROOT" rev-list --count HEAD -- fork)"
 

@@ -1,0 +1,56 @@
+name: release
+# Publishes a signed Stratus release when a version tag is pushed (ADR-0013):
+#   git tag v1.0.0 && git push origin v1.0.0
+# Tags with a suffix (v1.0.0-rc1) become pre-releases, which installed copies
+# never offer as updates.
+on:
+  push:
+    tags: ["v*.*.*"]
+permissions:
+  contents: write
+concurrency: release
+jobs:
+  release:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # fork build numbers count commits
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.5"
+          check-latest: false
+      - name: signing key present
+        shell: bash
+        env:
+          STRATUS_SIGNING_KEY: ${{ secrets.STRATUS_SIGNING_KEY }}
+        run: |
+          test -n "$STRATUS_SIGNING_KEY" || { echo "STRATUS_SIGNING_KEY secret missing, refusing to publish an unsigned release"; exit 1; }
+      - name: pinned rclone for tests
+        shell: bash
+        run: bash scripts/fetch-rclone.sh pinned .poc-fixtures/bin/rclone.exe
+      - name: tests
+        # Real Cloud Files tests skip here (no pcs-rclone yet, and the runner may
+        # lack the Cloud Files driver); they run in scripts/check.sh before tagging.
+        shell: bash
+        run: |
+          go vet ./...
+          go test -count=1 ./...
+      - name: build and sign
+        shell: bash
+        env:
+          STRATUS_SIGNING_KEY: ${{ secrets.STRATUS_SIGNING_KEY }}
+        run: bash scripts/build-release.sh "$GITHUB_REF_NAME"
+      - name: publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          # Notes: the CHANGELOG section headed "## v<version>", else GitHub's generated list.
+          awk -v h="## v$V" 'index($0,h)==1{f=1;next} /^## /{if(f)exit} f' CHANGELOG.md > notes.md
+          args=(--title "Stratus $V")
+          if [ -s notes.md ]; then args+=(--notes-file notes.md); else args+=(--generate-notes); fi
+          case "$V" in *-*) args+=(--prerelease);; esac
+          gh release create "$GITHUB_REF_NAME" "${args[@]}" \
+            "dist/Stratus-Setup-$V.exe" dist/manifest.json dist/manifest.json.sig

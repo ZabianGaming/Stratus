@@ -1,0 +1,13 @@
+# Go modules and workflow actions: weekly update PRs. Each must pass CI
+# (race tests, govulncheck, license scan) before merging (ADR-0013).
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

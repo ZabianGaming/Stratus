@@ -18,6 +18,9 @@ jobs:
         run: test -z "$(gofmt -l cmd internal)"
       - name: vet
         run: go vet ./...
+      - name: pinned rclone (so rclone-backed tests run instead of skipping)
+        shell: bash
+        run: bash scripts/fetch-rclone.sh pinned .poc-fixtures/bin/rclone.exe
       - name: test (race detector; live tests skip without PCS_LIVE)
         env:
           CGO_ENABLED: "1"
