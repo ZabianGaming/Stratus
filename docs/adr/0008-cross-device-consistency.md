@@ -69,3 +69,12 @@ approval at pilot time. In Phase 0 it existed only inside the sandbox.
   writers comes from revision-checked uploads/deletes and conflict copies, plus fork P-07
   (content check before converging). Taking the lease around engine upload batches remains
   backlog for Phase 5 hardening; the matrix found no loss without it.
+## Setup approval (2026-12-12, owner decision)
+- The Setup wizard no longer has a separate "Cross-PC lock" checkbox. Choosing the full
+  mirror (or later any mode that writes through the lease) turns the lease on, and the
+  Review step states that a hidden `/.pcs` folder will be created at the account root.
+  Pressing **Save and apply** after that notice is the owner's approval.
+- Hybrid and on-demand setups leave `lease_root_id` unchanged, since the CFAPI engine does
+  not take the lease yet. When it does (Phase 5), those modes get the same automatic
+  behaviour and Review notice.
+- An existing `lease_root_id` is never removed by the wizard.

@@ -22,6 +22,9 @@
 - Evidence: sandbox live test `TestLiveListDirsAndPlaceMarker` passed (list, mark, re-mark,
   refuse non-empty, missing folder); wizard driven end to end against a sandbox-only agent
   up to Review (Save not exercised: it would register a sync root on D:).
+- Setup has four steps: the "Cross-PC lock" checkbox is gone. The full mirror turns the lock
+  on automatically and Review says it creates the hidden `/.pcs` folder; saving is the
+  approval (ADR-0008). Hybrid/on-demand no longer enable an unused lock.
 
 ## Unreleased — Phase 4 UX (2026-12-11)
 - `pcs-tray`: tray icon with state colours and menu; dashboard window (WebView2, own process)

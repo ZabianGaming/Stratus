@@ -153,7 +153,7 @@ dialog::backdrop { background: rgba(10, 14, 25, .45); }
   <section class="page" id="page-setup">
     <h2>Setup</h2>
     <p class="sub">Choose how this PC keeps your pCloud files. Saving restarts the agent's sync components; nothing is downloaded, uploaded or deleted until you approve the first sync.</p>
-    <div class="steps" id="wizSteps"><span>1 This PC</span><span>2 Storage mode</span><span>3 Location</span><span>4 Cross-PC lock</span><span>5 Review</span></div>
+    <div class="steps" id="wizSteps"><span>1 This PC</span><span>2 Storage mode</span><span>3 Location</span><span>4 Review</span></div>
     <div class="card" id="wizBody"></div>
     <div class="actions"><button class="btn" id="wizBack">Back</button><button class="btn primary" id="wizNext">Next</button></div>
     <details class="card" style="margin-top:14px"><summary>Advanced: edit settings directly</summary>
@@ -383,11 +383,11 @@ async function signIn() {
 
 // Setup wizard. It only edits settings; first syncs still wait for approval.
 const wiz = {
-  step: 0, inv: null, current: {}, choice: { mode: "mirror", folder: "", letter: "L", lease: false, cloud: "", mark: false, folderAuto: true }, browse: null,
+  step: 0, inv: null, current: {}, choice: { mode: "mirror", folder: "", letter: "L", cloud: "", mark: false, folderAuto: true }, browse: null,
   async render() {
     document.querySelectorAll("#wizSteps span").forEach((s, i) => s.classList.toggle("on", i === this.step));
     $("wizBack").disabled = this.step === 0;
-    $("wizNext").textContent = this.step === 4 ? "Save and apply" : "Next";
+    $("wizNext").textContent = this.step === 3 ? "Save and apply" : "Next";
     const body = $("wizBody");
     if (this.step === 0) {
       try { this.inv = await call("inventory"); this.current = await call("settings-get") || {}; } catch (e) { body.innerHTML = `<p class="err">${esc(e.message || e)}</p>`; return; }
@@ -431,13 +431,9 @@ const wiz = {
         } catch (e) { toast(String(e)); }
       };
     } else if (this.step === 3) {
-      body.innerHTML = `<h3>Cross-PC lock</h3>
-        <p>PCs that sync the same files take turns using a small hidden folder <span class="mono">/.pcs</span> in your pCloud account. Without it, two PCs syncing at the same moment can overwrite each other's edits.</p>
-        <label class="radio"><input type="checkbox" id="wizLease" ${this.choice.lease ? "checked" : ""}><span><b>Create and use the hidden /.pcs folder in my pCloud account</b><span class="muted">Required for the full mirror and folder pairs. Not needed for hybrid or on-demand folders.</span></span></label>`;
-      $("wizLease").onchange = e => this.choice.lease = e.target.checked;
-    } else if (this.step === 4) {
       const next = this.build(); const chk = await call("settings-check", next);
       body.innerHTML = `<h3>Review</h3><p>${this.choice.mode === "mirror" ? `Full mirror of ${this.choice.cloud ? `<span class="mono">/${esc(this.choice.cloud)}</span>` : "your whole pCloud account"} in <span class="mono">${esc(this.choice.folder)}</span>, ${this.choice.letter ? `drive ${esc(this.choice.letter)}:` : "no drive letter"}.` : `${this.choice.mode === "hybrid" ? "Hybrid" : "On-demand"} copy of ${this.choice.cloud ? `<span class="mono">/${esc(this.choice.cloud)}</span>` : "your whole pCloud account"} in <span class="mono">${esc(this.choice.folder)}</span>, ${this.choice.letter ? `drive ${esc(this.choice.letter)}:` : "no drive letter"}.`}</p>
+        ${this.choice.mode === "mirror" ? `<p>${this.current?.lease_root_id === undefined ? `This also creates a small hidden folder <span class="mono">/.pcs</span> at the top of your pCloud account so your PCs take turns syncing. It holds no files.` : `Your PCs take turns syncing using the existing hidden <span class="mono">/.pcs</span> folder.`}</p>` : ""}
         <p class="help">After saving, ${this.choice.mode === "mirror" ? "open Folder pairs, preview the first sync and start it when the numbers look right." : `the marker file is created in pCloud and the folder appears in Explorer within a minute.`}</p>
         ${chk.ok ? `<p class="s-ok">These settings are valid.</p>` : `<p class="err">${esc(JSON.stringify({ roots: chk.roots, pairs: chk.pairs, mounts: chk.mounts, general: chk.general }, null, 2))}</p>`}`;
       this.lastCheck = chk;
@@ -470,13 +466,13 @@ const wiz = {
     if (this.choice.mode === "mirror") {
       s.pairs = (s.pairs || []).filter(p => p.name !== "mirror");
       s.pairs.push({ name: "mirror", local: this.choice.folder, remote: s.remote + ":" + this.choice.cloud, mode: "two-way", letter: this.choice.letter });
-      if (this.choice.lease) s.lease_root_id = 0; else delete s.lease_root_id;
+      // The mirror always needs the cross-PC lock; saving after the Review notice is the approval.
+      if (s.lease_root_id === undefined) s.lease_root_id = 0;
     } else {
       s.roots = (s.roots || []).filter(r => r.name !== "main");
       const root = { name: "main", remote: s.remote + ":" + this.choice.cloud, local: this.choice.folder, letter: this.choice.letter };
       if (this.choice.mode === "ondemand") root.policies = [];
-      s.roots.push(root);
-      if (this.choice.lease) s.lease_root_id = 0;
+      s.roots.push(root); // Cloud Files folders do not use the lock yet (Phase 5); leave it as it is.
     }
     return s;
   },
@@ -485,8 +481,7 @@ $("wizBack").onclick = () => { if (wiz.step > 0) { wiz.step--; wiz.render(); } }
 $("wizNext").onclick = async () => {
   if (wiz.step === 2 && wiz.choice.mode !== "mirror" && !wiz.choice.mark) { toast("Tick the marker file box: the folder will not sync without it."); return; }
   if (wiz.step === 2) wiz.closeBrowse();
-  if (wiz.step === 3 && wiz.choice.mode === "mirror" && !wiz.choice.lease) { toast("The full mirror needs the cross-PC lock."); return; }
-  if (wiz.step < 4) { wiz.step++; return wiz.render(); }
+  if (wiz.step < 3) { wiz.step++; return wiz.render(); }
   if (!wiz.lastCheck?.ok) { toast("Fix the problems listed above first."); return; }
   act(async () => {
     if (wiz.choice.mode !== "mirror") await call("remote-mark", { path: wiz.choice.cloud, confirm: true });
