@@ -5,11 +5,11 @@ package ondemand
 import (
 	"os"
 	"os/exec"
+	"strings"
 	"syscall"
 	"testing"
 
 	"github.com/rclone/rclone/cmd/ondemand/internal/cfapi"
-	"github.com/rclone/rclone/cmd/ondemand/internal/replica"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/windows"
@@ -32,9 +32,12 @@ func interruptPlatformDaemon(p *os.Process) error {
 	return windows.GenerateConsoleCtrlEvent(windows.CTRL_BREAK_EVENT, uint32(p.Pid))
 }
 
+// platformIsMounted checks for an rclone ondemand sync root at mountDir. The
+// RootID is random and private to the running engine, so the upstream check
+// (IsRegistered with an empty RootID) could never match.
 func platformIsMounted(mountDir, _ string) bool {
-	ok, err := cfapi.NewPlatform().IsRegistered(replica.Registration{Path: mountDir})
-	return err == nil && ok
+	provider, identity, ok, err := cfapi.NativeRootInfo(mountDir)
+	return err == nil && ok && provider == "rclone" && strings.HasPrefix(identity, "rclone-ondemand:")
 }
 
 func platformAssertDehydrated(t *testing.T, mountDir, rel string) {

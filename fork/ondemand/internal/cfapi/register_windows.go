@@ -148,6 +148,36 @@ func checkNativeRegistration(reg Registration) error {
 	return nil
 }
 
+// NativeRootInfo returns the provider name and sync root identity registered for
+// path, whichever provider owns it. The agent uses it to refuse overlapping or
+// foreign sync roots, and tests use it to detect an active root without knowing
+// its RootID. Not registered: ok=false, err=nil.
+func NativeRootInfo(path string) (provider, identity string, ok bool, err error) {
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return "", "", false, err
+	}
+	var buf struct {
+		CF_SYNC_ROOT_STANDARD_INFO
+		identity [CF_PLACEHOLDER_MAX_FILE_IDENTITY_LENGTH]byte
+	}
+	var n uint32
+	if err := CfGetSyncRootInfoByPath(p, CF_SYNC_ROOT_INFO_STANDARD, unsafe.Pointer(&buf), uint32(unsafe.Sizeof(buf)), &n); err != nil {
+		if isNotRegistered(err) {
+			return "", "", false, nil
+		}
+		return "", "", false, err
+	}
+	if buf.SyncRootIdentityLength > CF_PLACEHOLDER_MAX_FILE_IDENTITY_LENGTH {
+		return "", "", false, errors.New("cfapi: invalid sync root information")
+	}
+	var id []byte
+	if buf.SyncRootIdentityLength > 0 {
+		id = unsafe.Slice(&buf.SyncRootIdentity[0], buf.SyncRootIdentityLength)
+	}
+	return windows.UTF16ToString(buf.ProviderName[:]), string(id), true, nil
+}
+
 func nativeRegistrationExists(reg Registration) (bool, error) {
 	err := checkNativeRegistration(reg)
 	if err == nil {
