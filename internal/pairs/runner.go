@@ -1,0 +1,471 @@
+package pairs
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// CheckFile marks a pair folder on both sides. bisync --check-access refuses
+// to run unless it is present in both listings, so an empty, replaced or
+// unmounted folder never reads as "everything was deleted".
+const CheckFile = ".pcs-pair"
+
+// LeaseTree is the account-wide lease: every cloud-writing run on every
+// device serializes on it, so overlapping trees (full mirror vs. a pair
+// inside it) can never interleave (ADR-0008).
+const LeaseTree = "account"
+
+type Op string
+
+const (
+	Run     Op = "run"     // scheduled or event-triggered run
+	Preview Op = "preview" // read-only comparison before the initial sync
+	Init    Op = "init"    // owner-approved initial baseline (bisync --resync)
+	Approve Op = "approve" // owner-approved run past a deletion safety abort
+)
+
+type Outcome string
+
+const (
+	OK          Outcome = "ok"
+	NeedsInit   Outcome = "needs-init"   // no baseline: owner must review a preview and run init
+	DeletesHeld Outcome = "deletes-held" // safety abort on deletions: owner must approve
+	RootMissing Outcome = "root-missing" // a folder or its check file is missing: nothing changed
+	LeaseLost   Outcome = "lease-lost"   // another device broke our lease: run cancelled
+	LeaseBusy   Outcome = "lease-busy"   // could not get the lease in time: retry later
+	Failed      Outcome = "failed"       // transient or unknown error: retry with backoff
+)
+
+type PreviewReport struct {
+	Same, Differ, OnlyLocal, OnlyRemote, Errors int
+}
+
+type Result struct {
+	Outcome  Outcome
+	Detail   string
+	Duration time.Duration
+	Preview  *PreviewReport
+}
+
+// Leaser and Held abstract internal/lease for tests.
+type Leaser interface {
+	Acquire(ctx context.Context, tree string) (Held, error)
+}
+
+type Held interface {
+	Lost() <-chan struct{}
+	Release(ctx context.Context) error
+}
+
+type Recorder interface {
+	Record(kind, subject, detail string)
+}
+
+type Runner struct {
+	Pair
+	Rclone          string
+	Config          string
+	PasswordCommand []string
+	WorkDir         string
+	LogDir          string
+	Lease           Leaser
+	Log             Recorder
+	LeaseTimeout    time.Duration // default 10 min
+	LinkDir         string        // where short junctions for deep folders live (agent-private)
+	now             func() time.Time
+}
+
+func (r *Runner) record(kind, detail string) {
+	if r.Log != nil {
+		r.Log.Record(kind, r.Name, detail)
+	}
+}
+
+func (r *Runner) maxDeletePct() int {
+	if r.MaxDeletePct > 0 {
+		return r.MaxDeletePct
+	}
+	return 20
+}
+
+// alias is the short name used for the local side's junction.
+func (r *Runner) alias() string {
+	var b strings.Builder
+	b.WriteString("pcsl")
+	for _, c := range strings.ToLower(r.Name) {
+		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') {
+			b.WriteRune(c)
+		}
+	}
+	return b.String()
+}
+
+func (r *Runner) remoteDir() string {
+	return strings.TrimSuffix(r.Remote, "/")
+}
+
+func (r *Runner) remoteJoin(rel string) string {
+	base := r.remoteDir()
+	if strings.HasSuffix(base, ":") {
+		return base + rel
+	}
+	return base + "/" + rel
+}
+
+func quote(parts []string) string {
+	out := make([]string, len(parts))
+	for i, p := range parts {
+		if strings.ContainsAny(p, " \"") {
+			p = `"` + strings.ReplaceAll(p, `"`, `""`) + `"`
+		}
+		out[i] = p
+	}
+	return strings.Join(out, " ")
+}
+
+func (r *Runner) command(ctx context.Context, args ...string) *exec.Cmd {
+	base := []string{"--config", r.Config, "--ask-password=false", "--password-command", quote(r.PasswordCommand), "--color", "NEVER"}
+	cmd := exec.CommandContext(ctx, r.Rclone, append(base, args...)...)
+	var env []string
+	for _, e := range os.Environ() {
+		k, _, _ := strings.Cut(e, "=")
+		switch strings.ToUpper(k) {
+		case "RCLONE_CONFIG_PASS", "RCLONE_PASSWORD_COMMAND", "RCLONE_CONFIG", "RCLONE_PASSWORD_CHANGE":
+			continue
+		}
+		env = append(env, e)
+	}
+	cmd.Env = env
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+	return cmd
+}
+
+// Args returns the rclone arguments for op (exported for tests and diagnostics).
+func (r *Runner) Args(op Op) []string {
+	src := r.localPath()
+	filters := []string{"--exclude", "*.partial", "--exclude", "/.pcs/**"}
+	switch r.Mode {
+	case TwoWay:
+		a := []string{"bisync", src, r.remoteDir(), "--workdir", r.WorkDir,
+			"--check-access", "--check-filename", CheckFile,
+			"--resilient", "--recover", "--max-lock", "2m",
+			"--conflict-resolve", "none", "--conflict-loser", "num",
+			"--create-empty-src-dirs", "--compare", "size,modtime",
+			"--max-delete", strconv.Itoa(r.maxDeletePct())}
+		switch op {
+		case Init:
+			a = append(a, "--resync")
+		case Approve:
+			a = append(a, "--force")
+		}
+		return append(a, filters...)
+	case Upload:
+		return append([]string{"copy", src, r.remoteDir()}, filters...)
+	case Backup:
+		ts := r.clock().UTC().Format("20060102-150405")
+		return append([]string{"copy", src, r.remoteDir(), "--backup-dir", r.remoteJoin(".pcs/backup/" + r.Name + "/" + ts)}, filters...)
+	case Mirror:
+		a := append([]string{"sync", src, r.remoteDir()}, filters...)
+		if op != Approve {
+			a = append(a, "--max-delete", "100")
+		}
+		return a
+	case Download:
+		return append([]string{"copy", r.remoteDir(), src}, filters...)
+	}
+	return nil
+}
+
+func (r *Runner) clock() time.Time {
+	if r.now != nil {
+		return r.now()
+	}
+	return time.Now()
+}
+
+func classify(out string, err error) (Outcome, string) {
+	low := strings.ToLower(out)
+	tail := lastLines(out, 3)
+	switch {
+	case err == nil:
+		return OK, ""
+	case strings.Contains(low, "too many deletes"), strings.Contains(low, "max delete limit"),
+		strings.Contains(low, "max-delete"):
+		return DeletesHeld, tail
+	case strings.Contains(low, "check file check failed"), strings.Contains(low, "directory not found"),
+		strings.Contains(low, "empty current path"), strings.Contains(low, "empty prior path"):
+		return RootMissing, tail
+	case strings.Contains(low, "must run --resync"), strings.Contains(low, "cannot find prior path1 or path2 listings"):
+		return NeedsInit, tail
+	}
+	return Failed, tail
+}
+
+func lastLines(s string, n int) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.Join(lines, " | ")
+}
+
+func (r *Runner) writesCloud() bool { return r.Mode != Download }
+
+func (r *Runner) hasBaseline() bool {
+	m, _ := filepath.Glob(filepath.Join(r.WorkDir, "*.path1.lst"))
+	return len(m) > 0
+}
+
+// Execute performs op. It never runs --resync or --force except for the
+// explicit Init and Approve operations.
+func (r *Runner) Execute(ctx context.Context, op Op) Result {
+	start := time.Now()
+	res := r.execute(ctx, op)
+	res.Duration = time.Since(start)
+	r.record("pair-"+string(op), fmt.Sprintf("%s %s (%s)", res.Outcome, res.Detail, res.Duration.Round(time.Millisecond)))
+	return res
+}
+
+func (r *Runner) execute(ctx context.Context, op Op) Result {
+	if err := os.MkdirAll(r.WorkDir, 0o700); err != nil {
+		return Result{Outcome: Failed, Detail: err.Error()}
+	}
+	localOK := false
+	if fi, err := os.Stat(r.Local); err == nil && fi.IsDir() {
+		localOK = true
+	}
+	switch {
+	case r.Mode == Download && op == Init && !localOK:
+		if err := os.MkdirAll(r.Local, 0o755); err != nil {
+			return Result{Outcome: Failed, Detail: err.Error()}
+		}
+	case !localOK:
+		return Result{Outcome: RootMissing, Detail: "local folder " + r.Local + " is missing"}
+	}
+	if op == Preview {
+		rep, err := r.preview(ctx)
+		if err != nil {
+			return Result{Outcome: Failed, Detail: err.Error()}
+		}
+		return Result{Outcome: OK, Preview: rep}
+	}
+	if r.Mode == TwoWay && op == Run && !r.hasBaseline() {
+		return Result{Outcome: NeedsInit, Detail: "no baseline yet: preview, then init"}
+	}
+	if (r.Mode == Mirror || r.Mode == Upload || r.Mode == Backup) && op != Init {
+		if _, err := os.Stat(filepath.Join(r.Local, CheckFile)); err != nil {
+			return Result{Outcome: RootMissing, Detail: "check file missing in local folder; run init"}
+		}
+	}
+
+	runCtx := ctx
+	if r.writesCloud() && !r.SingleWriter {
+		if r.Lease == nil {
+			return Result{Outcome: Failed, Detail: "no cross-device lease configured for a cloud-writing pair"}
+		}
+		timeout := r.LeaseTimeout
+		if timeout <= 0 {
+			timeout = 10 * time.Minute
+		}
+		actx, cancel := context.WithTimeout(ctx, timeout)
+		held, err := r.Lease.Acquire(actx, LeaseTree)
+		cancel()
+		if err != nil {
+			if errors.Is(err, context.DeadlineExceeded) {
+				return Result{Outcome: LeaseBusy, Detail: "lease held by another device"}
+			}
+			return Result{Outcome: Failed, Detail: "lease: " + err.Error()}
+		}
+		defer held.Release(context.WithoutCancel(ctx))
+		var stop context.CancelFunc
+		runCtx, stop = context.WithCancel(ctx)
+		defer stop()
+		go func() {
+			select {
+			case <-held.Lost():
+				stop()
+			case <-runCtx.Done():
+			}
+		}()
+		select {
+		case <-held.Lost():
+			return Result{Outcome: LeaseLost, Detail: "lease lost before the run started"}
+		default:
+		}
+	}
+
+	if op == Init {
+		if err := r.prepareInit(runCtx); err != nil {
+			return Result{Outcome: Failed, Detail: err.Error()}
+		}
+	}
+	var out bytes.Buffer
+	cmd := r.command(runCtx, r.Args(op)...)
+	cmd.Stdout, cmd.Stderr = &out, &out
+	err := cmd.Run()
+	r.appendLog(op, out.Bytes())
+	if runCtx.Err() != nil && ctx.Err() == nil {
+		return Result{Outcome: LeaseLost, Detail: "lease lost during the run; run cancelled"}
+	}
+	o, d := classify(out.String(), err)
+	return Result{Outcome: o, Detail: d}
+}
+
+func (r *Runner) appendLog(op Op, b []byte) {
+	if r.LogDir == "" {
+		return
+	}
+	f, err := os.OpenFile(filepath.Join(r.LogDir, "pair-"+r.Name+".log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "=== %s %s\n", time.Now().Format(time.RFC3339), op)
+	f.Write(b)
+}
+
+// check runs `rclone check` local vs cloud and returns its combined report.
+func (r *Runner) check(ctx context.Context) ([]string, error) {
+	report := filepath.Join(r.WorkDir, "check-combined.txt")
+	os.Remove(report)
+	var out bytes.Buffer
+	cmd := r.command(ctx, "check", r.localPath(), r.remoteDir(), "--combined", report,
+		"--exclude", "*.partial", "--exclude", "/.pcs/**", "--exclude", CheckFile)
+	cmd.Stdout, cmd.Stderr = &out, &out
+	err := cmd.Run()
+	b, rerr := os.ReadFile(report)
+	if rerr != nil {
+		if err != nil {
+			return nil, fmt.Errorf("check: %v: %s", err, lastLines(out.String(), 3))
+		}
+		return nil, rerr
+	}
+	var lines []string
+	sc := bufio.NewScanner(bytes.NewReader(b))
+	for sc.Scan() {
+		if l := sc.Text(); len(l) > 2 {
+			lines = append(lines, l)
+		}
+	}
+	return lines, nil
+}
+
+func (r *Runner) preview(ctx context.Context) (*PreviewReport, error) {
+	lines, err := r.check(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rep := &PreviewReport{}
+	for _, l := range lines {
+		switch l[0] {
+		case '=':
+			rep.Same++
+		case '*':
+			rep.Differ++
+		case '+':
+			rep.OnlyLocal++
+		case '-':
+			rep.OnlyRemote++
+		case '!':
+			rep.Errors++
+		}
+	}
+	return rep, nil
+}
+
+// conflictName mirrors the CFAPI engine's naming: "name (conflict local <ts>).ext".
+func conflictName(rel, stamp string) string {
+	ext := filepath.Ext(rel)
+	return strings.TrimSuffix(rel, ext) + " (conflict local " + stamp + ")" + ext
+}
+
+// prepareInit makes the initial baseline lossless: every file that differs
+// between the two sides keeps its local version as a conflict copy (rclone's
+// --resync would otherwise let one side overwrite the other), and the check
+// file is created.
+func (r *Runner) prepareInit(ctx context.Context) error {
+	if r.Mode == TwoWay || r.Mode == Mirror || r.Mode == Upload || r.Mode == Backup {
+		p := filepath.Join(r.Local, CheckFile)
+		if _, err := os.Stat(p); err != nil {
+			if err := os.WriteFile(p, []byte("pCloud Sync pair marker; do not delete\r\n"), 0o644); err != nil {
+				return err
+			}
+		}
+	}
+	if r.Mode != TwoWay {
+		return nil
+	}
+	// bisync --check-access needs the marker on both sides before the baseline.
+	var out bytes.Buffer
+	cp := r.command(ctx, "copyto", filepath.Join(r.Local, CheckFile), r.remoteJoin(CheckFile))
+	cp.Stdout, cp.Stderr = &out, &out
+	if err := cp.Run(); err != nil {
+		return fmt.Errorf("copy check file: %v: %s", err, lastLines(out.String(), 2))
+	}
+	lines, err := r.check(ctx)
+	if err != nil {
+		return err
+	}
+	stamp := r.clock().Format("20060102-150405")
+	for _, l := range lines {
+		if l[0] != '*' {
+			continue
+		}
+		rel := filepath.FromSlash(strings.TrimSpace(l[2:]))
+		from := filepath.Join(r.Local, rel)
+		to := filepath.Join(r.Local, conflictName(rel, stamp))
+		if err := os.Rename(from, to); err != nil {
+			return fmt.Errorf("keep local version of %s: %w", rel, err)
+		}
+		r.record("pair-conflict-kept", rel)
+	}
+	return nil
+}
+
+// sessionNameLimit keeps bisync's listing file names ("<path1>..<path2>.path1.lst",
+// built from both full paths) under the 255-character component limit.
+const sessionNameLimit = 200
+
+// localPath is the path rclone sees for the local side. For deep folders it
+// is a short directory junction under LinkDir (no admin rights needed); the
+// junction is verified to point at Local before every use. Junctions are
+// never followed by agent cleanup: removing one removes only the link.
+func (r *Runner) localPath() string {
+	if r.LinkDir == "" || len(canonicalName(r.Local))+len(canonicalName(r.Remote)) < sessionNameLimit {
+		return r.Local
+	}
+	link := filepath.Join(r.LinkDir, r.alias())
+	if target, err := os.Readlink(link); err == nil && strings.EqualFold(filepath.Clean(strings.TrimPrefix(target, `\??\`)), filepath.Clean(r.Local)) {
+		return link
+	}
+	os.MkdirAll(r.LinkDir, 0o700)
+	os.Remove(link) // a stale link only; Remove never deletes a non-empty directory
+	if out, err := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe"), "/c", "mklink", "/J", link, r.Local).CombinedOutput(); err != nil {
+		r.record("pair-link-failed", fmt.Sprintf("%v: %s", err, out))
+		return r.Local
+	}
+	return link
+}
+
+func canonicalName(p string) string {
+	var b strings.Builder
+	for _, c := range strings.Trim(p, `\/`) {
+		switch c {
+		case ' ', '\\', '/', ':', '?', '*':
+			b.WriteByte('_')
+		default:
+			b.WriteRune(c)
+		}
+	}
+	return b.String()
+}
