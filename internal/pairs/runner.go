@@ -13,6 +13,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"pcloudsync/internal/logrot"
 )
 
 // CheckFile marks a pair folder on both sides. bisync --check-access refuses
@@ -377,13 +379,8 @@ func (r *Runner) appendLog(op Op, b []byte) {
 	if r.LogDir == "" {
 		return
 	}
-	f, err := os.OpenFile(filepath.Join(r.LogDir, "pair-"+r.Name+".log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
-		return
-	}
-	defer f.Close()
-	fmt.Fprintf(f, "=== %s %s\n", time.Now().Format(time.RFC3339), op)
-	f.Write(b)
+	head := fmt.Sprintf("=== %s %s\n", time.Now().Format(time.RFC3339), op)
+	logrot.Append(filepath.Join(r.LogDir, "pair-"+r.Name+".log"), append([]byte(head), b...))
 }
 
 // check runs `rclone check` local vs cloud and returns its combined report.

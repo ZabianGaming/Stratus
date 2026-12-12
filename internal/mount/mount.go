@@ -59,7 +59,8 @@ func (w *Worker) Command(ctx context.Context) *exec.Cmd {
 		"--vfs-cache-mode", "full", "--cache-dir", w.CacheDir, "--vfs-cache-max-size", size,
 		"--dir-cache-time", "5m", "--poll-interval", "1m", "--exclude", "*.partial",
 		"--volname", "pCloud (cloud only)",
-		"--log-file", filepath.Join(w.LogDir, "mount-"+w.Name+".log"), "--log-level", "INFO")
+		"--log-file", filepath.Join(w.LogDir, "mount-"+w.Name+".log"), "--log-level", "INFO",
+		"--log-file-max-size", "10M", "--log-file-max-backups", "3")
 }
 
 // Health: the mount's rc must answer and report VFS stats.

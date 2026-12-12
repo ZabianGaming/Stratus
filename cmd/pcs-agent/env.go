@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sync"
 	"time"
 
 	"pcloudsync/internal/agentpath"
 	"pcloudsync/internal/creds"
+	"pcloudsync/internal/logrot"
 	"pcloudsync/internal/mount"
 	"pcloudsync/internal/ondemand"
 	"pcloudsync/internal/pairs"
@@ -52,31 +52,21 @@ func loadSettings() settings {
 }
 
 // fileLog is an append-only diagnostic log. Nothing secret is ever passed to it.
+// It rotates at 10 MB and keeps 3 old files (internal/logrot).
 type fileLog struct {
-	mu sync.Mutex
-	f  *os.File
+	f *logrot.File
 }
 
 func openLog(name string) *fileLog {
 	dir := filepath.Join(home(), "logs")
 	os.MkdirAll(dir, 0o700)
-	p := filepath.Join(dir, name)
-	if fi, err := os.Stat(p); err == nil && fi.Size() > 2<<20 {
-		os.Rename(p, p+".1")
-	}
-	f, err := os.OpenFile(p, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
-		return &fileLog{}
-	}
-	return &fileLog{f: f}
+	return &fileLog{f: &logrot.File{Path: filepath.Join(dir, name)}}
 }
 
 func (l *fileLog) Record(kind, subject, detail string) {
-	if l.f == nil {
+	if l == nil || l.f == nil {
 		return
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
 	fmt.Fprintf(l.f, "%s %s %s %s\n", time.Now().Format(time.RFC3339), kind, subject, detail)
 }
 

@@ -54,7 +54,8 @@ func (w *Worker) Command(ctx context.Context) *exec.Cmd {
 	w.proc.Bin, w.proc.Config, w.proc.PasswordCommand = w.Bin, w.Config, w.PasswordCommand
 	args := []string{"ondemand", w.Remote, w.Local, "--state-dir", w.StateDir, "--no-shell",
 		"--root-sentinel", w.sentinel(),
-		"--log-file", filepath.Join(w.LogDir, "ondemand-"+w.Name+".log"), "--log-level", "INFO"}
+		"--log-file", filepath.Join(w.LogDir, "ondemand-"+w.Name+".log"), "--log-level", "INFO",
+		"--log-file-max-size", "10M", "--log-file-max-backups", "3"}
 	if w.MaxDelete > 0 {
 		args = append(args, "--max-delete", strconv.Itoa(w.MaxDelete))
 	}
