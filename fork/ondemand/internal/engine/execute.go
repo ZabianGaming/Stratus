@@ -18,6 +18,22 @@ import (
 )
 
 func (e *Engine) executeActions(ctx context.Context, rootID string, actions []Action, respectBackoff bool) (map[string]bool, map[string]bool, error) {
+	allowed, held, gerr := e.guardActions(ctx, actions)
+	if gerr != nil {
+		fs.Errorf(nil, "ondemand: pass aborted, nothing changed: %v", gerr)
+		e.status.recordError("safety", "", gerr)
+		return map[string]bool{}, map[string]bool{}, gerr
+	}
+	touched, failed, passErr := e.executeAllowedActions(ctx, rootID, allowed, respectBackoff)
+	for _, a := range held {
+		// Held deletions count as failed so cursors do not advance past them
+		// and their parent directories are not marked in sync.
+		failed[e.pathKey(a.RelPath)] = true
+	}
+	return touched, failed, passErr
+}
+
+func (e *Engine) executeAllowedActions(ctx context.Context, rootID string, actions []Action, respectBackoff bool) (map[string]bool, map[string]bool, error) {
 	pending := make([]string, len(actions))
 	for i, act := range actions {
 		pending[i] = fmt.Sprintf("%s: %s", act.Kind, formatActionPath(act))

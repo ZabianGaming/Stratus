@@ -65,7 +65,13 @@ type Entry struct {
 type FsFactory func(ctx context.Context) (fs.Fs, error)
 
 // Client executes ordinary rclone backend operations without modifying backend code.
+// ErrRootUnavailable is returned when the remote root itself is missing. A
+// missing root must never look like an empty listing (pcs patch P-03).
+var ErrRootUnavailable = errors.New("ondemand: sync root unavailable")
+
 type Client struct {
+	reserved func(relPath string) bool // names never synced in either direction (pcs P-03)
+
 	mu      sync.RWMutex
 	f       fs.Fs
 	factory FsFactory
@@ -183,6 +189,9 @@ func (c *Client) fromRemotePath(remoteRel string) string {
 
 // Included reports whether localRel passes the active rclone filter configuration.
 func (c *Client) Included(ctx context.Context, localRel string, isDir bool) bool {
+	if c.isReserved(localRel) {
+		return false
+	}
 	fi := filter.GetConfig(ctx)
 	if fi.InActive() {
 		return true
@@ -382,7 +391,7 @@ func (c *Client) StreamAll(ctx context.Context, onConnect func(), fn func(Entry)
 	err = walk.ListR(ctx, f, remoteDir, false, -1, walk.ListAll, func(entries fs.DirEntries) error {
 		for _, de := range entries {
 			e, ok := c.entryFromDirEntry(ctx, f, de)
-			if !ok || e.RelPath == "" {
+			if !ok || e.RelPath == "" || c.isReserved(e.RelPath) {
 				continue
 			}
 			if err := fn(e); err != nil {
@@ -392,7 +401,9 @@ func (c *Client) StreamAll(ctx context.Context, onConnect func(), fn func(Entry)
 		return nil
 	})
 	if errors.Is(err, fs.ErrorDirNotFound) {
-		return nil
+		// The root itself is missing. Upstream returned an empty listing here,
+		// which the planner turned into "delete every local file".
+		return fmt.Errorf("%w: remote root not found", ErrRootUnavailable)
 	}
 	if err != nil {
 		return fmt.Errorf("remote list %q: %w", "", err)
@@ -411,7 +422,7 @@ func (c *Client) ListSubtree(ctx context.Context, dir string) (out []Entry, exis
 	err = walk.ListR(ctx, f, remoteDir, false, -1, walk.ListAll, func(entries fs.DirEntries) error {
 		for _, de := range entries {
 			e, ok := c.entryFromDirEntry(ctx, f, de)
-			if !ok || e.RelPath == "" {
+			if !ok || e.RelPath == "" || c.isReserved(e.RelPath) {
 				continue
 			}
 			out = append(out, e)
@@ -1165,4 +1176,45 @@ func (c *Client) startChangeNotifyOn(ctx context.Context, rfs fs.Fs, pollInterva
 		c.InvalidateObject(localRel, isDir)
 		notify(localRel, isDir)
 	}, ch)
+}
+
+// SetReserved installs the predicate for names that are never synced.
+func (c *Client) SetReserved(fn func(relPath string) bool) { c.reserved = fn }
+
+func (c *Client) isReserved(relPath string) bool {
+	return c.reserved != nil && relPath != "" && c.reserved(cleanSlashPath(relPath))
+}
+
+// RootExists reports whether the remote root directory exists. A listing error
+// other than "not found" is returned as an error, never as false.
+func (c *Client) RootExists(ctx context.Context) (bool, error) {
+	f, err := c.ensureFs(ctx)
+	if err != nil {
+		return false, fmt.Errorf("remote connect: %w", err)
+	}
+	_, err = f.List(ctx, c.toRemotePath(""))
+	if errors.Is(err, fs.ErrorDirNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("remote root check: %w", err)
+	}
+	return true, nil
+}
+
+// FileExistsRaw checks a file directly under the remote root, bypassing filters
+// and the reserved-name predicate (used for the root sentinel).
+func (c *Client) FileExistsRaw(ctx context.Context, relPath string) (bool, error) {
+	f, err := c.ensureFs(ctx)
+	if err != nil {
+		return false, fmt.Errorf("remote connect: %w", err)
+	}
+	_, err = f.NewObject(ctx, c.toRemotePath(cleanSlashPath(relPath)))
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, fs.ErrorObjectNotFound), errors.Is(err, fs.ErrorDirNotFound), errors.Is(err, fs.ErrorIsDir):
+		return false, nil
+	}
+	return false, fmt.Errorf("remote sentinel check: %w", err)
 }

@@ -133,6 +133,22 @@ var OptionsInfo = fs.Options{{
 	Name:    "once",
 	Default: false,
 	Help:    "Run a single reconciliation pass and exit",
+}, {
+	Name:    "root_sentinel",
+	Default: "",
+	Help:    "File in the remote root that must exist before remote absence may delete local files (never synced)",
+}, {
+	Name:    "max_delete",
+	Default: engine.DefaultMaxDelete,
+	Help:    "Hold a pass for review if it would delete more than this many entries in one direction",
+}, {
+	Name:    "max_delete_percent",
+	Default: engine.DefaultMaxDeletePercent,
+	Help:    "Hold a pass for review if it would delete more than this percentage of tracked entries in one direction",
+}, {
+	Name:    "full_sync_interval",
+	Default: fs.Duration(engine.DefaultFullSyncInterval),
+	Help:    "Interval between full remote reconciliations when change notifications are available",
 }}
 
 // Options contains options for the ondemand command.
@@ -165,6 +181,10 @@ type Options struct {
 	DebugFUSE         bool               `config:"debug_fuse"`
 	Links             bool               `config:"links"`
 	Once              bool               `config:"once"`
+	RootSentinel      string             `config:"root_sentinel"`
+	MaxDelete         int                `config:"max_delete"`
+	MaxDeletePercent  int                `config:"max_delete_percent"`
+	FullSyncInterval  fs.Duration        `config:"full_sync_interval"`
 }
 
 // Opt holds the active ondemand command options.
@@ -320,6 +340,10 @@ See [full ondemand documentation](https://rclone.org/ondemand/) for details.`,
 				CacheEntries:      Opt.DirCacheEntries,
 				TransferBufferMax: int64(Opt.TransferBufferMax),
 				Version:           fs.Version,
+				RootSentinel:      Opt.RootSentinel,
+				MaxDelete:         Opt.MaxDelete,
+				MaxDeletePercent:  Opt.MaxDeletePercent,
+				FullSyncInterval:  time.Duration(Opt.FullSyncInterval),
 				Platform:          plat,
 				RemoteFactory:     remoteFactory,
 				OnReady: func() {

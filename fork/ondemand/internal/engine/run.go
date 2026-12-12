@@ -106,8 +106,8 @@ func (e *Engine) Run(ctx context.Context) error {
 	var pollCh <-chan time.Time
 	if e.cfg.PollInterval > 0 {
 		fullPollInterval := e.cfg.PollInterval
-		if e.remote.HasChangeNotify() && fullPollInterval < changeNotifyFullSyncInterval {
-			fullPollInterval = changeNotifyFullSyncInterval
+		if e.remote.HasChangeNotify() && fullPollInterval < e.fullSyncInterval() {
+			fullPollInterval = e.fullSyncInterval()
 		}
 		poll := time.NewTicker(fullPollInterval)
 		defer poll.Stop()

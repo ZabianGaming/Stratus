@@ -267,7 +267,7 @@ func (e *Engine) syncEmptyRootStreamingLocked(ctx context.Context, meta Meta) er
 		fileBatch = fileBatch[:0]
 	}
 
-	err := e.remote.StreamAll(ctx, e.syncCaseInsensitive, func(rawRe remote.Entry) error {
+	err := e.streamAll(ctx, e.syncCaseInsensitive, func(rawRe remote.Entry) error {
 		re := e.translateRemoteEntry(rawRe)
 		rel := NormalizeRelPath(re.RelPath)
 		if rel == "" {
@@ -339,7 +339,7 @@ func (e *Engine) syncDeltaStreamingLocked(ctx context.Context, meta Meta, respec
 	subBase := make(map[string]BaseEntry)
 	subRemote := make(map[string]remote.Entry)
 
-	err := e.remote.StreamAll(ctx, func() {
+	err := e.streamAll(ctx, func() {
 		e.syncCaseInsensitive()
 		if e.foldCase() != prevFold {
 			foldChanged = true
@@ -502,6 +502,9 @@ func (e *Engine) syncDeltaStreamingLocked(ctx context.Context, meta Meta, respec
 	})
 	actions = e.filterRecentActions(actions, listStart)
 	touched, failed, passErr := e.executeActions(ctx, meta.RootID, actions, respectBackoff)
+	if errors.Is(passErr, ErrRootUnavailable) {
+		return true, passErr
+	}
 	touched = mergePathSets(touched, e.processPinState(ctx, pinLocalEntries, pinBase, touched))
 	e.reconcileDirInSync(ctx, uncleanLocal, uncleanBase, touched, failed)
 
@@ -705,6 +708,9 @@ func (e *Engine) SyncRemotePaths(ctx context.Context, targets map[string]bool) e
 	})
 	actions = e.filterRecentActions(actions, listStart)
 	touched, failed, passErr := e.executeActions(ctx, meta.RootID, actions, false)
+	if errors.Is(passErr, ErrRootUnavailable) {
+		return passErr
+	}
 	touched = mergePathSets(touched, e.processPinState(ctx, localEntries, baseMap, touched))
 	e.reconcileDirInSync(ctx, localEntries, baseMap, touched, failed)
 	return passErr
@@ -814,6 +820,9 @@ func (e *Engine) trySyncRemoteFileTargetsLocked(ctx context.Context, meta Meta, 
 	})
 	actions = e.filterRecentActions(actions, listStart)
 	touched, failed, passErr := e.executeActions(ctx, meta.RootID, actions, false)
+	if errors.Is(passErr, ErrRootUnavailable) {
+		return true, passErr
+	}
 	touched = mergePathSets(touched, e.processPinState(ctx, localEntries, subBase, touched))
 	e.reconcileDirInSync(ctx, localEntries, subBase, touched, failed)
 	return true, passErr
@@ -883,7 +892,7 @@ func (e *Engine) syncAllLocked(ctx context.Context, meta Meta, localEntries []re
 	listStart := time.Now()
 	prevFold := e.foldCase()
 	remoteMap := make(map[string]remote.Entry)
-	err := e.remote.StreamAll(ctx, func() {
+	err := e.streamAll(ctx, func() {
 		// Remote is now connected; propagate remote CaseInsensitive and rebuild local/base maps if fold rule changed.
 		e.syncCaseInsensitive()
 		if e.foldCase() != prevFold {
@@ -917,6 +926,9 @@ func (e *Engine) syncAllLocked(ctx context.Context, meta Meta, localEntries []re
 	})
 	actions = e.filterRecentActions(actions, listStart)
 	touched, failed, passErr := e.executeActions(ctx, meta.RootID, actions, respectBackoff)
+	if errors.Is(passErr, ErrRootUnavailable) {
+		return passErr
+	}
 	touched = mergePathSets(touched, e.processPinState(ctx, localEntries, baseMap, touched))
 	e.reconcileDirInSync(ctx, localEntries, baseMap, touched, failed)
 

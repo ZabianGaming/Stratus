@@ -38,22 +38,23 @@ type RecentError struct {
 
 // StatusSnapshot is the live in-memory or offline persisted status summary of one sync root.
 type StatusSnapshot struct {
-	RootID        string           `json:"root_id"`
-	Remote        string           `json:"remote"`
-	LocalPath     string           `json:"local_path"`
-	StateDir      string           `json:"state_dir"`
-	Running       bool             `json:"running"`
-	PID           int              `json:"pid,omitempty"`
-	Phase         string           `json:"phase"`
-	TrackedFiles  int              `json:"tracked_files"`
-	TrackedDirs   int              `json:"tracked_dirs"`
-	PendingCount  int              `json:"pending_count"`
-	Pending       []string         `json:"pending,omitempty"`
-	Active        []ActiveTransfer `json:"active,omitempty"`
-	RecentErrors  []RecentError    `json:"recent_errors,omitempty"`
-	LastSync      time.Time        `json:"last_sync"`
-	UpdatedAt     time.Time        `json:"updated_at"`
-	ResyncPending bool             `json:"resync_pending"`
+	RootID         string           `json:"root_id"`
+	Remote         string           `json:"remote"`
+	LocalPath      string           `json:"local_path"`
+	StateDir       string           `json:"state_dir"`
+	Running        bool             `json:"running"`
+	PID            int              `json:"pid,omitempty"`
+	Phase          string           `json:"phase"`
+	TrackedFiles   int              `json:"tracked_files"`
+	TrackedDirs    int              `json:"tracked_dirs"`
+	PendingCount   int              `json:"pending_count"`
+	Pending        []string         `json:"pending,omitempty"`
+	Active         []ActiveTransfer `json:"active,omitempty"`
+	RecentErrors   []RecentError    `json:"recent_errors,omitempty"`
+	LastSync       time.Time        `json:"last_sync"`
+	UpdatedAt      time.Time        `json:"updated_at"`
+	ResyncPending  bool             `json:"resync_pending"`
+	DeletesBlocked *DeletesBlocked  `json:"deletes_blocked,omitempty"`
 }
 
 type activeEntry struct {
@@ -296,4 +297,10 @@ func ReadStatus(stateDir string) (StatusSnapshot, error) {
 		LastSync:      meta.LastSync,
 		ResyncPending: meta.ResyncPending,
 	}, nil
+}
+
+func (t *statusTracker) setDeletesBlocked(b *DeletesBlocked) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.snap.DeletesBlocked = b
 }

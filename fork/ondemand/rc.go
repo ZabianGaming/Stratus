@@ -57,6 +57,21 @@ Parameters:
 `,
 	})
 	rc.Add(rc.Call{
+		Path:  "ondemand/approve-deletes",
+		Fn:    rcApproveDeletes,
+		Title: "Approve deletions held for review in an active ondemand sync root (pcs).",
+		Help: `Allows the next pass to apply up to the given numbers of deletions, once.
+Use the counts reported in ondemand/status deletes_blocked after reviewing them.
+
+Parameters:
+
+- local - maximum local deletions to apply (driven by remote absence)
+- remote - maximum remote deletions to apply (driven by local absence)
+- local_path - optional local sync root path (required when multiple roots are active)
+- state_dir - optional explicit state directory path
+`,
+	})
+	rc.Add(rc.Call{
 		Path:  "ondemand/hydrate",
 		Fn:    rcHydrate,
 		Title: "Hydrate a placeholder file in an active ondemand sync root.",
@@ -201,4 +216,26 @@ func rcStatus(_ context.Context, in rc.Params) (rc.Params, error) {
 		return nil, err
 	}
 	return rc.Params{"status": snap}, nil
+}
+
+func rcApproveDeletes(ctx context.Context, in rc.Params) (rc.Params, error) {
+	local, err := in.GetInt64("local")
+	if err != nil {
+		return nil, err
+	}
+	remote, err := in.GetInt64("remote")
+	if err != nil {
+		return nil, err
+	}
+	if local < 0 || remote < 0 {
+		return nil, errors.New("ondemand: approval counts must not be negative")
+	}
+	localPath, _ := in.GetString("local_path")
+	stateDir, _ := in.GetString("state_dir")
+	eng, err := findActiveEngine(localPath, stateDir)
+	if err != nil {
+		return nil, err
+	}
+	eng.ApproveDeletes(int(local), int(remote))
+	return rc.Params{"approved_local": local, "approved_remote": remote}, nil
 }

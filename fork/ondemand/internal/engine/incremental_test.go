@@ -91,7 +91,10 @@ func TestSyncLocalAvoidsFullRemoteList(t *testing.T) {
 	stateDir := filepath.Join(t.TempDir(), "state")
 	plat := newFakePlatform()
 
-	eng, err := newTestEngine(t, ":memory:ondemand-sync-local-test", plat, counted, localDir, stateDir, nil)
+	// pcs P-03: production roots carry a sentinel, which makes the deletion
+	// root check a single object lookup instead of a root listing.
+	putRemoteStr(t, memFs, ".pcs-root", "root", now)
+	eng, err := newTestEngine(t, ":memory:ondemand-sync-local-test", plat, counted, localDir, stateDir, func(c *Config) { c.RootSentinel = ".pcs-root" })
 	require.NoError(t, err)
 	defer func() { _ = eng.Close() }()
 
@@ -168,7 +171,10 @@ func TestSyncRemotePathsChangeNotifyIncremental(t *testing.T) {
 	stateDir := filepath.Join(t.TempDir(), "state")
 	plat := newFakePlatform()
 
-	eng, err := newTestEngine(t, ":memory:ondemand-changenotify-test", plat, counted, localDir, stateDir, nil)
+	// pcs P-03: production roots carry a sentinel, which makes the deletion
+	// root check a single object lookup instead of a root listing.
+	putRemoteStr(t, memFs, ".pcs-root", "root", now)
+	eng, err := newTestEngine(t, ":memory:ondemand-changenotify-test", plat, counted, localDir, stateDir, func(c *Config) { c.RootSentinel = ".pcs-root" })
 	require.NoError(t, err)
 	defer func() { _ = eng.Close() }()
 

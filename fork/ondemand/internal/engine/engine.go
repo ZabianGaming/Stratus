@@ -29,10 +29,12 @@ const (
 	// DefaultCacheEntries is the default limit of each in-memory metadata cache.
 	DefaultCacheEntries = 8192
 
-	maxScopedPaths               = 64
-	changeNotifyFullSyncInterval = time.Hour
-	busyRetryDelay               = time.Second
-	maxBackoffDelay              = 5 * time.Minute
+	maxScopedPaths = 64
+	// DefaultFullSyncInterval replaces the upstream 1 h full pass (pcs P-04):
+	// events are hints, and pCloud's diff cursor is not persisted.
+	DefaultFullSyncInterval = 15 * time.Minute
+	busyRetryDelay          = time.Second
+	maxBackoffDelay         = 5 * time.Minute
 )
 
 // Config configures a foreground ondemand sync engine instance.
@@ -56,6 +58,14 @@ type Config struct {
 	Platform          replica.Platform
 	RemoteFactory     remote.FsFactory
 	OnReady           func()
+
+	// pcs safety (P-03)
+	RootSentinel     string // remote root file that must exist before remote-absence deletes
+	MaxDelete        int    // per-pass deletion count limit per direction (0 = default)
+	MaxDeletePercent int    // per-pass deletion percentage limit per direction (0 = default)
+	// FullSyncInterval bounds how long a missed change notification can go
+	// unnoticed (pcs P-04). 0 = DefaultFullSyncInterval.
+	FullSyncInterval time.Duration
 }
 
 type recentWrite struct {
@@ -118,6 +128,7 @@ type Engine struct {
 	remote    *remote.Client
 	store     *Store
 	tempDir   string
+	approval  deleteApproval
 	status    *statusTracker
 	transfers transferLimiter
 
@@ -230,6 +241,7 @@ func NewEngine(cfg Config, f fs.Fs) (*Engine, error) {
 	}
 	remClient.SetObjCacheEntries(cfg.CacheEntries)
 	remClient.SetResumeMaxBytes(cfg.TransferBufferMax)
+	remClient.SetReserved(reservedName(cfg.RootSentinel))
 
 	eng := &Engine{
 		cfg:            cfg,

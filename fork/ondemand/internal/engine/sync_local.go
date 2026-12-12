@@ -211,6 +211,9 @@ func (e *Engine) syncLocalPaths(ctx context.Context, paths map[string]struct{}, 
 	})
 	actions = e.filterRecentActions(actions, listStart)
 	touched, failed, passErr := e.executeActions(ctx, meta.RootID, actions, respectBackoff)
+	if errors.Is(passErr, ErrRootUnavailable) {
+		return passErr
+	}
 	touched = mergePathSets(touched, e.processPinState(ctx, localEntries, baseMap, touched))
 	e.reconcileDirInSync(ctx, localEntries, baseMap, touched, failed)
 	return passErr
@@ -308,6 +311,9 @@ func (e *Engine) syncLocalFullLocked(ctx context.Context, respectBackoff bool) e
 	})
 	actions = e.filterRecentActions(actions, listStart)
 	touched, failed, passErr := e.executeActions(ctx, meta.RootID, actions, respectBackoff)
+	if errors.Is(passErr, ErrRootUnavailable) {
+		return passErr
+	}
 	touched = mergePathSets(touched, e.processPinState(ctx, localEntries, baseMap, touched))
 	e.reconcileDirInSync(ctx, localEntries, baseMap, touched, failed)
 	if passErr == nil && len(failed) == 0 {

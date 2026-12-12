@@ -125,3 +125,12 @@ func TestRCFreeAndHydrate(t *testing.T) {
 	assert.Equal(t, true, out["freed"])
 	assert.Equal(t, []string{"docs/a.txt"}, plat.dehydrated)
 }
+
+func TestRCApproveDeletesValidatesInput(t *testing.T) {
+	_, err := rcApproveDeletes(context.Background(), rc.Params{"remote": 3})
+	assert.Error(t, err, "missing local count accepted")
+	_, err = rcApproveDeletes(context.Background(), rc.Params{"local": -1, "remote": 0})
+	assert.Error(t, err, "negative count accepted")
+	_, err = rcApproveDeletes(context.Background(), rc.Params{"local": 0, "remote": 0})
+	assert.Error(t, err, "approval without an active root accepted")
+}

@@ -452,6 +452,8 @@ func putRemoteFile(t *testing.T, f fs.Fs, rel string, data []byte, mod time.Time
 // as its directories, after tune has been applied to the config.
 func newTestEngine(t *testing.T, remoteSpec string, plat replica.Platform, f fs.Fs, localRoot, stateDir string, tune func(*Config)) (*Engine, error) {
 	t.Helper()
+	// A real sync root always exists on disk; the P-03 root check requires it.
+	require.NoError(t, os.MkdirAll(localRoot, 0o755))
 	cfg := Config{
 		RemoteSpec: remoteSpec,
 		LocalPath:  localRoot,
