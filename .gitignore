@@ -3,3 +3,6 @@
 *.zip
 .tools/
 app/
+
+cmd/stratus-setup/payload/*.zip
+dist/
