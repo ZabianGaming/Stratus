@@ -28,7 +28,7 @@ flowchart TD
 | Stable path, root checks, policies | `internal/drive`, `internal/cfroot`, `internal/policy` | BUILD |
 | Supervisor, policy, lease, guards, IPC, credentials | `pcs-agent` (Go): `cmd/pcs-agent`, `internal/*` | BUILD (Phase 1 core done) |
 | State store | bbolt (ADR-0011) | REUSE |
-| GUI / tray | decided in Phase 4 | TBD |
+| GUI / tray | `pcs-tray` (systray + WebView2 dashboard, ADR-0012) | REUSE + BUILD |
 
 Invariants (enforced by tests):
 1. Each device runs one main mode. Only one engine owns a remote subtree on a device.

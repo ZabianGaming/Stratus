@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — Phase 4 UX (2026-12-11)
+- `pcs-tray`: tray icon with state colours and menu; dashboard window (WebView2, own process)
+  with Overview, Storage, Folder pairs, Conflicts, Activity, Setup wizard and Support;
+  light/dark theme and navigation state remembered.
+- Agent: health summary, conflict list/resolve via Recycle Bin, redacted diagnostics bundle,
+  drive inventory, settings check/save with clean core restart, pCloud sign-in through
+  `rclone authorize` and explicit sign-out; tray logon task.
+- Pairs that were never initialized report `needs-init`; ADR-0012 (GUI stack).
+
 ## Unreleased — Phase 3 sync (2026-12-11)
 - Folder pairs (`internal/pairs`): two-way (bisync), upload, download, backup (keeps
   overwritten cloud versions), mirror (confirmed); lossless owner-driven `preview`/`init`

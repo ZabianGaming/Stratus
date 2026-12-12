@@ -42,6 +42,9 @@
 - Fork suite: `bash fork/build.sh test`. Real-CFAPI agent tests (`internal/ondemand`,
   `internal/policy`, `cmd/pcs-agent` e2e) need `.tools/out/pcs-rclone.exe` and skip without it.
 - Live engine check (sandbox only): `python -u poc/live/p2_ondemand_live.py`.
+- UI: `go test ./cmd/pcs-tray` (allow-list, path limits, UI close leaves the agent running).
+  Visual review: run a throwaway agent with `PCS_HOME`, then `pcs-tray window <tab>` and
+  capture with PrintWindow; `PCS_ICON_PREVIEW=<png>` renders the state icons.
 - Five-device matrix (sandbox only, ~20 min): `PCS_LIVE=1 go test -run TestLiveFiveDeviceMatrix
   -timeout 50m ./internal/pairs`; `PCS_MATRIX_CFAPI=0` drops the CFAPI device,
   `PCS_MATRIX_ONLY=S6` runs one scenario, `PCS_MATRIX_KEEP=1` keeps folders and logs in

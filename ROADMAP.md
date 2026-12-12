@@ -76,6 +76,10 @@ on init (all-files-changed aborts) and fork P-07 (blind converge). Open: product
   shown in the UI.
 
 ## Phase 4 — UX
+**Done 2026-12-11** (`docs/test-results/2026-12-11-phase4.md`, ADR-0012): tray, dashboard
+(overview, storage, pairs, conflicts, activity, setup wizard, support), sign-in/out,
+diagnostics, conflict resolution, settings check/save. Open: policy editor UI, a11y audit,
+real-account sign-in run by the owner.
 Tray (connected/offline/degraded/recovering/attention), dashboard, pairs, conflicts,
 previous-version recovery, migration wizard, redacted diagnostics. AC: closing the GUI
 leaves jobs running; statuses are accurate under fault injection.

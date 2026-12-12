@@ -9,6 +9,9 @@ Binaries live outside Git (see `.gitignore`). Go module hashes are pinned in `go
 | golang.org/x/crypto | v0.58.0 | BSD-3-Clause | `nacl/secretbox` for the rclone config format (advisory GO-2026-5932 affects only the unused `openpgp` package) |
 | github.com/Microsoft/go-winio | v0.6.2 | MIT | named pipes |
 | go.etcd.io/bbolt | v1.5.1 | MIT | state store (ADR-0011) |
+| fyne.io/systray | v1.12.2 | Apache-2.0 | tray icon (pcs-tray) |
+| github.com/jchv/go-webview2 | v0.0.0-20260205173254-56598839c808 | MIT | dashboard window |
+| github.com/jchv/go-winloader | v0.0.0-20250406163304-c1995be93bd1 | ISC | WebView2 loader (pure Go) |
 | golang.org/x/vuln (govulncheck, tool only) | v1.10.0 | BSD-3-Clause | CI scan |
 
 ## Engines (Phase 2)

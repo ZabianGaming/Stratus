@@ -10,8 +10,10 @@ global instructions wherever the two differ.
   `docs/test-results/`.
 - Plan: `ROADMAP.md`. Tests: `TEST_PLAN.md`. Dependencies: `docs/research/dependency-inventory.md`.
 - Disposable proofs: `poc/`. Their fixtures go in `.poc-fixtures/` (git-ignored).
-- Current phase: **Phase 3 complete (sync).** Next: Phase 4 (UX: tray, dashboard, pair and
-  conflict views, migration wizard).
+- Current phase: **Phase 4 complete (UX).** Next: Phase 5 (hardening: fault injection,
+  benchmarks, soak, security review).
+- UI: `cmd/pcs-tray` (tray + `window` dashboard, `ui/index.html`). The page may only use the
+  allow-listed agent methods in `cmd/pcs-tray/agent.go`; add a method there deliberately.
 - Folder pairs and the full mirror never run `--resync` or `--force` on their own: only the
   owner's `pair <name> init|approve` does. Every cloud-writing run holds the account lease.
 - Fork: edit only `fork/ondemand/`. Every change gets a regression test and a row in
