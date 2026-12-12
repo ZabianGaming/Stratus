@@ -24,8 +24,8 @@ func TestPrivateDirHasUserOnlyProtectedDACL(t *testing.T) {
 		t.Fatalf("DACL is not protected from inheritance: %s", sddl)
 	}
 	// Exactly two ACEs: the user and SYSTEM.
-	if strings.Count(sddl, "(") != 2 || !strings.Contains(sddl, user) || !strings.Contains(sddl, ";SY)") {
-		t.Fatalf("unexpected DACL: %s", sddl)
+	if sids, err := AllowedSIDs(sd); err != nil || len(sids) != 2 || sids[0] != user || sids[1] != "S-1-5-18" {
+		t.Fatalf("unexpected DACL: %s (%v, %v)", sddl, sids, err)
 	}
 }
 

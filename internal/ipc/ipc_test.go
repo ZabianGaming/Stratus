@@ -52,10 +52,9 @@ func TestPipeDACLAllowsOnlyUserAndSystem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sddl := sd.String()
 	sid, _ := winfs.CurrentUserSID()
-	if strings.Count(sddl, "(") != 2 || !strings.Contains(sddl, sid) || !strings.Contains(sddl, ";SY)") {
-		t.Fatalf("pipe DACL too broad: %s", sddl)
+	if sids, err := winfs.AllowedSIDs(sd); err != nil || len(sids) != 2 || sids[0] != sid || sids[1] != "S-1-5-18" {
+		t.Fatalf("pipe DACL too broad: %s (%v, %v)", sd.String(), sids, err)
 	}
 }
 

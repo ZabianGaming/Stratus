@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased — Phase 5 hardening (2026-12-12)
+- Project published to GitHub (`ZabianGaming/Stratus`). CI fix: the pipe and private-folder
+  permission tests compare SIDs instead of SDDL text, which abbreviates the built-in
+  Administrator account (the GitHub runner) as `LA`.
 - Security: the dashboard runs under a per-window nonce Content-Security-Policy; IPC
   `settings-save` can no longer change `rclone`, `engine` or `lease_api_url` (edit
   `settings.json` for those) and the lease API must be https; diagnostics also redact

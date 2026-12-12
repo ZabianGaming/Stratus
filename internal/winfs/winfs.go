@@ -8,8 +8,10 @@ package winfs
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"path/filepath"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -85,4 +87,26 @@ func WriteFileAtomic(path string, data []byte) (err error) {
 	from, _ := windows.UTF16PtrFromString(tmp)
 	to, _ := windows.UTF16PtrFromString(path)
 	return windows.MoveFileEx(from, to, windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH)
+}
+
+// AllowedSIDs lists the SIDs (S-1-... form) of the allow entries in sd's DACL,
+// in order. SDDL strings abbreviate some accounts (the built-in Administrator
+// becomes "LA"), so permission checks compare these instead.
+func AllowedSIDs(sd *windows.SECURITY_DESCRIPTOR) ([]string, error) {
+	dacl, _, err := sd.DACL()
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for i := uint32(0); i < uint32(dacl.AceCount); i++ {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(dacl, i, &ace); err != nil {
+			return nil, err
+		}
+		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE {
+			return nil, fmt.Errorf("unexpected ACE type %d", ace.Header.AceType)
+		}
+		out = append(out, (*windows.SID)(unsafe.Pointer(&ace.SidStart)).String())
+	}
+	return out, nil
 }
