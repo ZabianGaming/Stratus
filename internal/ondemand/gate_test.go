@@ -163,3 +163,43 @@ func TestGateWaitsForInFlightTransfersBeforeRelease(t *testing.T) {
 		t.Fatal("released while transfers were still running")
 	}
 }
+
+func TestGatePausedNeverOpens(t *testing.T) {
+	eng := &fakeEngine{waiting: 3}
+	ctx, cancel := context.WithTimeout(context.Background(), 80*time.Millisecond)
+	defer cancel()
+	g := &GateController{T: eng, Acquire: NoLease, Paused: func() bool { return true }, Poll: 5 * time.Millisecond}
+	g.Run(ctx)
+	if eng.waiting != 3 || len(eng.events) != 0 {
+		t.Fatalf("paused root wrote to the cloud: %v", eng.events)
+	}
+}
+
+func TestGatePauseClosesOpenGate(t *testing.T) {
+	eng := &fakeEngine{waiting: 1000}
+	var mu sync.Mutex
+	paused := false
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	g := &GateController{T: eng, Acquire: NoLease, Poll: 5 * time.Millisecond, MaxHold: time.Minute,
+		Paused: func() bool { mu.Lock(); defer mu.Unlock(); return paused }}
+	go func() {
+		time.Sleep(60 * time.Millisecond)
+		mu.Lock()
+		paused = true
+		mu.Unlock()
+	}()
+	g.Run(ctx)
+	eng.mu.Lock()
+	defer eng.mu.Unlock()
+	ev := strings.Join(eng.events, ",")
+	if !strings.HasPrefix(ev, "open,") || !strings.Contains(ev, "write") || !strings.HasSuffix(ev, "close") {
+		t.Fatalf("unexpected sequence: %s", ev)
+	}
+	if after := ev[strings.LastIndex(ev, "close"):]; strings.Contains(after, "write") || strings.Contains(after, "open") {
+		t.Fatalf("writes after pause: %s", ev)
+	}
+	if eng.open {
+		t.Fatal("gate left open while paused")
+	}
+}

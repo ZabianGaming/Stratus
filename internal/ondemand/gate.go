@@ -26,9 +26,13 @@ type gateTarget interface {
 // waiting (local work and downloads continue). If the lease is lost, the gate
 // is closed at once; at most the transfers already in flight finish. The gate
 // is also closed after MaxHold so other PCs get their turn.
+//
+// Paused (ADR-0014): while it reports true the gate is never opened, and an
+// open gate is closed within one poll, so the owner's changes stay on this PC.
 type GateController struct {
 	T            gateTarget
 	Acquire      func(ctx context.Context) (Held, error)
+	Paused       func() bool // optional
 	Log          func(kind, detail string)
 	Poll         time.Duration // default 5 s
 	MaxHold      time.Duration // default 10 min
@@ -41,6 +45,8 @@ func (g *GateController) log(kind, detail string) {
 		g.Log(kind, detail)
 	}
 }
+
+func (g *GateController) paused() bool { return g.Paused != nil && g.Paused() }
 
 func dflt(d, def time.Duration) time.Duration {
 	if d > 0 {
@@ -65,8 +71,8 @@ func (g *GateController) Run(ctx context.Context) {
 	poll := dflt(g.Poll, 5*time.Second)
 	for sleep(ctx, poll) {
 		st, err := g.T.Status(ctx)
-		if err != nil || st.WriteGate == "" || st.WritesWaiting == 0 {
-			continue // engine restarting, gate not enabled, or nothing to write
+		if err != nil || st.WriteGate == "" || st.WritesWaiting == 0 || g.paused() {
+			continue // engine restarting, gate not enabled, nothing to write, or paused
 		}
 		g.turn(ctx, st.WritesWaiting)
 	}
@@ -120,6 +126,9 @@ func (g *GateController) hold(ctx context.Context, held Held, poll time.Duration
 		if time.Now().After(deadline) {
 			return "turn limit reached"
 		}
+		if g.paused() {
+			return "paused"
+		}
 		st, err := g.T.Status(ctx)
 		if err != nil {
 			return "engine not answering"
@@ -151,3 +160,13 @@ func (g *GateController) drain(ctx context.Context, held Held, poll time.Duratio
 		}
 	}
 }
+
+// NoLease stands in for the cross-device lease when none is configured (one PC
+// only): the gate then only serves Pause (ADR-0014) and opens as soon as
+// writes wait.
+func NoLease(context.Context) (Held, error) { return noLease{}, nil }
+
+type noLease struct{}
+
+func (noLease) Lost() <-chan struct{}         { return nil } // never lost
+func (noLease) Release(context.Context) error { return nil }

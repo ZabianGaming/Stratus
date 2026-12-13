@@ -32,6 +32,8 @@ type rootRunner struct {
 	letters map[string]string
 	mounts  map[string]*mount.Worker
 	mErrs   map[string]string
+	owner   *pauseBook      // roots the owner paused (ADR-0014)
+	names   map[string]bool // configured roots
 }
 
 func specName(root string) string { return "ondemand-" + root }
@@ -76,9 +78,13 @@ func validateRoots(roots []ondemand.Root) map[string]string {
 	return errs
 }
 
-func startRoots(ctx context.Context, cfg settings, sup *supervisor.Supervisor, rec journalRecorder) *rootRunner {
+func startRoots(ctx context.Context, cfg settings, sup *supervisor.Supervisor, rec journalRecorder, book *letterBook, owner *pauseBook) *rootRunner {
 	rr := &rootRunner{sup: sup, rec: rec, workers: map[string]*ondemand.Worker{}, errs: validateRoots(cfg.Roots),
-		letters: map[string]string{}, mounts: map[string]*mount.Worker{}, mErrs: map[string]string{}}
+		letters: map[string]string{}, mounts: map[string]*mount.Worker{}, mErrs: map[string]string{}, owner: owner,
+		names: map[string]bool{}}
+	for _, r := range cfg.Roots {
+		rr.names[r.Name] = true
+	}
 	store, err := credStore()
 	if err != nil {
 		for _, r := range cfg.Roots {
@@ -93,6 +99,12 @@ func startRoots(ctx context.Context, cfg settings, sup *supervisor.Supervisor, r
 	if lerr != nil && len(cfg.Roots) > 0 {
 		rec.Record("root-gate-off", "", "cloud writes are not coordinated with other PCs: "+lerr.Error())
 	}
+	// Every root runs with the write gate so Pause can hold its changes; without
+	// the lease, the gate opens whenever writes wait and the root is not paused.
+	acquire := ondemand.NoLease
+	if leaser != nil {
+		acquire = func(ctx context.Context) (ondemand.Held, error) { return leaser.Acquire(ctx, pairs.LeaseTree) }
+	}
 	for _, r := range cfg.Roots {
 		if msg, bad := rr.errs[r.Name]; bad {
 			rec.Record("root-refused", r.Name, msg)
@@ -104,7 +116,7 @@ func startRoots(ctx context.Context, cfg settings, sup *supervisor.Supervisor, r
 		}
 		w := &ondemand.Worker{Root: r, Bin: cfg.Engine, Config: store.ConfigPath(),
 			StateDir: filepath.Join(home(), "engines", r.Name), LogDir: filepath.Join(home(), "logs"),
-			PasswordCommand: []string{exe, "credhelper"}, WriteGate: leaser != nil}
+			PasswordCommand: []string{exe, "credhelper"}, WriteGate: true}
 		rr.workers[r.Name] = w
 		if r.Letter != "" {
 			letter := strings.ToUpper(r.Letter)
@@ -113,16 +125,15 @@ func startRoots(ctx context.Context, cfg settings, sup *supervisor.Supervisor, r
 				rr.errs[r.Name] = "drive letter: " + err.Error()
 			} else {
 				rr.letters[r.Name] = letter
+				book.add(letter, r.Local)
 			}
 		}
 		go sup.Run(ctx, supervisor.Spec{Name: specName(r.Name), Command: w.Command, Health: w.Health})
-		if leaser != nil {
-			name := r.Name
-			g := &ondemand.GateController{T: w,
-				Acquire: func(ctx context.Context) (ondemand.Held, error) { return leaser.Acquire(ctx, pairs.LeaseTree) },
-				Log:     func(kind, detail string) { rec.Record(kind, name, detail) }}
-			go g.Run(ctx)
-		}
+		name := r.Name
+		g := &ondemand.GateController{T: w, Acquire: acquire,
+			Paused: func() bool { return owner.paused("root", name) },
+			Log:    func(kind, detail string) { rec.Record(kind, name, detail) }}
+		go g.Run(ctx)
 		rec.Record("root-start", r.Name, r.Local)
 		if len(r.Policies) > 0 {
 			go rr.applyPolicies(ctx, w)
@@ -204,6 +215,8 @@ type rootStatus struct {
 	DeletesBlocked *ondemand.DeletesBlocked `json:"deletes_blocked,omitempty"`
 	WriteGate      string                   `json:"write_gate,omitempty"`
 	WritesWaiting  int                      `json:"writes_waiting,omitempty"`
+	Paused         bool                     `json:"paused,omitempty"`
+	PausedSince    time.Time                `json:"paused_since,omitempty"`
 }
 
 func (rr *rootRunner) status(ctx context.Context, cfg settings) []rootStatus {
@@ -213,6 +226,8 @@ func (rr *rootRunner) status(ctx context.Context, cfg settings) []rootStatus {
 		rr.mu.Lock()
 		s := rootStatus{Name: r.Name, Local: r.Local, Letter: rr.letters[r.Name], Error: rr.errs[r.Name]}
 		rr.mu.Unlock()
+		s.PausedSince = rr.owner.since("root", r.Name)
+		s.Paused = !s.PausedSince.IsZero()
 		w, ok := rr.workers[r.Name]
 		if !ok {
 			s.State = "refused"
@@ -305,6 +320,19 @@ func (rr *rootRunner) applyPolicies(ctx context.Context, w *ondemand.Worker) {
 		return
 	}
 	rr.rec.Record("policy-applied", w.Name, fmt.Sprint(len(w.Policies)))
+}
+
+// setPaused pauses or resumes one Cloud Files folder; the gate controller
+// picks it up within one poll.
+func (rr *rootRunner) setPaused(name string, paused bool) error {
+	if !rr.names[name] {
+		return fmt.Errorf("unknown Cloud Files folder %q", name)
+	}
+	changed, err := rr.owner.set("root", name, paused, time.Now())
+	if err == nil && changed {
+		rr.rec.Record(map[bool]string{true: "sync-paused", false: "sync-resumed"}[paused], name, "root")
+	}
+	return err
 }
 
 func (rr *rootRunner) policyReport(raw json.RawMessage) (any, error) {

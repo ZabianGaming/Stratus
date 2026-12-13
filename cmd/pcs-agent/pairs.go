@@ -29,7 +29,8 @@ type pairManager struct {
 	mu     sync.Mutex
 	state  map[string]*pairState
 	kicks  map[string]chan pairs.Op
-	paused bool // an update is draining: no new runs start
+	paused bool       // an update is draining: no new runs start
+	owner  *pauseBook // syncs the owner paused (ADR-0014)
 }
 
 // pause stops new runs from starting (running ones finish); used before an update.
@@ -63,6 +64,8 @@ type pairState struct {
 	NextRun     time.Time            `json:"next_run,omitempty"`
 	Preview     *pairs.PreviewReport `json:"preview,omitempty"`
 	Error       string               `json:"error,omitempty"`
+	Paused      bool                 `json:"paused,omitempty"`
+	PausedSince time.Time            `json:"paused_since,omitempty"`
 }
 
 func (m *pairManager) set(name string, f func(*pairState)) {
@@ -112,8 +115,8 @@ func buildLeaser(cfg settings) (pairs.Leaser, error) {
 		Device: host}}, nil
 }
 
-func startPairs(ctx context.Context, cfg settings, rr *rootRunner, rec journalRecorder) *pairManager {
-	m := &pairManager{rec: rec, state: map[string]*pairState{}, kicks: map[string]chan pairs.Op{}}
+func startPairs(ctx context.Context, cfg settings, rr *rootRunner, rec journalRecorder, book *letterBook, owner *pauseBook) *pairManager {
+	m := &pairManager{rec: rec, state: map[string]*pairState{}, kicks: map[string]chan pairs.Op{}, owner: owner}
 	var scopes []pairs.RootScope
 	for _, r := range cfg.Roots {
 		var ex []string
@@ -158,6 +161,8 @@ func startPairs(ctx context.Context, cfg settings, rr *rootRunner, rec journalRe
 				st.Error = err.Error()
 			} else if err := drive.Ensure(l, p.Local); err != nil {
 				st.Error = "drive letter: " + err.Error()
+			} else {
+				book.add(l, p.Local)
 			}
 			if st.Error != "" {
 				rec.Record("pair-letter-failed", p.Name, st.Error)
@@ -214,6 +219,10 @@ func (m *pairManager) loop(ctx context.Context, r *pairs.Runner, kick chan pairs
 			timer.Reset(time.Minute)
 			continue // an update is about to restart the agent
 		}
+		if m.owner.paused("pair", r.Name) && op != pairs.Preview {
+			timer.Reset(interval)
+			continue // paused by the owner; Resume queues a run
+		}
 		if op == pairs.Run && (cur == string(pairs.NeedsInit) || cur == "attention") {
 			timer.Reset(interval)
 			continue // waits for the owner
@@ -257,7 +266,10 @@ func (m *pairManager) status() []pairState {
 	defer m.mu.Unlock()
 	var out []pairState
 	for _, s := range m.state {
-		out = append(out, *s)
+		c := *s
+		c.PausedSince = m.owner.since("pair", s.Name)
+		c.Paused = !c.PausedSince.IsZero()
+		out = append(out, c)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
@@ -280,6 +292,9 @@ func (m *pairManager) command(raw json.RawMessage) (any, error) {
 	if !ok {
 		return nil, fmt.Errorf("pair %q is not running (see status)", p.Name)
 	}
+	if p.Op != pairs.Preview && m.owner.paused("pair", p.Name) {
+		return nil, fmt.Errorf("%q is paused; resume it first", p.Name)
+	}
 	select {
 	case kick <- p.Op:
 	default:
@@ -287,6 +302,33 @@ func (m *pairManager) command(raw json.RawMessage) (any, error) {
 	}
 	m.rec.Record("pair-command", p.Name, string(p.Op))
 	return map[string]string{"queued": string(p.Op)}, nil
+}
+
+// setPaused pauses or resumes one pair. Resume queues a run at once, so
+// changes made while paused sync without waiting for the schedule.
+func (m *pairManager) setPaused(name string, paused bool) error {
+	m.mu.Lock()
+	_, ok := m.state[name]
+	m.mu.Unlock()
+	if !ok {
+		return fmt.Errorf("unknown folder pair %q", name)
+	}
+	changed, err := m.owner.set("pair", name, paused, time.Now())
+	if err != nil || !changed {
+		return err
+	}
+	if paused {
+		m.rec.Record("sync-paused", name, "pair")
+		return nil
+	}
+	m.rec.Record("sync-resumed", name, "pair")
+	if kick, ok := m.kicks[name]; ok {
+		select {
+		case kick <- pairs.Run:
+		default: // a run is already queued
+		}
+	}
+	return nil
 }
 
 func pairCmd(args []string) int {

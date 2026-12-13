@@ -15,7 +15,7 @@ import (
 
 var stateLabel = map[string]string{
 	"connected": "Up to date", "syncing": "Syncing", "offline": "Offline: files on this PC still work",
-	"recovering": "Recovering", "degraded": "Having trouble; retrying", "attention": "Needs your attention",
+	"recovering": "Recovering", "paused": "Paused", "degraded": "Having trouble; retrying", "attention": "Needs your attention",
 	"authorization-required": "Sign-in needed", "unconfigured": "Not set up yet", "agent-down": "Sync agent is not running",
 }
 

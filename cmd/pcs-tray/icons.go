@@ -34,6 +34,7 @@ var stateLook = map[string]look{
 	"syncing":                {badge: color.NRGBA{0x1f, 0x9d, 0x55, 0xff}}, // green: working
 	"offline":                {grey: true},
 	"recovering":             {badge: color.NRGBA{0xe0, 0x9a, 0x1f, 0xff}},
+	"paused":                 {badge: color.NRGBA{0x6b, 0x72, 0x80, 0xff}}, // slate: on hold by choice
 	"degraded":               {badge: color.NRGBA{0xe0, 0x9a, 0x1f, 0xff}},
 	"attention":              {badge: color.NRGBA{0xd9, 0x36, 0x36, 0xff}},
 	"authorization-required": {badge: color.NRGBA{0xd9, 0x36, 0x36, 0xff}},

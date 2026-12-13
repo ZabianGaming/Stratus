@@ -92,9 +92,24 @@ func core() int {
 		rec.Record("install-damaged", "", damaged.Error())
 		cfg.Roots, cfg.Mounts, cfg.Pairs = nil, nil, nil
 	}
+	book := openLetterBook(home())
+	if damaged == nil {
+		// Letters of removed or replaced syncs go before any letter is mapped (ADR-0014).
+		removed, failed := book.cleanup(cfg)
+		for l, t := range removed {
+			rec.Record("letter-removed", l, t)
+		}
+		for l, err := range failed {
+			rec.Record("letter-remove-failed", l, err.Error())
+		}
+	}
+	owner := openPauseBook(home())
+	if owner.err != nil {
+		rec.Record("pause-state-unreadable", "", owner.err.Error())
+	}
 	sup := supervisor.New(supervisor.DefaultPolicy(), rec)
-	roots := startRoots(ctx, cfg, sup, rec)
-	pm := startPairs(ctx, cfg, roots, rec)
+	roots := startRoots(ctx, cfg, sup, rec, book, owner)
+	pm := startPairs(ctx, cfg, roots, rec, book, owner)
 	up := newUpdater(rec)
 	go up.loop(ctx)
 
@@ -152,6 +167,7 @@ func core() int {
 			return up.status(), nil
 		},
 		"update-install": func(p json.RawMessage) (any, error) { return up.install(ctx, p, pm) },
+		"sync-pause":     func(p json.RawMessage) (any, error) { return syncPause(p, roots, pm) },
 	})
 	if err != nil {
 		rec.Record("ipc-error", "", err.Error())

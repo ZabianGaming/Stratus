@@ -34,13 +34,13 @@ const exitRestart = 75
 func summarize(auth string, roots []rootStatus, mounts []mountStatus, ps []pairState) health.Summary {
 	in := health.Input{Auth: auth}
 	for _, r := range roots {
-		in.Roots = append(in.Roots, health.Item{Name: r.Name, Kind: "root", State: r.State, Busy: r.Phase == "syncing" || r.PendingCount > 0})
+		in.Roots = append(in.Roots, health.Item{Name: r.Name, Kind: "root", State: r.State, Busy: r.Phase == "syncing" || r.PendingCount > 0, Paused: r.Paused})
 	}
 	for _, m := range mounts {
 		in.Mounts = append(in.Mounts, health.Item{Name: m.Name, Kind: "mount", State: m.State})
 	}
 	for _, p := range ps {
-		in.Pairs = append(in.Pairs, health.Item{Name: p.Name, Kind: "pair", State: p.State})
+		in.Pairs = append(in.Pairs, health.Item{Name: p.Name, Kind: "pair", State: p.State, Paused: p.Paused})
 	}
 	return health.Summarize(in)
 }

@@ -21,6 +21,9 @@ func TestSummaryPriorities(t *testing.T) {
 		{"engine restarting", Input{Auth: "connected", Roots: []Item{{Name: "main", State: "backoff"}}}, Recovering},
 		{"auth recovering", Input{Auth: "recovering"}, Recovering},
 		{"lease busy", Input{Auth: "connected", Pairs: []Item{{Name: "d", State: "lease-busy"}}}, Recovering},
+		{"paused", Input{Auth: "connected", Pairs: []Item{{Name: "mirror", State: "idle", Paused: true}}}, Paused},
+		{"paused beats syncing", Input{Auth: "connected", Pairs: []Item{{Name: "m", State: "idle", Paused: true}}, Roots: []Item{{Name: "r", State: "running", Busy: true}}}, Paused},
+		{"attention beats paused", Input{Auth: "connected", Pairs: []Item{{Name: "m", State: "idle", Paused: true}, {Name: "d", State: "needs-init"}}}, Attention},
 		{"attention beats offline", Input{Auth: "offline", Roots: []Item{{Name: "m", State: "attention"}}}, Attention},
 	}
 	for _, c := range cases {

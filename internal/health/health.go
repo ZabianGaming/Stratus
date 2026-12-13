@@ -14,15 +14,17 @@ const (
 	Offline      State = "offline"                // no network; local files still work
 	Degraded     State = "degraded"               // something keeps failing; retrying slowly
 	Recovering   State = "recovering"             // restarting or retrying
+	Paused       State = "paused"                 // the owner paused a sync (ADR-0014)
 	Syncing      State = "syncing"
 	Connected    State = "connected"
 )
 
 type Item struct {
-	Name  string
-	Kind  string // root, mount, pair
-	State string
-	Busy  bool
+	Name   string
+	Kind   string // root, mount, pair
+	State  string
+	Busy   bool
+	Paused bool
 }
 
 type Input struct {
@@ -37,7 +39,7 @@ type Summary struct {
 	Reasons []string `json:"reasons,omitempty"`
 }
 
-var rank = map[State]int{Unconfigured: 0, AuthRequired: 1, Attention: 2, Offline: 3, Degraded: 4, Recovering: 5, Syncing: 6, Connected: 7}
+var rank = map[State]int{Unconfigured: 0, AuthRequired: 1, Attention: 2, Offline: 3, Degraded: 4, Recovering: 5, Paused: 6, Syncing: 7, Connected: 8}
 
 func classify(kind, s string) (State, string) {
 	switch s {
@@ -85,6 +87,9 @@ func Summarize(in Input) Summary {
 	for _, group := range [][]Item{in.Roots, in.Mounts, in.Pairs} {
 		for _, it := range group {
 			s, why := classify(it.Kind, it.State)
+			if s == Connected && it.Paused {
+				s, why = Paused, "paused"
+			}
 			if s != Connected {
 				consider(s, fmt.Sprintf("%s %q: %s", kindName(it.Kind), it.Name, why))
 			}

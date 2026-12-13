@@ -235,7 +235,7 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => show(b.da
 const STATE = {
   connected: ["Connected", "s-ok", "var(--ok)"], syncing: ["Syncing", "s-info", "var(--info)"],
   offline: ["Offline", "s-idle", "var(--idle)"], recovering: ["Recovering", "s-warn", "var(--warn)"],
-  degraded: ["Degraded", "s-warn", "var(--warn)"], attention: ["Needs your attention", "s-bad", "var(--bad)"],
+  degraded: ["Degraded", "s-warn", "var(--warn)"], paused: ["Paused", "s-idle", "var(--idle)"], attention: ["Needs your attention", "s-bad", "var(--bad)"],
   "authorization-required": ["Sign-in needed", "s-bad", "var(--bad)"], unconfigured: ["Not set up", "s-idle", "var(--idle)"],
 };
 const itemState = s => ({ running: "s-ok", idle: "s-ok", attention: "s-bad", "needs-init": "s-warn", refused: "s-bad",
