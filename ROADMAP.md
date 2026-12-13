@@ -97,13 +97,26 @@ read-only timing of the real library listing, benchmarks against the official cl
 disk-full checks on a VM.
 
 ## Phase 6 — Packaging and updates
-**In progress 2026-12-12** (ADR-0013, `docs/test-results/2026-12-12-phase6.md`). Done: name
+**Done 2026-12-12** (ADR-0013, `docs/test-results/2026-12-12-phase6.md`). Done: name
 Stratus; log rotation; per-user installer (`Stratus-Setup-<v>.exe`) with verified payload,
 versioned layout, update with automatic switch-back, rollback and uninstall; Ed25519-signed
 release manifests; one-click updates from GitHub Releases with drain; startup integrity
 check; release workflow; pinned and verified dependencies; weekly dependency canary with
-upgrade/rollback history continuity; Dependabot. Open: first published release (owner),
-the small-folder pilot.
+upgrade/rollback history continuity; Dependabot; offline backup signing key; failed-handover
+watchdog. Release path: `v0.1.0-rc1` (pre-release, installed once by the owner) → `v0.1.0`,
+which rc1 must pick up through the real GitHub update path. Open: the small-folder pilot.
+
+## v0.2.0 — Change-feed checks (before the 365 GB library)
+Today every check runs a full bisync, which downloads the complete remote listing: at
+85k files, an estimated tens of MB per check, 288 checks a day, per PC (hundreds of GB a
+month across 5 PCs, unmeasured). Plan: each PC long-polls pCloud `diff` (already used by the
+Cloud Files engine) and runs bisync only when the feed reports a change inside the pair's
+remote folder, or when the local watcher fires; a full reconcile still runs every 6–24 h,
+and any feed error, expired position or gap falls back to a full run (events are hints
+only). Every run is still a full bisync with all safety checks, so a missed event can only
+delay a sync. Also gives near-instant pCloud→PC changes. Needs an ADR, fault tests (missed,
+duplicate and stale events, sleep, feed outage) and the read-only real-library timing test
+(owner approval) to replace the estimate with measured listing size and compression.
 
 ## Phase 6–7 — Pilot and release
 Installer (per-user, pinned binaries, checksums), a small-folder pilot, then staged
