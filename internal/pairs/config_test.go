@@ -23,13 +23,15 @@ func TestValidatePairs(t *testing.T) {
 		{Name: "in-cfapi", Local: filepath.Join(cfapiRoot, "sub"), Remote: "pcs:Q", Mode: TwoWay},
 		{Name: "under-root-scope", Local: mk("S"), Remote: "pcs:Family/Photos", Mode: TwoWay},
 		{Name: "excluded-scope", Local: mk("T"), Remote: "pcs:Family/Scans", Mode: TwoWay},
+		{Name: "dup", Local: mk("U"), Remote: "pcs:U", Mode: TwoWay},
+		{Name: "DUP", Local: mk("V"), Remote: "pcs:V", Mode: TwoWay},
 	}
 	roots := []RootScope{{Local: cfapiRoot, Remote: "pcs:Family", Excluded: []string{"Scans"}}}
 	errs := Validate(pairs, roots)
 	want := map[string]string{
 		"docs": "overlaps", "nested": "overlaps", "music": "remote", "bad mode": "mode",
 		"mirror-unconfirmed": "confirm", "relative": "absolute", "in-cfapi": "sync root",
-		"under-root-scope": "owned by",
+		"under-root-scope": "owned by", "DUP": "same name",
 	}
 	for name, frag := range want {
 		if !strings.Contains(errs[name], frag) {

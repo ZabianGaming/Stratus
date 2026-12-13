@@ -34,6 +34,32 @@ func TestValidateRootsRejectsUnsafeLayouts(t *testing.T) {
 	}
 }
 
+func TestValidateRootsRejectsOverlapInPCloudAndDuplicateNames(t *testing.T) {
+	base := t.TempDir()
+	errs := validateRoots([]ondemand.Root{
+		{Name: "photos", Remote: "pcs:Photos", Local: filepath.Join(base, "A")},
+		{Name: "trips", Remote: "pcs:photos/Trips", Local: filepath.Join(base, "B")},
+		{Name: "docs", Remote: "pcs:Documents", Local: filepath.Join(base, "C")},
+		{Name: "Docs", Remote: "pcs:Music", Local: filepath.Join(base, "D")},
+		{Name: "photo", Remote: "pcs:Photo", Local: filepath.Join(base, "E")}, // a prefix, not a parent
+	})
+	for _, n := range []string{"photos", "trips"} {
+		if !strings.Contains(errs[n], "pCloud folder overlaps") {
+			t.Errorf("%s: %q", n, errs[n])
+		}
+	}
+	if !strings.Contains(errs["Docs"], "same name") {
+		t.Errorf("duplicate name accepted: %q", errs["Docs"])
+	}
+	if errs["photo"] != "" {
+		t.Errorf("sibling folder refused: %q", errs["photo"])
+	}
+	if errs := validateRoots([]ondemand.Root{{Name: "all", Remote: "pcs:", Local: filepath.Join(base, "F")},
+		{Name: "x", Remote: "pcs:X", Local: filepath.Join(base, "G")}}); errs["all"] == "" || errs["x"] == "" {
+		t.Errorf("whole-account folder allowed next to another: %v", errs)
+	}
+}
+
 func TestPairsRefuseWithoutConfiguredLease(t *testing.T) {
 	if _, err := buildLeaser(settings{Remote: "pcs"}); err == nil {
 		t.Fatal("lease built without lease_root_id")

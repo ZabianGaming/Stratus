@@ -42,7 +42,12 @@ section.page.active { display: block; }
 h2 { font-size: 18px; margin: 0 0 4px; }
 .sub { color: var(--muted); margin: 0 0 16px; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 14px; }
-.card h3 { font-size: 15px; margin: 0 0 8px; display: flex; align-items: center; gap: 8px; }
+.card h3 { font-size: 15px; margin: 0 0 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.card h3 .kind { color: var(--muted); font-weight: 400; }
+.card h3 .actions { margin-left: auto; font-size: 14px; font-weight: 400; }
+.pagehead { display: flex; align-items: flex-start; gap: 12px; }
+.pagehead > div { flex: 1; }
+.banner.paused { border-color: var(--idle); }
 table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
 th { font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
@@ -90,6 +95,7 @@ textarea { min-height: 260px; font-family: Consolas, monospace; font-size: 13px;
 .radio { display: flex; gap: 10px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); margin: 6px 0; cursor: pointer; }
 .radio:has(input:checked) { border-color: var(--accent); background: var(--accent-weak); }
 .radio b { display: block; }
+.radio:has(input:disabled) { opacity: .6; cursor: default; }
 .steps { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
 .steps span { padding: 3px 10px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: 13px; }
 .steps span.on { background: var(--accent); color: var(--on-accent); }
@@ -114,11 +120,10 @@ dialog::backdrop { background: rgba(10, 14, 25, .45); }
 <main>
   <nav id="nav">
     <button data-page="overview" class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12l9-8 9 8M5 10v10h14V10"/></svg><span class="label">Overview</span></button>
-    <button data-page="storage"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19.5 10 4 4 0 0 1 18 18z"/></svg><span class="label">Storage</span><span class="badge" id="badgeStorage" hidden></span></button>
-    <button data-page="pairs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 7h11l-3-3M17 17H6l3 3"/></svg><span class="label">Folder pairs</span><span class="badge" id="badgePairs" hidden></span></button>
+    <button data-page="syncs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19.5 10 4 4 0 0 1 18 18z"/><path d="M10 13h6M13 10l3 3-3 3"/></svg><span class="label">Syncs</span><span class="badge" id="badgeSyncs" hidden></span></button>
     <button data-page="conflicts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3h8v6l-4 3-4-3zM8 21h8v-6l-4-3-4 3z"/></svg><span class="label">Conflicts</span><span class="badge" id="badgeConflicts" hidden></span></button>
     <button data-page="activity"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span class="label">Activity</span></button>
-    <button data-page="setup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 8.9 19.4l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 4.6 13H4a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 5.6 6.1l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 11 4.6V4a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="label">Setup</span></button>
+    <button data-page="setup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 8.9 19.4l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 4.6 13H4a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 5.6 6.1l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 11 4.6V4a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="label">Add sync</span></button>
     <div class="navgroup-title">Technical</div>
     <button data-page="support"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg><span class="label">Support</span></button>
   </nav>
@@ -130,17 +135,12 @@ dialog::backdrop { background: rgba(10, 14, 25, .45); }
     <div class="grid" id="overviewStats"></div>
   </section>
 
-  <section class="page" id="page-storage">
-    <h2>Storage</h2>
-    <p class="sub">Folders kept by the Cloud Files engine (files appear in Explorer and download when opened or kept on this device), and optional cloud-only drives.</p>
-    <div id="rootsList"></div>
+  <section class="page" id="page-syncs">
+    <div class="pagehead"><div><h2>Syncs</h2>
+      <p class="sub">Every folder this PC syncs with pCloud. Pause holds a sync without losing its progress; Stop removes it and never deletes files on this PC or in pCloud.</p></div>
+      <button class="btn primary" id="addSync">Add sync</button></div>
+    <div id="syncsList"></div>
     <div id="mountsList"></div>
-  </section>
-
-  <section class="page" id="page-pairs">
-    <h2>Folder pairs</h2>
-    <p class="sub">Ordinary local folders synced with a pCloud folder, including the full mirror. A first sync always waits for your preview and approval.</p>
-    <div id="pairsList"></div>
   </section>
 
   <section class="page" id="page-conflicts">
@@ -158,8 +158,8 @@ dialog::backdrop { background: rgba(10, 14, 25, .45); }
   </section>
 
   <section class="page" id="page-setup">
-    <h2>Setup</h2>
-    <p class="sub">Choose how this PC keeps your pCloud files. Saving restarts the agent's sync components; nothing is downloaded, uploaded or deleted until you approve the first sync.</p>
+    <h2>Add sync</h2>
+    <p class="sub">Add a folder for this PC to keep in sync with pCloud. Your other syncs stay as they are. Saving restarts the agent's sync components; a full mirror downloads or uploads nothing until you approve its first sync.</p>
     <div class="steps" id="wizSteps"><span>1 This PC</span><span>2 Storage mode</span><span>3 Location</span><span>4 Review</span></div>
     <div class="card" id="wizBody"></div>
     <div class="actions"><button class="btn" id="wizBack">Back</button><button class="btn primary" id="wizNext">Next</button></div>
@@ -223,6 +223,7 @@ $("themeToggle").onclick = () => { const t = document.documentElement.dataset.th
 if (store.get("pcs-nav") === "collapsed") $("nav").classList.add("collapsed");
 $("navToggle").onclick = () => { const n = $("nav"); n.classList.toggle("collapsed"); store.set("pcs-nav", n.classList.contains("collapsed") ? "collapsed" : "open"); };
 function show(page) {
+  if (page === "storage" || page === "pairs") page = "syncs"; // pages before the Syncs list
   document.querySelectorAll("nav button").forEach(b => b.classList.toggle("active", b.dataset.page === page));
   document.querySelectorAll("section.page").forEach(s => s.classList.toggle("active", s.id === "page-" + page));
   store.set("pcs-page", page);
@@ -248,7 +249,7 @@ const justUpdated = location.hash === "#updated"; // the tray's updatedTab
 let autoCheck = justUpdated;
 async function refresh() {
   try { status = await call("status"); } catch (e) { status = null; }
-  renderHeader(); renderOverview(); renderStorage(); renderPairs(); renderSupport(); renderUpdate();
+  renderHeader(); renderOverview(); renderSyncs(); renderSupport(); renderUpdate();
   // Opened by the tray right after an update: confirm with a fresh check once the agent answers.
   if (autoCheck && status) { autoCheck = false; $("checkUpdate").click(); }
 }
@@ -258,7 +259,7 @@ function renderHeader() {
   $("stateText").textContent = label; $("stateDot").style.background = color;
   const heldRoots = (status.roots || []).filter(r => r.deletes_blocked || r.state === "attention" || r.state === "refused").length;
   const heldPairs = (status.pairs || []).filter(p => ["attention","needs-init","refused","root-missing"].includes(p.state)).length;
-  setBadge("badgeStorage", heldRoots); setBadge("badgePairs", heldPairs);
+  setBadge("badgeSyncs", heldRoots + heldPairs);
 }
 function setBadge(id, n) { const b = $(id); b.hidden = !n; b.textContent = n; }
 function renderOverview() {
@@ -279,55 +280,83 @@ function renderOverview() {
     [files.toLocaleString(), "Files tracked"], [last ? fmtTime(last) : "never", "Last sync", true],
   ].map(([n, l, small]) => `<div class="stat"><div class="n${small ? " small" : ""}">${esc(n)}</div><div class="l">${esc(l)}</div></div>`).join("");
 }
-function renderStorage() {
-  const roots = status?.roots || [];
-  $("rootsList").innerHTML = roots.length ? roots.map(r => `<div class="card">
-    <h3>${esc(r.name)} <span class="state ${itemState(r.state)}">${esc(r.state)}</span></h3>
+// Syncs list (ADR-0014): every Cloud Files folder and folder pair, with Pause/Resume and Stop.
+const syncActions = (kind, name, paused, stoppable = true) => `<span class="actions">
+  <button class="btn" data-pause="${esc(name)}" data-kind="${kind}" data-paused="${paused ? "" : "1"}">${paused ? "Resume" : "Pause"}</button>
+  ${stoppable ? `<button class="btn danger" data-stop="${esc(name)}" data-kind="${kind}">Stop</button>` : ""}</span>`;
+const shownState = (x) => x.paused && !["attention", "refused", "needs-init", "root-missing"].includes(x.state) ? "paused" : x.state;
+const cloudPath = r => { const i = (r || "").indexOf(":"); const p = i >= 0 ? r.slice(i + 1) : r; return p ? "/" + p : "Whole pCloud account"; };
+function rootCard(r) {
+  const st = shownState(r);
+  return `<div class="card">
+    <h3>${esc(r.name)} <span class="state ${itemState(st)}">${esc(st)}</span><span class="kind">Cloud Files · ${r.mode === "hybrid" ? "hybrid" : "on demand"}</span>${syncActions("root", r.name, r.paused)}</h3>
     <table><tbody>
-      <tr><td class="muted">Folder</td><td class="mono">${esc(r.local)}</td></tr>
-      ${r.letter ? `<tr><td class="muted">Drive letter</td><td>${esc(r.letter)}:</td></tr>` : ""}
-      <tr><td class="muted">Files tracked</td><td>${(r.tracked_files || 0).toLocaleString()} · ${r.pending_count || 0} pending</td></tr>
+      <tr><td class="muted">This PC</td><td class="mono">${esc(r.local)}${r.letter ? ` · drive ${esc(r.letter)}:` : ""}</td></tr>
+      <tr><td class="muted">pCloud</td><td class="mono">${esc(cloudPath(r.remote))}</td></tr>
+      <tr><td class="muted">Files tracked</td><td>${(r.tracked_files || 0).toLocaleString()} · ${r.pending_count || 0} pending${r.writes_waiting ? ` · ${r.writes_waiting} waiting to upload` : ""}</td></tr>
       <tr><td class="muted">Last sync</td><td>${fmtTime(r.last_sync)}</td></tr>
       ${r.error ? `<tr><td class="muted">Problem</td><td class="err">${esc(r.error)}</td></tr>` : ""}
     </tbody></table>
+    ${r.paused ? `<div class="banner paused"><b>Paused${r.paused_since ? " since " + esc(fmtTime(r.paused_since)) : ""}.</b> Files still open as usual. Changes on this PC wait here and go to pCloud when you resume; changes from pCloud still appear.</div>` : ""}
     ${r.deletes_blocked ? `<div class="banner bad"><b>Deletions held for review.</b> ${esc(r.deletes_blocked.reason)}<br>
       ${r.deletes_blocked.local} on this PC, ${r.deletes_blocked.remote} in pCloud. Deleted cloud files go to pCloud's trash.
       <div class="actions" style="margin-top:8px"><button class="btn danger" data-approve-root="${esc(r.name)}" data-l="${r.deletes_blocked.local}" data-r="${r.deletes_blocked.remote}">Approve these deletions</button></div></div>` : ""}
     <div class="actions" style="margin-top:8px"><button class="btn" data-open="${esc(r.letter ? r.letter + ":\\" : r.local)}">Open folder</button>
       <button class="btn" data-policy="${esc(r.name)}">Check folder policies</button></div>
-    <div id="policy-${esc(r.name)}"></div></div>`).join("") : `<div class="card muted">No Cloud Files folders on this PC. Use Setup to add one.</div>`;
-  const mounts = status?.mounts || [];
-  $("mountsList").innerHTML = mounts.length ? `<div class="card"><h3>Cloud-only drives</h3><table><thead><tr><th>Name</th><th>Drive</th><th>State</th><th></th></tr></thead><tbody>` +
-    mounts.map(m => `<tr><td>${esc(m.name)}</td><td>${esc(m.letter)}:</td><td class="${itemState(m.state)}">${esc(m.state)}${m.error ? `<div class="err">${esc(m.error)}</div>` : ""}</td><td><button class="btn" data-open="${esc(m.letter)}:\\">Open</button></td></tr>`).join("") + `</tbody></table></div>` : "";
+    <div id="policy-${esc(r.name)}"></div></div>`;
 }
-function renderPairs() {
-  const pairs = status?.pairs || [];
-  $("pairsList").innerHTML = pairs.length ? pairs.map(p => {
-    const pv = p.preview;
-    const needsInit = p.state === "needs-init";
-    return `<div class="card"><h3>${esc(p.name)} <span class="state ${itemState(p.state)}">${esc(p.state)}</span><span class="muted" style="font-weight:400">${esc(p.mode)}</span></h3>
+function pairCard(p) {
+  const pv = p.preview, st = shownState(p);
+  const needsInit = p.state === "needs-init";
+  const kind = p.name === "mirror" ? "Full mirror" : "Folder pair · " + p.mode;
+  return `<div class="card"><h3>${esc(p.name)} <span class="state ${itemState(st)}">${esc(st)}</span><span class="kind">${esc(kind)}</span>${syncActions("pair", p.name, p.paused)}</h3>
     <table><tbody>
       <tr><td class="muted">This PC</td><td class="mono">${esc(p.local)}</td></tr>
-      <tr><td class="muted">pCloud</td><td class="mono">${esc(p.remote)}</td></tr>
+      <tr><td class="muted">pCloud</td><td class="mono">${esc(cloudPath(p.remote))}</td></tr>
       <tr><td class="muted">Last run</td><td>${fmtTime(p.last_run)} ${p.last_outcome ? `· ${esc(p.last_outcome)}` : ""}</td></tr>
-      ${p.next_run && !p.next_run.startsWith("0001") ? `<tr><td class="muted">Next run</td><td>${fmtTime(p.next_run)}</td></tr>` : ""}
+      ${p.next_run && !p.next_run.startsWith("0001") && !p.paused ? `<tr><td class="muted">Next run</td><td>${fmtTime(p.next_run)}</td></tr>` : ""}
       ${p.error ? `<tr><td class="muted">Problem</td><td class="err">${esc(p.error)}</td></tr>` : ""}
       ${p.last_detail && p.last_outcome !== "ok" ? `<tr><td class="muted">Details</td><td class="mono">${esc(p.last_detail)}</td></tr>` : ""}
     </tbody></table>
+    ${p.paused ? `<div class="banner paused"><b>Paused${p.paused_since ? " since " + esc(fmtTime(p.paused_since)) : ""}.</b> Nothing syncs in either direction until you resume. The sync's history is kept, so resuming only catches up on what changed.${p.state === "running" ? " The run that was already going finishes first." : ""}</div>` : ""}
     ${needsInit ? `<div class="banner"><b>First sync waits for you.</b> Preview compares both sides without changing anything.
       ${pv ? `<br>Identical: ${pv.Same} · different: ${pv.Differ} (both versions will be kept) · only on this PC: ${pv.OnlyLocal} (will upload) · only in pCloud: ${pv.OnlyRemote} (will download)${pv.Errors ? ` · unreadable: ${pv.Errors}` : ""}` : ""}</div>` : ""}
     ${p.state === "attention" ? `<div class="banner bad"><b>Stopped for safety.</b> A large deletion or a change to every file was detected. Review the folders, then approve to continue.</div>` : ""}
     <div class="actions" style="margin-top:8px">
       <button class="btn" data-open="${esc(p.local)}">Open folder</button>
-      ${p.state === "refused" ? "" : `<button class="btn" data-pair="${esc(p.name)}" data-op="run" ${needsInit ? "disabled" : ""}>Sync now</button>`}
+      ${p.state === "refused" ? "" : `<button class="btn" data-pair="${esc(p.name)}" data-op="run" ${needsInit || p.paused ? "disabled" : ""}>Sync now</button>`}
       ${needsInit ? `<button class="btn" data-pair="${esc(p.name)}" data-op="preview">Preview first sync</button>
-        <button class="btn primary" data-pair="${esc(p.name)}" data-op="init" ${pv ? "" : "disabled"}>Start first sync</button>` : ""}
-      ${p.state === "attention" ? `<button class="btn danger" data-pair="${esc(p.name)}" data-op="approve">Approve and continue</button>` : ""}
-    </div></div>`; }).join("") : `<div class="card muted">No folder pairs. Use Setup to add the full mirror or a folder pair.</div>`;
+        <button class="btn primary" data-pair="${esc(p.name)}" data-op="init" ${pv && !p.paused ? "" : "disabled"}>Start first sync</button>` : ""}
+      ${p.state === "attention" ? `<button class="btn danger" data-pair="${esc(p.name)}" data-op="approve" ${p.paused ? "disabled" : ""}>Approve and continue</button>` : ""}
+    </div></div>`;
+}
+function renderSyncs() {
+  const roots = status?.roots || [], pairs = status?.pairs || [];
+  // The full mirror first, then everything else by name.
+  const items = [...pairs.map(p => ["pair", p]), ...roots.map(r => ["root", r])]
+    .sort((a, b) => (b[1].name === "mirror" && b[0] === "pair") - (a[1].name === "mirror" && a[0] === "pair") || a[1].name.localeCompare(b[1].name));
+  $("syncsList").innerHTML = items.length ? items.map(([k, x]) => k === "pair" ? pairCard(x) : rootCard(x)).join("")
+    : `<div class="card muted">${status ? "Nothing syncs on this PC yet. Use Add sync to choose a folder." : "The agent is not running."}</div>`;
+  const mounts = status?.mounts || [];
+  $("mountsList").innerHTML = mounts.length ? `<div class="card"><h3>Cloud-only drives</h3><table><thead><tr><th>Name</th><th>Drive</th><th>State</th><th></th></tr></thead><tbody>` +
+    mounts.map(m => `<tr><td>${esc(m.name)}</td><td>${esc(m.letter)}:</td><td class="${itemState(m.state)}">${esc(m.state)}${m.error ? `<div class="err">${esc(m.error)}</div>` : ""}</td><td><button class="btn" data-open="${esc(m.letter)}:\\">Open</button></td></tr>`).join("") + `</tbody></table></div>` : "";
+}
+$("addSync").onclick = () => { wiz.reset(); show("setup"); };
+async function stopSync(kind, name) {
+  const x = ((kind === "root" ? status?.roots : status?.pairs) || []).find(i => i.name === name) || {};
+  const letter = x.letter ? ` Drive ${x.letter}: is removed.` : "";
+  const body = kind === "root"
+    ? `Files you downloaded stay in ${x.local} as ordinary files. Files that were only in pCloud disappear from that folder but stay in pCloud. Nothing is deleted from pCloud.${letter} If changes are still waiting to upload, Stratus asks you to wait.`
+    : `Nothing is deleted: your files stay in ${x.local} and in pCloud.${letter} Adding it again later starts with a new first sync (preview and approval).`;
+  if (await confirmBox(`Stop syncing "${name}"?`, body, "Stop sync"))
+    act(() => call("sync-remove", { kind, name, confirm: true }), `"${name}" stopped. The agent is applying the change.`);
 }
 document.body.addEventListener("click", async ev => {
   const b = ev.target.closest("button"); if (!b) return;
   if (b.dataset.open) return act(() => window.pcsOpen(b.dataset.open));
+  if (b.dataset.pause) { const paused = !!b.dataset.paused, name = b.dataset.pause;
+    return act(() => call("sync-pause", { kind: b.dataset.kind, name, paused }), paused ? `"${name}" paused.` : `"${name}" resumed.`); }
+  if (b.dataset.stop) return stopSync(b.dataset.kind, b.dataset.stop);
   if (b.dataset.approveRoot) {
     const ok = await confirmBox("Approve deletions?", `${b.dataset.l} file(s) will be removed from this PC and ${b.dataset.r} from pCloud (to pCloud's trash) for "${b.dataset.approveRoot}". Only these counts are approved, once.`, "Approve");
     if (ok) act(() => call("approve-deletes", { root: b.dataset.approveRoot, local: +b.dataset.l, remote: +b.dataset.r }), "Approved; the next pass applies it.");
@@ -438,14 +467,33 @@ async function signIn() {
 
 // Setup wizard. It only edits settings; first syncs still wait for approval.
 const wiz = {
-  step: 0, inv: null, current: {}, choice: { mode: "mirror", folder: "", letter: "L", cloud: "", mark: false, folderAuto: true }, browse: null,
+  step: 0, inv: null, current: {}, choice: null, browse: null,
+  reset() { this.step = 0; this.browse = null; this.choice = { mode: "", folder: "", letter: "L", cloud: "", mark: false, folderAuto: true }; },
+  // e.g. D:\pCloud Photos for /Photos; never a folder another sync already uses.
+  defaultFolder() {
+    const leaf = this.choice.cloud ? this.choice.cloud.split("/").pop() : "";
+    const base = (this.drive || "D:\\") + (this.choice.mode === "mirror" ? "pCloud Mirror" : "pCloud") + (leaf ? " " + leaf : "");
+    const used = new Set([...(this.current?.roots || []), ...(this.current?.pairs || [])].map(x => (x.local || "").toLowerCase()));
+    let f = base, i = 2; while (used.has(f.toLowerCase())) f = base + " " + i++;
+    return f;
+  },
+  hasMirror() { return (this.current?.pairs || []).some(p => p.name === "mirror"); },
+  // A unique name for a new Cloud Files folder, from its local folder name.
+  rootName() {
+    const base = (this.choice.folder.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "cloud").replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase() || "cloud";
+    const used = new Set([...(this.current?.roots || []), ...(this.current?.pairs || [])].map(x => (x.name || "").toLowerCase()));
+    let n = base, i = 2; while (used.has(n)) n = base + "-" + i++;
+    return n;
+  },
   async render() {
     document.querySelectorAll("#wizSteps span").forEach((s, i) => s.classList.toggle("on", i === this.step));
     $("wizBack").disabled = this.step === 0;
     $("wizNext").textContent = this.step === 3 ? "Save and apply" : "Next";
     const body = $("wizBody");
+    if (!this.choice) this.reset();
     if (this.step === 0) {
       try { this.inv = await call("inventory"); this.current = await call("settings-get") || {}; } catch (e) { body.innerHTML = `<p class="err">${esc(e.message || e)}</p>`; return; }
+      if (!this.choice.mode) this.choice.mode = this.hasMirror() ? "hybrid" : "mirror";
       const d = this.inv.drives.filter(x => x.type === "fixed" || x.type === "removable" || x.type === "official-pcloud");
       body.innerHTML = `<h3>This PC</h3>
         <p>${this.inv.official_client_running ? "The official pCloud app is running." : "The official pCloud app is not running."}
@@ -454,8 +502,12 @@ const wiz = {
         <p class="help">Your library is about 350 GB. A full mirror needs that much free space plus room to grow.</p>`;
     } else if (this.step === 1) {
       const opt = (v, t, d) => `<label class="radio"><input type="radio" name="mode" value="${v}" ${this.choice.mode === v ? "checked" : ""}><span><b>${t}</b><span class="muted">${d}</span></span></label>`;
-      body.innerHTML = `<h3>How should this PC keep your files?</h3>` +
-        opt("mirror", "Full mirror", "Every file is stored on this PC as an ordinary file and works like a local drive, even with the agent stopped. Needs about 350 GB.") +
+      const mirror = this.hasMirror();
+      if (mirror && this.choice.mode === "mirror") this.choice.mode = "hybrid";
+      body.innerHTML = `<h3>How should this PC keep this folder?</h3>
+        <p class="help">Each sync needs its own folder in pCloud: two syncs can't share files, and a sync of your whole pCloud account can't sit next to any other sync.</p>` +
+        (mirror ? `<label class="radio"><input type="radio" name="mode" value="mirror" disabled><span><b>Full mirror</b><span class="muted">This PC already has a full mirror. Stop it on the Syncs page to choose another.</span></span></label>`
+          : opt("mirror", "Full mirror", "Every file is stored on this PC as an ordinary file and works like a local drive, even with the agent stopped. Needs as much space as the pCloud folder holds.")) +
         opt("hybrid", "Hybrid", "All files are visible; folders you choose are kept on this PC, the rest download when opened.") +
         opt("ondemand", "On demand", "All files are visible and download when opened. Uses the least disk space.");
       body.querySelectorAll("input[name=mode]").forEach(r => r.onchange = () => this.choice.mode = r.value);
@@ -463,7 +515,8 @@ const wiz = {
       const free = this.inv?.free_letters || [];
       if (this.choice.letter && !free.includes(this.choice.letter)) this.choice.letter = free.includes("L") ? "L" : (free[0] || "");
       const big = (this.inv?.drives || []).filter(x => x.type === "fixed" && x.letter !== "P").sort((a, b) => b.free_bytes - a.free_bytes)[0];
-      if (this.choice.folderAuto || !this.choice.folder) this.choice.folder = (big ? big.letter + ":\\" : "D:\\") + (this.choice.mode === "mirror" ? "pCloud Mirror" : "pCloud");
+      this.drive = big ? big.letter + ":\\" : "D:\\";
+      if (this.choice.folderAuto || !this.choice.folder) this.choice.folder = this.defaultFolder();
       const cloudLabel = this.choice.cloud ? "/" + this.choice.cloud : "Whole pCloud account";
       body.innerHTML = `<h3>Location</h3>
         <label class="field" for="wizCloud">Folder in pCloud</label><p class="help">Only this folder and what's inside it syncs. Start with a test folder before choosing your whole account.</p>
@@ -489,8 +542,8 @@ const wiz = {
       const next = this.build(); const chk = await call("settings-check", next);
       body.innerHTML = `<h3>Review</h3><p>${this.choice.mode === "mirror" ? `Full mirror of ${this.choice.cloud ? `<span class="mono">/${esc(this.choice.cloud)}</span>` : "your whole pCloud account"} in <span class="mono">${esc(this.choice.folder)}</span>, ${this.choice.letter ? `drive ${esc(this.choice.letter)}:` : "no drive letter"}.` : `${this.choice.mode === "hybrid" ? "Hybrid" : "On-demand"} copy of ${this.choice.cloud ? `<span class="mono">/${esc(this.choice.cloud)}</span>` : "your whole pCloud account"} in <span class="mono">${esc(this.choice.folder)}</span>, ${this.choice.letter ? `drive ${esc(this.choice.letter)}:` : "no drive letter"}.`}</p>
         <p>${this.current?.lease_root_id === undefined ? `This also creates a small hidden folder <span class="mono">/.pcs</span> at the top of your pCloud account so your PCs take turns writing to pCloud. It holds no files.` : `Your PCs take turns writing to pCloud using the existing hidden <span class="mono">/.pcs</span> folder.`}</p>
-        <p class="help">After saving, ${this.choice.mode === "mirror" ? "open Folder pairs, preview the first sync and start it when the numbers look right." : `the marker file is created in pCloud and the folder appears in Explorer within a minute.`}</p>
-        ${chk.ok ? `<p class="s-ok">These settings are valid.</p>` : `<p class="err">${esc(JSON.stringify({ roots: chk.roots, pairs: chk.pairs, mounts: chk.mounts, general: chk.general }, null, 2))}</p>`}`;
+        <p class="help">Your other syncs keep running. After saving, ${this.choice.mode === "mirror" ? "preview the first sync on the Syncs page and start it when the numbers look right." : `the marker file is created in pCloud and the folder appears in Explorer within a minute.`}</p>
+        ${chk.ok ? `<p class="s-ok">Ready to add.</p>` : `<p class="err">This sync can't be added yet:</p><ul class="reasons err">${checkProblems(chk).map(m => `<li>${esc(m)}</li>`).join("")}</ul>`}`;
       this.lastCheck = chk;
     }
   },
@@ -513,17 +566,19 @@ const wiz = {
     el.querySelector("[data-cp-use]").onclick = () => {
       this.choice.cloud = path; this.closeBrowse();
       $("wizCloud").value = path ? "/" + path : "Whole pCloud account";
+      if (this.choice.folderAuto) { this.choice.folder = this.defaultFolder(); $("wizFolder").value = this.choice.folder; }
     };
   },
+  // Adds the new sync to the current settings; existing syncs are never replaced (ADR-0014).
   build() {
     const s = JSON.parse(JSON.stringify(this.current || {}));
     s.remote = s.remote || "pcs";
     if (this.choice.mode === "mirror") {
-      s.pairs = (s.pairs || []).filter(p => p.name !== "mirror");
+      s.pairs = s.pairs || [];
       s.pairs.push({ name: "mirror", local: this.choice.folder, remote: s.remote + ":" + this.choice.cloud, mode: "two-way", letter: this.choice.letter });
     } else {
-      s.roots = (s.roots || []).filter(r => r.name !== "main");
-      const root = { name: "main", remote: s.remote + ":" + this.choice.cloud, local: this.choice.folder, letter: this.choice.letter };
+      s.roots = s.roots || [];
+      const root = { name: this.rootName(), remote: s.remote + ":" + this.choice.cloud, local: this.choice.folder, letter: this.choice.letter };
       if (this.choice.mode === "ondemand") root.policies = [];
       s.roots.push(root);
     }
@@ -541,9 +596,17 @@ $("wizNext").onclick = async () => {
   if (!wiz.lastCheck?.ok) { toast("Fix the problems listed above first."); return; }
   act(async () => {
     if (wiz.choice.mode !== "mirror") await call("remote-mark", { path: wiz.choice.cloud, confirm: true });
-    return call("settings-save", wiz.build());
-  }, "Saved; the agent is applying the new settings.");
+    await call("settings-save", wiz.build());
+    wiz.reset(); show("syncs");
+  }, "Added. The agent is starting the new sync.");
 };
+// Settings-check results as plain sentences.
+function checkProblems(chk) {
+  const out = [];
+  const label = { roots: "Cloud Files folder", pairs: "Sync", mounts: "Cloud drive" };
+  for (const k of ["roots", "pairs", "mounts"]) for (const [n, m] of Object.entries(chk[k] || {})) out.push(`${label[k]} "${n}": ${m}`);
+  return out.concat(chk.general || []);
+}
 $("rawLoad").onclick = async () => { try { $("rawSettings").value = JSON.stringify(await call("settings-get"), null, 2); $("rawResult").textContent = ""; } catch (e) { $("rawResult").textContent = e.message || e; } };
 $("rawCheck").onclick = async () => { try { const c = await call("settings-check", JSON.parse($("rawSettings").value)); $("rawResult").textContent = c.ok ? "Valid." : JSON.stringify(c, null, 2); } catch (e) { $("rawResult").textContent = e.message || e; } };
 $("rawSave").onclick = async () => { try { await call("settings-save", JSON.parse($("rawSettings").value)); $("rawResult").textContent = "Saved; the agent is applying the new settings."; } catch (e) { $("rawResult").textContent = e.message || e; } };

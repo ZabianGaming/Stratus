@@ -102,12 +102,20 @@ func remoteContains(a, b string) bool {
 	return ap == "" || bp == ap || strings.HasPrefix(bp, ap+"/")
 }
 
+// RemoteOverlaps reports whether two remote scopes are the same or nested.
+func RemoteOverlaps(a, b string) bool { return remoteContains(a, b) || remoteContains(b, a) }
+
 // Validate returns an error message per pair name for unsafe pairs.
 func Validate(pairs []Pair, roots []RootScope) map[string]string {
 	errs := map[string][]string{}
 	add := func(n, m string) { errs[n] = append(errs[n], m) }
 	canon := map[string]string{}
+	seen := map[string]bool{}
 	for _, p := range pairs {
+		if seen[strings.ToLower(p.Name)] {
+			add(p.Name, "another folder pair has the same name")
+		}
+		seen[strings.ToLower(p.Name)] = true
 		switch p.Mode {
 		case TwoWay, Upload, Download, Backup:
 		case Mirror:

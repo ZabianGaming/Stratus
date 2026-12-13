@@ -22,6 +22,7 @@
 | Explorer | Notification churn and scroll stability (Process Monitor/ETW) | Bench PC |
 | Security | Secret redaction scan of logs and process command lines, pipe ACLs, rc auth, config ACLs | CI + local |
 | Soak | 7 days, then a 30-day pilot; leaks, recovery counts | Pilot PC |
+| Syncs list (ADR-0014) | Letter record and cleanup, pause persistence and enforcement, gate pause, Stop for pairs and roots, removal retry, overlap and duplicate names; real-CFAPI detach (`internal/ondemand/TestStoppedRootDetachKeepsDownloadsAndRemovesPlaceholders`) | CI + local |
 
 ## Pass rules
 - No silent loss: every byte-distinct version that existed before a scenario exists

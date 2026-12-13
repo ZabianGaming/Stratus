@@ -106,6 +106,16 @@ upgrade/rollback history continuity; Dependabot; offline backup signing key; fai
 watchdog. Release path: `v0.1.0-rc1` (pre-release, installed once by the owner) → `v0.1.0`,
 which rc1 must pick up through the real GitHub update path. Open: the small-folder pilot.
 
+## Syncs list, Pause/Resume, Stop (ADR-0014)
+**Built on branch `syncs-list` (2026-12-13).** One Syncs page; Add sync adds; one full mirror
+plus any number of non-overlapping Cloud Files folders and folder pairs; Pause/Resume per
+sync (pairs skip runs, Cloud Files folders hold uploads at the write gate); Stop without
+deleting (pair history set aside; Cloud Files folder unregistered after the engine confirms
+nothing waits for pCloud); stale drive-letter cleanup; fork P-10 (approval vs closed gate).
+Open: the owner's hands-on check (pause, resume and stop each kind on the sandbox folder).
+Later: optionally hold changes from pCloud in a paused Cloud Files folder too (fork change),
+and a timed pause ("for 1 hour").
+
 ## v0.2.0 — Change-feed checks (before the 365 GB library)
 Today every check runs a full bisync, which downloads the complete remote listing: at
 85k files, an estimated tens of MB per check, 288 checks a day, per PC (hundreds of GB a

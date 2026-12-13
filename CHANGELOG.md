@@ -42,6 +42,26 @@ try it on a small or test folder first.
   updates by itself, confirming the new version.
 - Updates card (#8): an available update shows its size, a one-line summary, **Install
   update** and **See what's new** (opens the release on GitHub) instead of the full notes.
+- **Syncs list (ADR-0014).** The dashboard's Storage and Folder pairs pages are now one
+  **Syncs** page. Each sync has **Pause/Resume** and **Stop**; **Add sync** adds a sync
+  instead of replacing the current one. One full mirror plus any number of Cloud Files folders
+  and folder pairs, as long as no two share files on this PC or in pCloud.
+- **Pause** holds a sync without losing its progress and survives restarts. A paused full
+  mirror or folder pair runs nothing until resumed, then catches up with one ordinary run. A
+  paused Cloud Files folder still opens files, keeps changes made on this PC waiting and
+  still shows changes from pCloud. The tray shows a slate badge while anything is paused.
+- **Stop** removes one sync and never deletes files. A full mirror or folder pair keeps its
+  files on this PC and in pCloud; adding it again starts with a new first sync. A Cloud Files
+  folder keeps the files you downloaded as ordinary files; cloud-only files leave that folder
+  but stay in pCloud. Stop waits until nothing is left to upload.
+- Fixed: the drive letter of a replaced or removed sync stayed on the PC until sign-out. The
+  agent now removes letters it mapped that no sync uses any more (only if they still point
+  at the old folder); the letter left by the last replaced sync is cleaned up on first start.
+- Fixed (fork P-10): approving held deletions on a Cloud Files folder never took effect while
+  PCs were taking turns writing to pCloud; the approval was used up before the deletions
+  could go out.
+- Two Cloud Files folders can no longer use overlapping pCloud folders, and duplicate sync
+  names are refused.
 
 ## 0.1.0 development — update hardening (2026-12-12)
 - Installed copies trust a second, offline backup signing key held by the owner, so losing

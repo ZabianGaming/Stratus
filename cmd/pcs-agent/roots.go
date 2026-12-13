@@ -62,8 +62,15 @@ func validateRoots(roots []ondemand.Root) map[string]string {
 			continue
 		}
 		for j, o := range roots {
-			if i != j && (strings.HasPrefix(norm(r.Local), norm(o.Local)) || strings.HasPrefix(norm(o.Local), norm(r.Local))) {
+			switch {
+			case i == j:
+			case strings.EqualFold(r.Name, o.Name):
+				errs[r.Name] = "another Cloud Files folder has the same name"
+			case strings.HasPrefix(norm(r.Local), norm(o.Local)) || strings.HasPrefix(norm(o.Local), norm(r.Local)):
 				errs[r.Name] = fmt.Sprintf("overlaps root %q", o.Name)
+			case o.Remote != "" && pairs.RemoteOverlaps(r.Remote, o.Remote):
+				// One engine per pCloud folder (ADR-0004, ADR-0014).
+				errs[r.Name] = fmt.Sprintf("its pCloud folder overlaps root %q", o.Name)
 			}
 		}
 		if r.Letter != "" {
@@ -203,6 +210,8 @@ func (rr *rootRunner) mountStatus(cfg settings) []mountStatus {
 type rootStatus struct {
 	Name           string                   `json:"name"`
 	Local          string                   `json:"local"`
+	Remote         string                   `json:"remote"`
+	Mode           string                   `json:"mode"` // "hybrid" (has folder policies) or "on-demand"
 	Letter         string                   `json:"letter,omitempty"`
 	State          string                   `json:"state"`
 	PID            int                      `json:"pid,omitempty"`
@@ -224,7 +233,10 @@ func (rr *rootRunner) status(ctx context.Context, cfg settings) []rootStatus {
 	var out []rootStatus
 	for _, r := range cfg.Roots {
 		rr.mu.Lock()
-		s := rootStatus{Name: r.Name, Local: r.Local, Letter: rr.letters[r.Name], Error: rr.errs[r.Name]}
+		s := rootStatus{Name: r.Name, Local: r.Local, Remote: r.Remote, Mode: "on-demand", Letter: rr.letters[r.Name], Error: rr.errs[r.Name]}
+		if len(r.Policies) > 0 {
+			s.Mode = "hybrid"
+		}
 		rr.mu.Unlock()
 		s.PausedSince = rr.owner.since("root", r.Name)
 		s.Paused = !s.PausedSince.IsZero()
