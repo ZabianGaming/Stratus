@@ -70,6 +70,7 @@ own `--log-file-max-size 10M --log-file-max-backups 3`.
 | Go toolchain and modules | `go.mod`/`go.sum`, CI pins the Go version | Dependabot PRs; CI (race tests, govulncheck, licenses) must pass |
 | rclone source for pcs-rclone | tag + commit in `fork/build.sh` | Re-pin, re-run fork suite and live gates, new release |
 | rclone official binary | version + SHA-256 in `packaging/dependencies.json`, verified at build | Same as above |
+| go-winres (build tool: icon and version resources) | version in `packaging/dependencies.json`, verified by the Go checksum database | Not shipped; a broken version only affects the build |
 | WebView2 runtime | OS-managed (evergreen) | Not pinned; the dashboard uses only basic features and the agent works without it |
 | WinFsp (optional mounts) | user-installed | Mount refuses with a clear message if missing |
 | Windows Cloud Files API | OS | Engine regression suite on each Windows update via CI runner image |

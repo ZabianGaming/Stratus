@@ -84,3 +84,28 @@ func TestClosingUILeavesAgentRunning(t *testing.T) {
 		t.Fatalf("agent changed after the UI closed: pid %d -> %d", first, got)
 	}
 }
+
+func TestDashboardOpensOnlyAllowedPages(t *testing.T) {
+	ok := []string{
+		"https://my.pcloud.com/",
+		"https://github.com/ZabianGaming/Stratus/releases/tag/v0.1.1",
+		"http://127.0.0.1:53682/auth?state=abc",
+	}
+	bad := []string{
+		"https://github.com/someone/else/releases/tag/v1",
+		"https://github.com/ZabianGaming/Stratus/releases.evil.com/",
+		"https://github.com/ZabianGaming/Stratus/releases/tag/v1\" onclick",
+		"file:///C:/Windows/System32/calc.exe",
+		"https://github.com/ZabianGaming/Stratus/releases/x y",
+	}
+	for _, u := range ok {
+		if !webURLAllowed(u) {
+			t.Errorf("refused %s", u)
+		}
+	}
+	for _, u := range bad {
+		if webURLAllowed(u) {
+			t.Errorf("allowed %s", u)
+		}
+	}
+}

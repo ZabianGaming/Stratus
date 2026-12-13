@@ -8,5 +8,10 @@
   "rclone_source": {
     "tag": "v1.76.1",
     "commit": "90b51bb9bccc1df9ab0edb9524b30345315ab00b"
+  },
+  "go_winres": {
+    "module": "github.com/tc-hib/go-winres",
+    "version": "v0.3.3",
+    "sum": "h1:DQ50qlvDVhqrDOY0svTxZFZWfKWtZtfnXXHPCw6lqh0="
   }
 }

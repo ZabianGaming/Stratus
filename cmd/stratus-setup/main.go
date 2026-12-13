@@ -51,6 +51,7 @@ type UpdateResult struct {
 	Version    string    `json:"version"`
 	OK         bool      `json:"ok"`
 	RolledBack bool      `json:"rolled_back,omitempty"`
+	InApp      bool      `json:"in_app,omitempty"` // started by the agent's updater: the new tray opens the dashboard
 	Error      string    `json:"error,omitempty"`
 }
 
@@ -111,7 +112,7 @@ func run(args []string) int {
 	}
 	logf("setup " + version + " starting (update=" + fmt.Sprint(update) + ")")
 	res, err := install.Install(zr, install.Options{Layout: l, StopEverywhere: true, Log: logf})
-	out := UpdateResult{Time: time.Now(), Version: version, OK: err == nil, RolledBack: res.RolledBack}
+	out := UpdateResult{Time: time.Now(), Version: version, OK: err == nil, RolledBack: res.RolledBack, InApp: update}
 	if err != nil {
 		out.Error = err.Error()
 		logf("setup failed: " + err.Error())

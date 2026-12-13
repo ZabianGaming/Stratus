@@ -32,6 +32,17 @@ try it on a small or test folder first.
 - Not code-signed. pCloud changes reach a mirror PC on a 5-minute schedule.
 - Remaining checks before wider use: a 7-day soak and a timing test on a large real library.
 
+## Unreleased
+- Stratus logo: the tray icon is the Stratus cloud (grey when offline, not set up or
+  stopped; a green, amber or red badge for syncing, recovering and needs attention), and the
+  dashboard header, window, taskbar, Start menu entry, Apps & features and Setup use it too.
+  Source and generator: `assets/logo/`, `scripts/make-logo.py`; executables get the icon and
+  version details from `scripts/winres.sh` (build tool go-winres, pinned).
+- After an update installed from the app, the dashboard opens on Support and checks for
+  updates by itself, confirming the new version.
+- Updates card (#8): an available update shows its size, a one-line summary, **Install
+  update** and **See what's new** (opens the release on GitHub) instead of the full notes.
+
 ## 0.1.0 development — update hardening (2026-12-12)
 - Installed copies trust a second, offline backup signing key held by the owner, so losing
   the GitHub secret cannot strand them. `stratus-release pubkey` checks a saved key. The

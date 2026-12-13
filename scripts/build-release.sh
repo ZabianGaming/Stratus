@@ -4,7 +4,7 @@
 #   dist/manifest.json.sig when STRATUS_SIGNING_KEY is set (CI only).
 #   bash scripts/build-release.sh <version>     e.g. 1.0.0 or 1.0.0-rc1
 # Every external binary is pinned in packaging/dependencies.json and verified.
-# Rollback: delete dist/ and cmd/stratus-setup/payload/payload.zip.
+# Rollback: delete dist/, cmd/stratus-setup/payload/payload.zip and cmd/*/rsrc_windows_*.syso.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/goenv.sh"
 cd "$ROOT"
@@ -30,6 +30,7 @@ ZIP="$ROOT/.tools/dl/$(basename "$(json rclone.url)")"
 echo "$(json rclone.sha256)  $ZIP" | sha256sum -c --quiet - || { echo "rclone download does not match the pinned SHA-256"; rm -f "$ZIP"; exit 1; }
 go run ./scripts/unzipone "$ZIP" rclone.exe "$STAGE/rclone.exe"
 
+bash scripts/winres.sh "$VERSION"   # icon + version resources for the GUI executables
 export GOOS=windows GOARCH=amd64 CGO_ENABLED=0
 LD="-s -w -X main.version=$VERSION"
 go build -trimpath -ldflags "$LD" -o "$STAGE/pcs-agent.exe" ./cmd/pcs-agent

@@ -2,9 +2,11 @@ package main
 
 import (
 	_ "embed"
+	"encoding/base64"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"unsafe"
 
 	webview2 "github.com/jchv/go-webview2"
@@ -16,6 +18,13 @@ import (
 
 //go:embed ui/index.html
 var indexHTML string
+
+//go:embed mark/header.png
+var headerLogo []byte
+
+// iconResource is the icon group embedded by scripts/winres.sh
+// (packaging/winres/winres.json). Without it Windows shows a default icon.
+const iconResource = 1
 
 const windowTitle = "Stratus"
 
@@ -35,7 +44,7 @@ func runWindow(tab string) int {
 		AutoFocus: true,
 		DataPath:  dataDir,
 		WindowOptions: webview2.WindowOptions{
-			Title: windowTitle, Width: 1120, Height: 760, Center: true,
+			Title: windowTitle, Width: 1120, Height: 760, Center: true, IconId: iconResource,
 		},
 	})
 	if w == nil {
@@ -57,7 +66,7 @@ func runWindow(tab string) int {
 	w.Bind("pcsPickFolder", func(start string) (string, error) {
 		return pickFolder(uintptr(w.Window()), "Choose the folder on this PC", start)
 	})
-	html := lockPage(indexHTML)
+	html := lockPage(strings.Replace(indexHTML, "STRATUS_LOGO", "data:image/png;base64,"+base64.StdEncoding.EncodeToString(headerLogo), 1))
 	if tab != "" {
 		w.Init("history.replaceState(null,'','#" + jsSafe(tab) + "')")
 	}

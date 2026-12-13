@@ -10,6 +10,7 @@ APP="$ROOT/app"
 mkdir -p "$APP"
 
 bash fork/build.sh >/dev/null                                   # .tools/out/pcs-rclone.exe
+bash scripts/winres.sh >/dev/null                               # icon + version resources
 export GOOS=windows GOARCH=amd64
 go build -trimpath -o "$APP/pcs-agent.exe" ./cmd/pcs-agent
 go build -trimpath -ldflags "-H windowsgui" -o "$APP/pcs-tray.exe" ./cmd/pcs-tray
