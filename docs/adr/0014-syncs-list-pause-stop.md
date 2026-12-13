@@ -54,13 +54,17 @@ problems followed (owner report, 2026-12-13):
   history (`bisync\<name>`) is moved to `removed\<name>-<time>`, so re-adding the same pair
   always starts with a new first sync (preview + approval). Stale listings must never be
   reused: they would turn the gap into deletions.
-- **Cloud Files folders:** refused while the engine reports pending changes or held writes
-  (they would be lost to pCloud). After the core restart, with the engine stopped, the agent
-  runs `pcs-rclone ondemand unregister --detach` (fork **P-11**), which refuses if any file is
-  unsynced, turns downloaded files into ordinary files, removes the cloud-only placeholders
-  (they would be unopenable without a provider; the files remain in pCloud), and unregisters
-  the folder. A detach that fails is retried at the next start and reported; it never falls
-  back to `--force`.
+- **Cloud Files folders:** refused unless the running engine confirms that nothing waits for
+  pCloud (no pending changes, no held writes, no held deletions); a folder whose engine is not
+  running is refused unless it never registered. After the core restart, before any engine
+  starts, the agent runs the engine's `ondemand unregister --force` on the stopped folder.
+  Verified on real CFAPI (`internal/ondemand/TestStoppedRootDetachKeepsDownloadsAndRemovesPlaceholders`):
+  Windows turns downloaded files into ordinary files, removes the cloud-only placeholders
+  (they could not be opened without a provider; the files remain in pCloud), and keeps the
+  folders; the remote is not touched. `--force` only skips the engine's own unsynced check,
+  which the agent made while the engine was running. A detach that fails (for example, the
+  old engine still exiting) is retried and then kept in `removed.json` for the next start.
+  An earlier plan for a fork `--detach` option (P-11) was dropped: Windows already does it.
 
 ### Drive letters
 - The agent records every letter it maps in `letters.json` (`{letter: folder}`). At start,
@@ -81,5 +85,7 @@ problems followed (owner report, 2026-12-13):
 ## Failure behavior and rollback
 - A corrupt `paused.json` reads as "nothing paused" and is reported; syncing continues as before.
 - A corrupt `letters.json` means no letter is removed (fail closed).
+- A file edited in the second between Stop's check and the engine stopping is not lost: it
+  stays on this PC as an ordinary file; only its upload to pCloud is missed.
 - Rollback: the previous version ignores `paused.json`, `letters.json` and `removed.json`;
   roots then run without `--write-gate` as before.

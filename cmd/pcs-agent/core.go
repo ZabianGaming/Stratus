@@ -103,6 +103,9 @@ func core() int {
 			rec.Record("letter-remove-failed", l, err.Error())
 		}
 	}
+	if damaged == nil {
+		finishRemovals(ctx, cfg, rec) // Stop: detach removed folders before any engine starts
+	}
 	owner := openPauseBook(home())
 	if owner.err != nil {
 		rec.Record("pause-state-unreadable", "", owner.err.Error())
@@ -168,6 +171,9 @@ func core() int {
 		},
 		"update-install": func(p json.RawMessage) (any, error) { return up.install(ctx, p, pm) },
 		"sync-pause":     func(p json.RawMessage) (any, error) { return syncPause(p, roots, pm) },
+		"sync-remove": func(p json.RawMessage) (any, error) {
+			return syncRemove(ctx, p, roots, owner, rec, restartCore)
+		},
 	})
 	if err != nil {
 		rec.Record("ipc-error", "", err.Error())

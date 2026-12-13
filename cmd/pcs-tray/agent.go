@@ -22,6 +22,7 @@ var allowed = map[string]bool{
 	"pair": true, "approve-deletes": true, "policy-report": true,
 	"login-start": true, "login-status": true, "login-cancel": true, "logout": true,
 	"remote-folders": true, "remote-mark": true, "update-check": true, "update-install": true,
+	"sync-pause": true, "sync-remove": true,
 }
 
 func agentCall(method string, params json.RawMessage) (json.RawMessage, error) {
