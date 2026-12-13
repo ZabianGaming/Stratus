@@ -137,6 +137,16 @@ func (e *Engine) exceeds(n, total int) bool {
 
 // guardActions returns the actions allowed to run and the held ones.
 func (e *Engine) guardActions(ctx context.Context, actions []Action) (allowed, held []Action, err error) {
+	return e.guardActionsGate(ctx, actions, e.writesAllowed())
+}
+
+// guardActionsGate is guardActions for a known write-gate state. pcs P-10: an
+// approval is used up only by the pass that can apply it. While the gate holds
+// remote writes, approved remote deletions wait at the gate instead, and the
+// approval stays for the pass that runs once the gate opens. Before this, the
+// closed-gate pass used the approval up and the next pass held the same
+// deletions again, so an approval could never take effect.
+func (e *Engine) guardActionsGate(ctx context.Context, actions []Action, gateOpen bool) (allowed, held []Action, err error) {
 	var dl, dr int
 	for _, a := range actions {
 		if a.DeleteBase {
@@ -163,7 +173,7 @@ func (e *Engine) guardActions(ctx context.Context, actions []Action) (allowed, h
 	}
 	e.approval.mu.Lock()
 	approved := e.approval.set && dl <= e.approval.local && dr <= e.approval.remote
-	if approved {
+	if approved && (dr == 0 || gateOpen) {
 		e.approval.set = false
 	}
 	e.approval.mu.Unlock()

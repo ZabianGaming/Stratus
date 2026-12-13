@@ -69,3 +69,34 @@ func TestWriteGateDisabledByDefault(t *testing.T) {
 	_, err := os.Stat(filepath.Join(r.remoteDir, "free.txt"))
 	assert.NoError(t, err)
 }
+
+// pcs P-10: an approval given while the gate is closed must still apply once
+// the gate opens. Before the fix the closed-gate pass used the approval up and
+// the open-gate pass held the same deletions again, forever.
+func TestApprovedDeletesWaitForGateAndStillApply(t *testing.T) {
+	r := newSafetyRig(t, func(c *Config) { c.WriteGate = true })
+	for i := 0; i < 20; i++ {
+		r.plat.deleteLocalEntry(fmt.Sprintf("f%02d.txt", i))
+	}
+	_ = r.eng.SyncOnce(r.ctx)
+	b := r.eng.Status().DeletesBlocked
+	require.NotNil(t, b)
+	r.eng.ApproveDeletes(b.Local, b.Remote)
+
+	_ = r.eng.SyncOnce(r.ctx) // gate still closed
+	assert.Equal(t, safetyFiles, r.remoteCount(t), "remote delete with the gate closed")
+	assert.Nil(t, r.eng.Status().DeletesBlocked, "approved deletions held again")
+	assert.Equal(t, 20, r.eng.Status().WritesWaiting)
+
+	require.NoError(t, r.eng.SetWriteGate(true))
+	require.NoError(t, r.eng.SyncOnce(r.ctx))
+	assert.Nil(t, r.eng.Status().DeletesBlocked, "approval lost while the gate was closed")
+	assert.Equal(t, safetyFiles-20, r.remoteCount(t))
+
+	// Used up: the same count again needs a new approval.
+	for i := 20; i < 40; i++ {
+		r.plat.deleteLocalEntry(fmt.Sprintf("f%02d.txt", i))
+	}
+	_ = r.eng.SyncOnce(r.ctx)
+	assert.Equal(t, safetyFiles-20, r.remoteCount(t), "approval applied twice")
+}

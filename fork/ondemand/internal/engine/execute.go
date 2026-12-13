@@ -18,14 +18,15 @@ import (
 )
 
 func (e *Engine) executeActions(ctx context.Context, rootID string, actions []Action, respectBackoff bool) (map[string]bool, map[string]bool, error) {
-	allowed, held, gerr := e.guardActions(ctx, actions)
+	open := e.writesAllowed() // one reading for the guard and the gate (pcs P-10)
+	allowed, held, gerr := e.guardActionsGate(ctx, actions, open)
 	if gerr != nil {
 		fs.Errorf(nil, "ondemand: pass aborted, nothing changed: %v", gerr)
 		e.status.recordError("safety", "", gerr)
 		e.noteRootUnavailable(gerr)
 		return map[string]bool{}, map[string]bool{}, gerr
 	}
-	allowed, waiting := e.gateActions(allowed)
+	allowed, waiting := e.splitGated(allowed, open)
 	touched, failed, passErr := e.executeAllowedActions(ctx, rootID, allowed, respectBackoff)
 	for _, a := range waiting {
 		// Gated writes are retried when the gate opens (pcs P-08); like held

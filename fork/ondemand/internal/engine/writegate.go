@@ -73,7 +73,13 @@ func writesRemote(a Action) bool {
 
 // gateActions splits out remote writes while the gate is closed.
 func (e *Engine) gateActions(actions []Action) (allowed, waiting []Action) {
-	if e.writesAllowed() {
+	return e.splitGated(actions, e.writesAllowed())
+}
+
+// splitGated is gateActions for a gate state the caller already read, so the
+// deletion guard and the gate decide on the same state (pcs P-10).
+func (e *Engine) splitGated(actions []Action, open bool) (allowed, waiting []Action) {
+	if open {
 		if e.status != nil {
 			e.status.setWritesWaiting(0)
 		}
