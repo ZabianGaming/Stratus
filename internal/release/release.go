@@ -29,9 +29,8 @@ type Manifest struct {
 	Product  string            `json:"product"` // always "Stratus"
 	Version  string            `json:"version"` // semver without "v"
 	Released string            `json:"released"`
-	Setup    Asset             `json:"setup"`              // Stratus-Setup-<version>.exe
-	Deps     map[string]string `json:"deps"`               // dependency versions in this build
-	NextKey  string            `json:"next_key,omitempty"` // base64 public key trusted from the next release on (rotation)
+	Setup    Asset             `json:"setup"` // Stratus-Setup-<version>.exe
+	Deps     map[string]string `json:"deps"`  // dependency versions in this build
 }
 
 // ErrUntrusted means the signature does not verify with any trusted key.

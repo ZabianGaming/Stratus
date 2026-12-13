@@ -44,15 +44,21 @@ into the agent and the setup program (`internal/release`). The agent checks
 `releases/latest` at most every 6 hours (unauthenticated GitHub API, well under its limit),
 verifies the signature and offers the update only when it is newer. **Install** (dashboard,
 one click, confirmed) drains first: no new sync runs start and running ones finish (up to
-15 min), then the verified setup runs with `--update` and the steps above.
+15 min), then the verified setup runs with `--update` and the steps above. If the agent is
+still running 10 minutes after starting Setup, Setup failed before the switch: syncs resume
+and the dashboard shows "update to X did not complete" with Setup's reason.
 
 Trust: HTTPS to GitHub plus the signature. A tampered download, a compromised mirror or a
 release uploaded by hand without the key is refused. Accepted risk (owner choice): anyone
 who controls the GitHub repository's Actions can publish a signed release. The first
 install is trusted by the owner running it. Executables are not Authenticode-signed
-(SmartScreen warns on first run); revisit if a certificate is bought. Key rotation: the
-manifest may name the next key, which the following release then trusts; a lost key means
-reinstalling manually once.
+(SmartScreen warns on first run); revisit if a certificate is bought. Keys: installed
+copies trust the keys compiled into them (`internal/release/keys.go`): the primary (GitHub
+secret) and an offline backup whose private half only the owner holds (password manager),
+so losing or exposing the primary does not strand installed copies. Recovery: sign the next
+release with the backup and replace the lost key in that release. Planned rotation: a
+release signed with a trusted key adds the new key; later releases may use it.
+`stratus-release pubkey <file>` checks a saved key against the trusted list.
 
 ### Logs
 Agent and pair logs rotate at 10 MB, keeping 3 old files. Engine and mount logs use rclone's

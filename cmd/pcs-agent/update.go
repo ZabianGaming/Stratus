@@ -35,6 +35,23 @@ const (
 	maxSetupBytes    = 512 << 20
 )
 
+// handoverLimit is how long Setup may take to stop this agent. If the agent is
+// still running after that, Setup failed before the switch: syncs resume and
+// the dashboard shows the failure (variables for tests).
+var (
+	handoverLimit = 10 * time.Minute
+	startSetup    = func(path string) error {
+		cmd := exec.Command(path, "--update")
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true,
+			// detached, own group, outside the agent's job: it must outlive this agent.
+			CreationFlags: 0x00000008 | 0x00000200 | 0x01000000}
+		if err := cmd.Start(); err != nil {
+			return err
+		}
+		return cmd.Process.Release()
+	}
+)
+
 type ghRelease struct {
 	TagName string `json:"tag_name"`
 	HTMLURL string `json:"html_url"`
@@ -314,15 +331,28 @@ func (u *updater) install(ctx context.Context, raw json.RawMessage, pm *pairMana
 			}
 		}
 		u.rec.Record("update-handover", m.Version, setup)
-		cmd := exec.Command(setup, "--update")
-		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true,
-			// detached, own group, outside the agent's job: it must outlive this agent.
-			CreationFlags: 0x00000008 | 0x00000200 | 0x01000000}
-		if err := cmd.Start(); err != nil {
+		started := time.Now()
+		if err := startSetup(setup); err != nil {
 			done(err)
 			return
 		}
-		cmd.Process.Release()
+		// Normally Setup stops this agent within seconds and this never fires.
+		if !sleepCtx(ctx, handoverLimit) {
+			return
+		}
+		reason := "Setup did not take over within " + handoverLimit.String()
+		if r := lastUpdateResult(); r != nil {
+			if t, _ := time.Parse(time.RFC3339Nano, fmt.Sprint(r["time"])); !t.Before(started) {
+				if e, _ := r["error"].(string); e != "" {
+					reason = e
+				}
+			}
+		}
+		err = fmt.Errorf("update to %s did not complete: %s; this version keeps running", m.Version, reason)
+		done(err)
+		u.mu.Lock()
+		u.checkErr = err.Error()
+		u.mu.Unlock()
 	}()
 	return map[string]string{"installing": m.Version}, nil
 }

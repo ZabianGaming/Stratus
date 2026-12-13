@@ -10,8 +10,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"pcloudsync/internal/release"
 )
@@ -129,4 +131,79 @@ func testRec(t *testing.T) journalRecorder {
 	lg := openLog("t.log")
 	t.Cleanup(func() { lg.f.Close() })
 	return journalRecorder{log: lg}
+}
+
+// Setup that fails before stopping the agent must not leave syncs paused.
+func TestFailedHandoverResumesSyncs(t *testing.T) {
+	k := seed()
+	f := newFakeGitHub(t, k, "9.0.0", []byte("setup-bytes"))
+	u := testUpdater(t, f, release.PublicKey(k))
+	u.check(context.Background(), true)
+	oldLimit, oldStart := handoverLimit, startSetup
+	t.Cleanup(func() { handoverLimit, startSetup = oldLimit, oldStart })
+	handoverLimit = 200 * time.Millisecond
+	started := make(chan struct{})
+	startSetup = func(string) error {
+		// Setup refuses its payload and exits without touching the agent.
+		b, _ := json.Marshal(map[string]any{"time": time.Now().Add(time.Millisecond), "version": "9.0.0", "ok": false,
+			"error": "payload does not verify"})
+		os.WriteFile(filepath.Join(home(), "update-result.json"), b, 0o600)
+		close(started)
+		return nil
+	}
+	pm := &pairManager{state: map[string]*pairState{}}
+	if _, err := u.install(context.Background(), json.RawMessage(`{"confirm":true}`), pm); err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	pm.mu.Lock()
+	paused := pm.paused
+	pm.mu.Unlock()
+	if !paused {
+		t.Fatal("syncs not paused during the handover")
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		u.mu.Lock()
+		inst := u.installing
+		u.mu.Unlock()
+		if inst == "" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	pm.mu.Lock()
+	paused = pm.paused
+	pm.mu.Unlock()
+	st := u.status()
+	if paused || st["installing"] != nil {
+		t.Fatalf("still paused/installing after a failed handover: paused=%v %v", paused, st)
+	}
+	if e := fmt.Sprint(st["error"]); !strings.Contains(e, "did not complete") || !strings.Contains(e, "payload does not verify") {
+		t.Fatalf("failure not reported: %q", e)
+	}
+}
+
+// A stale result from an earlier update is not reported as this one's cause.
+func TestFailedHandoverIgnoresOldResult(t *testing.T) {
+	k := seed()
+	f := newFakeGitHub(t, k, "9.0.0", []byte("setup-bytes"))
+	u := testUpdater(t, f, release.PublicKey(k))
+	u.check(context.Background(), true)
+	old, _ := json.Marshal(map[string]any{"time": time.Now().Add(-time.Hour), "ok": false, "error": "old failure"})
+	os.WriteFile(filepath.Join(home(), "update-result.json"), old, 0o600)
+	oldLimit, oldStart := handoverLimit, startSetup
+	t.Cleanup(func() { handoverLimit, startSetup = oldLimit, oldStart })
+	handoverLimit = 100 * time.Millisecond
+	startSetup = func(string) error { return nil } // Setup hangs: never writes a result
+	pm := &pairManager{state: map[string]*pairState{}}
+	u.install(context.Background(), json.RawMessage(`{"confirm":true}`), pm)
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) && u.status()["installing"] != nil {
+		time.Sleep(20 * time.Millisecond)
+	}
+	e := fmt.Sprint(u.status()["error"])
+	if !strings.Contains(e, "did not take over") || strings.Contains(e, "old failure") {
+		t.Fatalf("reason: %q", e)
+	}
 }

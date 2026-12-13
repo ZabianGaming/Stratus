@@ -1,6 +1,7 @@
 // Command stratus-release builds and signs release manifests (ADR-0013).
 //
 //	stratus-release genkey <seed-file>                 new signing key; prints only the public key
+//	stratus-release pubkey <seed-file>                 public key of a saved seed (check a backup copy)
 //	stratus-release manifest <version> <setup.exe> <deps.json> <out>
 //	stratus-release sign <manifest> <out.sig>          seed from STRATUS_SIGNING_KEY (base64)
 //	stratus-release verify <manifest> <sig>            with the keys compiled into this build
@@ -37,7 +38,7 @@ func fail(err error) int {
 
 func run(args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "usage: stratus-release genkey|manifest|sign|verify ...")
+		fmt.Fprintln(os.Stderr, "usage: stratus-release genkey|pubkey|manifest|sign|verify ...")
 		return 2
 	}
 	switch {
@@ -55,6 +56,23 @@ func run(args []string) int {
 			return fail(err)
 		}
 		fmt.Println(release.PublicKey(seed))
+	case args[0] == "pubkey" && len(args) == 2:
+		b, err := os.ReadFile(args[1])
+		if err != nil {
+			return fail(err)
+		}
+		seed, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(b)))
+		if err != nil || len(seed) != 32 {
+			return fail(fmt.Errorf("%s is not a signing seed", args[1]))
+		}
+		pk := release.PublicKey(seed)
+		trusted := "NOT trusted by this build"
+		for _, k := range release.TrustedKeys {
+			if k == pk {
+				trusted = "trusted by this build"
+			}
+		}
+		fmt.Println(pk, "("+trusted+")")
 	case args[0] == "manifest" && len(args) == 5:
 		sum, size, err := hashFile(args[2])
 		if err != nil {
@@ -114,7 +132,7 @@ func run(args []string) int {
 			return fail(err)
 		}
 	default:
-		fmt.Fprintln(os.Stderr, "usage: stratus-release genkey|manifest|sign|verify|payload ...")
+		fmt.Fprintln(os.Stderr, "usage: stratus-release genkey|pubkey|manifest|sign|verify|payload ...")
 		return 2
 	}
 	return 0

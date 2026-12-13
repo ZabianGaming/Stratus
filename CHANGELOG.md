@@ -25,11 +25,19 @@ try it on a small or test folder first.
 - `Stratus-Setup-0.1.0.exe` installs for your Windows account only, with no admin prompt.
   Windows SmartScreen may warn (the program is not code-signed): More info → Run anyway.
 - New versions appear in the tray and under Support → Updates and install with one click.
-  Updates are signed; if a new version does not start, the previous one comes back.
+  Updates are signed; if a new version does not start, the previous one comes back. If an
+  update fails before it starts, syncing resumes within 10 minutes and the dashboard says why.
 
 **Known limits**
 - Not code-signed. pCloud changes reach a mirror PC on a 5-minute schedule.
 - Remaining checks before wider use: a 7-day soak and a timing test on a large real library.
+
+## 0.1.0 development — update hardening (2026-12-12)
+- Installed copies trust a second, offline backup signing key held by the owner, so losing
+  the GitHub secret cannot strand them. `stratus-release pubkey` checks a saved key. The
+  unused manifest `next_key` field was removed.
+- An update whose Setup fails before stopping the agent no longer leaves syncs paused: after
+  10 minutes they resume and the failure (with Setup's reason) shows under Updates.
 
 ## 0.1.0 development — Phase 6 packaging and updates (2026-12-12)
 - The app is now **Stratus**: per-user installer `Stratus-Setup-<version>.exe` (no admin),
