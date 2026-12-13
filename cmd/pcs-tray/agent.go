@@ -119,11 +119,31 @@ func openInExplorer(p string) error {
 	return cmd.Start()
 }
 
+// webAllowed lists the only pages the dashboard may open: pCloud's website,
+// rclone's local sign-in link (which redirects to pCloud) and Stratus release
+// notes on GitHub.
+var webAllowed = []string{
+	"https://my.pcloud.com/",
+	"https://e.pcloud.com/",
+	"http://127.0.0.1:53682/auth?state=",
+	"https://github.com/ZabianGaming/Stratus/releases/",
+}
+
+func webURLAllowed(url string) bool {
+	if strings.ContainsAny(url, " \t\r\n\"<>") {
+		return false
+	}
+	for _, p := range webAllowed {
+		if strings.HasPrefix(url, p) {
+			return true
+		}
+	}
+	return false
+}
+
 func openWeb(url string) error {
-	// pCloud's website, or rclone's local sign-in link (which redirects to pCloud).
-	if !strings.HasPrefix(url, "https://my.pcloud.com/") && !strings.HasPrefix(url, "https://e.pcloud.com/") &&
-		!strings.HasPrefix(url, "http://127.0.0.1:53682/auth?state=") {
-		return errors.New("only pCloud's own website can be opened")
+	if !webURLAllowed(url) {
+		return errors.New("only pCloud's website and Stratus release notes can be opened")
 	}
 	cmd := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "rundll32.exe"), "url.dll,FileProtocolHandler", url)
 	return cmd.Start()

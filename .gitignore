@@ -6,3 +6,5 @@ app/
 
 cmd/stratus-setup/payload/*.zip
 dist/
+
+cmd/*/rsrc_windows_*.syso

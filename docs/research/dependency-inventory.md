@@ -13,6 +13,7 @@ Binaries live outside Git (see `.gitignore`). Go module hashes are pinned in `go
 | github.com/jchv/go-webview2 | v0.0.0-20260205173254-56598839c808 | MIT | dashboard window |
 | github.com/jchv/go-winloader | v0.0.0-20250406163304-c1995be93bd1 | ISC | WebView2 loader (pure Go) |
 | golang.org/x/vuln (govulncheck, tool only) | v1.10.0 | BSD-3-Clause | CI scan |
+| github.com/tc-hib/go-winres (build tool only, not shipped) | v0.3.3 (`h1:DQ50qlvDVhqrDOY0svTxZFZWfKWtZtfnXXHPCw6lqh0=`, pinned in `packaging/dependencies.json`) | 0BSD | icon and version resources for `Stratus.exe`, `pcs-tray.exe` and Setup (`scripts/winres.sh`) |
 
 ## Engines (Phase 2)
 | Component | Version / ref | License | Use |

@@ -20,7 +20,8 @@
 html, body { margin: 0; height: 100%; }
 body { background: var(--bg); color: var(--text); font: var(--font)/1.45 "Segoe UI", system-ui, sans-serif; display: flex; flex-direction: column; }
 header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--surface); border-bottom: 1px solid var(--border); }
-header h1 { font-size: 16px; font-weight: 600; margin: 0; }
+header h1 { font-size: 16px; font-weight: 600; margin: 0; display: flex; align-items: center; gap: 8px; }
+header h1 img { width: 28px; height: 28px; }
 .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: var(--surface-2); font-size: 13px; }
 .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--idle); }
 .spacer { flex: 1; }
@@ -58,6 +59,12 @@ tr:last-child td { border-bottom: 0; }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .banner { border-left: 4px solid var(--warn); background: var(--surface-2); padding: 10px 12px; border-radius: var(--radius); margin: 8px 0; }
 .banner.bad { border-color: var(--bad); }
+.banner.update { border-color: var(--accent); padding: 12px 14px; }
+.banner.good { border-color: var(--ok); }
+.banner.update .title { font-size: 15px; }
+.banner.update p { margin: 4px 0 10px; }
+.btn.icon { display: inline-flex; align-items: center; gap: 6px; }
+.btn.icon svg { width: 16px; height: 16px; flex: none; }
 .reasons { margin: 6px 0 0; padding-left: 18px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
 .stat { background: var(--surface-2); border-radius: var(--radius); padding: 10px 12px; }
@@ -96,7 +103,7 @@ dialog::backdrop { background: rgba(10, 14, 25, .45); }
 </head>
 <body>
 <header>
-  <h1>Stratus</h1>
+  <h1><img src="STRATUS_LOGO" alt="">Stratus</h1>
   <span class="pill" id="statePill"><span class="dot" id="stateDot"></span><span id="stateText">Connecting to the agent…</span></span>
   <span class="spacer"></span>
   <button class="iconbtn" id="navToggle" title="Collapse or expand navigation" aria-label="Collapse navigation">
@@ -170,7 +177,7 @@ dialog::backdrop { background: rgba(10, 14, 25, .45); }
     <div class="card"><h3>Updates</h3>
       <p class="help">Stratus checks GitHub for a new version every few hours and installs it only when you click Install. Updates are signed; anything else is refused. Syncing pauses briefly and resumes after the update.</p>
       <div id="updateInfo"></div>
-      <div class="actions"><button class="btn" id="checkUpdate">Check now</button></div></div>
+      <div class="actions"><button class="btn icon" id="checkUpdate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg>Check now</button></div></div>
     <div class="card"><h3>Diagnostics bundle</h3>
       <p class="help">Collects logs, recent events, status and settings into a zip. Login tokens, passwords and your Windows user name are removed; the stored login is never included.</p>
       <div class="actions"><button class="btn" id="mkDiag">Create bundle</button></div><p id="diagResult" class="mono"></p></div>
@@ -237,9 +244,13 @@ const fmtTime = t => !t || t.startsWith("0001") ? "never" : new Date(t).toLocale
 const fmtBytes = b => { if (!b) return "0 B"; const u = ["B","KB","MB","GB","TB"]; let i = 0; while (b >= 1024 && i < 4) { b /= 1024; i++; } return b.toFixed(i ? 1 : 0) + " " + u[i]; };
 
 let status = null;
+const justUpdated = location.hash === "#updated"; // the tray's updatedTab
+let autoCheck = justUpdated;
 async function refresh() {
   try { status = await call("status"); } catch (e) { status = null; }
   renderHeader(); renderOverview(); renderStorage(); renderPairs(); renderSupport(); renderUpdate();
+  // Opened by the tray right after an update: confirm with a fresh check once the agent answers.
+  if (autoCheck && status) { autoCheck = false; $("checkUpdate").click(); }
 }
 function renderHeader() {
   if (!status) { $("stateText").textContent = hasBridge ? "Agent not running" : "Preview (no agent)"; $("stateDot").style.background = "var(--idle)"; return; }
@@ -365,19 +376,38 @@ function renderActivity() {
 }
 $("activityFilter").oninput = renderActivity;
 
+const ICON = {
+  download: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>`,
+  external: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>`,
+};
+// First sentence of the release notes' first paragraph, as plain text.
+function noteSummary(md) {
+  const para = (md || "").split(/\r?\n\s*\r?\n/).map(p => p.trim()).find(p => p && !p.startsWith("#")) || "";
+  const text = para.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim();
+  const m = text.match(/^.*?[.!?](?=\s|$)/);
+  const s = m ? m[0] : text;
+  return s.length > 160 ? s.slice(0, 157) + "…" : s;
+}
 function renderUpdate() {
   const u = status?.update, el = $("updateInfo"); if (!el) return;
   if (!u) { el.innerHTML = ""; return; }
   const last = u.last_result;
   let html = `<p>Installed version: <b>${esc(u.current)}</b>${u.checked ? ` · last checked ${fmtTime(u.checked)}` : ""}</p>`;
+  if (justUpdated && last?.ok && last.version === u.current) html += `<div class="banner good"><b>Stratus was updated to ${esc(u.current)}.</b></div>`;
   if (last && !last.ok) html += `<p class="err">The update to ${esc(last.version)} did not finish${last.rolled_back ? "; the previous version was kept" : ""}: ${esc(last.error)}</p>`;
-  if (u.installing) html += `<div class="banner"><b>Installing ${esc(u.installing)}…</b> Stratus restarts by itself when it is ready.</div>`;
-  else if (u.available) html += `<div class="banner"><b>Stratus ${esc(u.available.version)} is available</b> (${fmtBytes(u.available.size)}).
-      ${u.available.notes ? `<pre class="mono" style="white-space:pre-wrap;max-height:180px;overflow:auto;margin:8px 0">${esc(u.available.notes)}</pre>` : ""}
-      <div class="actions"><button class="btn primary" id="installUpdate">Install update</button></div></div>`;
+  if (u.installing) html += `<div class="banner update"><b>Installing ${esc(u.installing)}…</b> Stratus restarts by itself when it is ready.</div>`;
+  else if (u.available) {
+    const summary = noteSummary(u.available.notes);
+    html += `<div class="banner update"><div class="title"><b>Stratus ${esc(u.available.version)} is available</b> <span class="muted">(${fmtBytes(u.available.size)})</span></div>
+      ${summary ? `<p>${esc(summary)}</p>` : `<p></p>`}
+      <div class="actions"><button class="btn primary icon" id="installUpdate">${ICON.download}Install update</button>
+        ${u.available.url ? `<button class="btn icon" id="whatsNew">${ICON.external}See what's new</button>` : ""}</div></div>`;
+  }
   else if (u.error) html += `<p class="muted">Could not check for updates: ${esc(u.error)}</p>`;
   else if (u.checked) html += `<p class="s-ok">You have the latest version.</p>`;
   el.innerHTML = html;
+  const w = $("whatsNew");
+  if (w) w.onclick = () => act(() => window.pcsOpenWeb(u.available.url));
   const b = $("installUpdate");
   if (b) b.onclick = async () => {
     if (await confirmBox("Install Stratus " + u.available.version + "?", "Syncing pauses, running syncs finish first, then Stratus restarts with the new version. If it does not start properly, the current version comes back by itself. Your files and settings are not changed.", "Install"))
@@ -518,7 +548,7 @@ $("rawLoad").onclick = async () => { try { $("rawSettings").value = JSON.stringi
 $("rawCheck").onclick = async () => { try { const c = await call("settings-check", JSON.parse($("rawSettings").value)); $("rawResult").textContent = c.ok ? "Valid." : JSON.stringify(c, null, 2); } catch (e) { $("rawResult").textContent = e.message || e; } };
 $("rawSave").onclick = async () => { try { await call("settings-save", JSON.parse($("rawSettings").value)); $("rawResult").textContent = "Saved; the agent is applying the new settings."; } catch (e) { $("rawResult").textContent = e.message || e; } };
 
-show(location.hash.slice(1) || store.get("pcs-page") || "overview");
+show(justUpdated ? "support" : location.hash.slice(1) || store.get("pcs-page") || "overview");
 $("rawLoad").click();
 refresh(); setInterval(refresh, 3000);
 </script>

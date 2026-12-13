@@ -148,12 +148,23 @@ func onReady() {
 		}
 	}
 	update()
+	started := time.Now()
+	checkUpdated := func() {
+		if time.Since(started) > justUpdatedFor {
+			return
+		}
+		if _, ok := justUpdated(agentpath.Home(), started, time.Now()); ok {
+			openDashboard(updatedTab)
+		}
+	}
+	checkUpdated()
 	go func() {
 		t := time.NewTicker(5 * time.Second)
 		for {
 			select {
 			case <-t.C:
 				update()
+				checkUpdated()
 			case <-mOpen.ClickedCh:
 				openDashboard("")
 			case <-mReview.ClickedCh:
