@@ -77,6 +77,10 @@ try it on a small or test folder first.
   your pCloud trash, even when it is too big for pCloud's website: browse your pCloud folders
   and see what was deleted from each (pCloud cannot list a very large trash in one go), open
   deleted folders, search by name, sort, and show more 200 at a time.
+- **Delete queue for the trash.** While a permanent delete runs, keep browsing and add more
+  items from any folder with **Add to delete queue**; they run one after another until the
+  queue is empty, even with the trash window closed. **Cancel waiting** drops what has not
+  started.
 - **Delete from the trash permanently.** In the trash window, tick items marked deleted (files
   or whole deleted folders) and choose **Delete permanently**. Only items already in the trash
   can be ticked, and Stratus and pCloud both refuse anything else. Large folders can take a

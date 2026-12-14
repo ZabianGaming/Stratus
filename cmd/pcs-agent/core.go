@@ -195,6 +195,7 @@ func core() int {
 		"trash-weblogin":     func(p json.RawMessage) (any, error) { return tv.webLogin(ctx, p) },
 		"trash-clear":        func(p json.RawMessage) (any, error) { return tv.clear(ctx, p) },
 		"trash-clear-status": func(json.RawMessage) (any, error) { return tv.clearStatus() },
+		"trash-clear-cancel": func(json.RawMessage) (any, error) { return tv.cancelClear() },
 		"update-check": func(json.RawMessage) (any, error) {
 			up.check(ctx, true)
 			return up.status(), nil

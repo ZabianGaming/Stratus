@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -346,5 +348,93 @@ func TestTrashClearOnlyDeletesListedTrashItems(t *testing.T) {
 	}
 	if j := waitClear(t, tv); len(j.Failed) != 1 || j.Failed[0].Error != "no longer in the trash" {
 		t.Fatalf("job %+v", j)
+	}
+}
+
+func TestTrashClearQueuesItemsAddedWhileRunning(t *testing.T) {
+	ctx := context.Background()
+	f, tv, _, _ := newTestTrash(t)
+	gate := make(chan struct{})
+	var once sync.Once
+	release := func() { once.Do(func() { close(gate) }) }
+	t.Cleanup(release) // never leave a request held if the test fails
+	f.ClearGate = gate
+	if _, err := tv.login(ctx, json.RawMessage(`{"email":"me@example.com","password":"pw"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pollTrash(t, tv, `{}`); err != nil {
+		t.Fatal(err)
+	}
+	clear := func(req string) (clearJob, error) {
+		st, err := tv.clear(ctx, json.RawMessage(req))
+		j, _ := st.(clearJob)
+		return j, err
+	}
+	if _, err := clear(`{"folder":0,"confirm":true,"items":[{"id":1}]}`); err != nil {
+		t.Fatal(err)
+	}
+	// While file 1 is being deleted: add from this folder, and from a deleted
+	// folder opened in the trash. Items already waiting are not added twice.
+	j, err := clear(`{"folder":0,"confirm":true,"items":[{"id":2},{"id":1}]}`)
+	if err != nil || j.Total != 2 || len(j.Queued) != 2 {
+		t.Fatalf("queued %+v %v", j, err)
+	}
+	if _, err := pollTrash(t, tv, `{"folder":77,"trash":true}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := clear(`{"folder":77,"trash":true,"confirm":true,"items":[{"id":901}]}`); err == nil {
+		t.Fatal("an item not listed was queued")
+	}
+	if _, err := clear(`{"folder":77,"trash":true,"confirm":true,"items":[{"id":900},{"id":2}]}`); err == nil {
+		t.Fatal("an item from another folder's listing was queued")
+	}
+	if j, err = clear(`{"folder":77,"trash":true,"confirm":true,"items":[{"id":900}]}`); err != nil {
+		t.Fatal(err)
+	}
+	if j.Total != 3 || !reflect.DeepEqual(j.Queued, []string{"f1", "f2", "f900"}) {
+		t.Fatalf("queue %+v", j)
+	}
+	// Cancel drops what waits; the item in progress finishes.
+	if _, err := clear(`{"folder":0,"confirm":true,"items":[{"id":3},{"id":4}]}`); err != nil {
+		t.Fatal(err)
+	}
+	gate <- struct{}{} // file 1 done
+	for i := 0; i < 200; i++ {
+		st, _ := tv.clearStatus()
+		if st.(clearJob).Done >= 1 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	gate <- struct{}{} // file 2 done
+	gate <- struct{}{} // file 900 done
+	st, _ := tv.cancelClear()
+	c := st.(clearJob)
+	if c.Total < 3 {
+		t.Fatalf("after cancel %+v", c)
+	}
+	release()
+	j = waitClear(t, tv)
+	if len(j.Failed) != 0 || j.Done != j.Total {
+		t.Fatalf("job %+v", j)
+	}
+	got := map[uint64]bool{}
+	f.Lock(func() {
+		for _, c := range f.Cleared {
+			got[c[0]] = true
+		}
+	})
+	if !got[1] || !got[2] || !got[900] {
+		t.Fatalf("cleared %v", got)
+	}
+	// Deleted items disappear from the cached listings at once.
+	root, _ := pollTrash(t, tv, `{}`)
+	for _, it := range root["items"].([]any) {
+		if id := it.(map[string]any)["id"].(float64); id == 1 || id == 2 {
+			t.Fatalf("file %v still listed", id)
+		}
+	}
+	if !reflect.DeepEqual(j.Cleared[:3], []string{"f1", "f2", "f900"}) {
+		t.Fatalf("cleared keys %v", j.Cleared)
 	}
 }

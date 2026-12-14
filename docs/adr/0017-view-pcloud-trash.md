@@ -129,6 +129,25 @@ Design:
 - Rollback: none for the deleted items (permanent by definition); the feature itself is
   removed by dropping the two methods and the dialog controls.
 
+### Delete queue (owner request, 2026-12-14)
+A delete of several folders runs for minutes (about 90 s per folder), so the owner can keep
+browsing and add more while it runs:
+- While a delete runs, **Add to delete queue (n)** sends the checked items with the folder
+  they are shown in. Each request passes the same check as before (listed as deleted in that
+  folder's listing, at most 5 minutes old; otherwise nothing is added), so a queue can hold
+  items from many folders. Items already waiting are skipped; at most 2000 wait at once.
+- The agent works through the queue one item at a time (one request per second) until it is
+  empty. A deleted item is removed from every cached listing at once, so it cannot be shown
+  or chosen again; the dialog marks rows **deleting…**, **queued** or **removed**, without a
+  checkbox.
+- **Cancel waiting (n)** (`trash-clear-cancel`, no confirmation: it deletes nothing) drops the
+  waiting items; the one in progress finishes, since pCloud cannot stop it part-way.
+- The job lives in the agent: closing the dialog or the dashboard does not stop it, and
+  reopening the dialog shows its progress again. Quitting Stratus drops what still waits.
+- An expired sign-in stops the queue and reports how many waiting items were not deleted.
+- Not verified live: clearing a single file inside a deleted folder (opened through the
+  trash). pCloud's answer is reported per item if it refuses.
+
 ## Security trade-off
 A pCloud session token has full access to the account (pCloud has no read-only or trash-only
 scope) and lasts until it is signed out or expires. Mitigations: never in a URL, log, journal

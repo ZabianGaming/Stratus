@@ -25,6 +25,9 @@ type Cloud struct {
 	// showdeleted=1 (live: the trash root itself can be too big to list).
 	Deleted map[uint64][]map[string]any
 	Cleared [][2]uint64 // trash_clear calls: {fileid, folderid}
+	// ClearGate, when set before the server runs, holds each trash_clear until
+	// a value is received (tests of work queued meanwhile).
+	ClearGate chan struct{}
 
 	// Password login, as observed live (2026-12-14): trash_list refuses the
 	// OAuth token (1000) and accepts only a session "auth" from userinfo.
@@ -86,6 +89,9 @@ func (f *Cloud) deleteTree(id uint64) {
 }
 
 func (f *Cloud) serve(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/trash_clear" && f.ClearGate != nil {
+		<-f.ClearGate
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	method := r.URL.Path[1:]
@@ -172,12 +178,16 @@ func (f *Cloud) serve(w http.ResponseWriter, r *http.Request) {
 		did, _ := strconv.ParseUint(r.Form.Get("folderid"), 10, 64)
 		f.Cleared = append(f.Cleared, [2]uint64{fid, did})
 		found := false
-		for parent, items := range f.Deleted {
-			for i, it := range items {
-				if (fid != 0 && toU(it["fileid"]) == fid) || (did != 0 && toU(it["folderid"]) == did && it["isfolder"] == true) {
-					f.Deleted[parent] = append(items[:i:i], items[i+1:]...)
-					found = true
-					break
+		// Deleted items where they were deleted, and items inside deleted
+		// folders (listed through trash_list).
+		for _, m := range []map[uint64][]map[string]any{f.Deleted, f.Trash} {
+			for parent, items := range m {
+				for i, it := range items {
+					if (fid != 0 && toU(it["fileid"]) == fid) || (did != 0 && toU(it["folderid"]) == did && it["isfolder"] == true) {
+						m[parent] = append(items[:i:i], items[i+1:]...)
+						found = true
+						break
+					}
 				}
 			}
 		}
