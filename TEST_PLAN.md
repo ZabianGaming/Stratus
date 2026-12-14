@@ -23,6 +23,7 @@
 | Security | Secret redaction scan of logs and process command lines, pipe ACLs, rc auth, config ACLs | CI + local |
 | Soak | 7 days, then a 30-day pilot; leaks, recovery counts | Pilot PC |
 | Syncs list (ADR-0014) | Letter record and cleanup, pause persistence and enforcement, gate pause, Stop for pairs and roots, removal retry, overlap and duplicate names; real-CFAPI detach (`internal/ondemand/TestStoppedRootDetachKeepsDownloadsAndRemovesPlaceholders`) | CI + local |
+| Quit and automatic first sync (ADR-0015) | Stop code ends supervision; `quit` stops keeper and core with exit 0 (`TestQuitStopsKeeperAndCore`); first sync starts by itself when nothing differs, waits with a stored reason otherwise (`internal/pairs/firstsync_test.go`, `TestAgentRunsFolderPair`); `remote-mkdir` creates only new folders | CI + local |
 
 ## Pass rules
 - No silent loss: every byte-distinct version that existed before a scenario exists

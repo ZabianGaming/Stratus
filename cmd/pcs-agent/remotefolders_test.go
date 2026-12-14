@@ -28,3 +28,17 @@ func TestRemoteFoldersNeedsSignIn(t *testing.T) {
 		t.Fatal("bad path accepted")
 	}
 }
+
+func TestRemoteMkdirRequiresConfirmAndCleanPath(t *testing.T) {
+	t.Setenv("PCS_HOME", t.TempDir())
+	f := &remoteFolders{}
+	if _, err := f.mkdir(context.Background(), json.RawMessage(`{"parent":"","name":"x"}`)); err == nil || !strings.Contains(err.Error(), "confirm") {
+		t.Fatalf("unconfirmed mkdir: %v", err)
+	}
+	if _, err := f.mkdir(context.Background(), json.RawMessage(`{"parent":"a/../b","name":"x","confirm":true}`)); err == nil {
+		t.Fatal("escaping parent accepted")
+	}
+	if _, err := f.mkdir(context.Background(), json.RawMessage(`{"parent":"","name":"x","confirm":true}`)); err == nil {
+		t.Fatal("created a folder without credentials")
+	}
+}

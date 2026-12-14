@@ -51,5 +51,5 @@ meeting point and both engines must treat remote state as concurrently changing 
   local nesting between pairs and hybrid roots, remote nesting between pairs, and a pair
   inside a hybrid root's scope unless that root excludes it.
 - Scheduling: interval (default 5 min), recursive change watcher (debounced 5 s), owner
-  commands; needs-init and deletes-held never auto-run; failures back off 30 s → interval.
+  commands; needs-init (except the automatic first sync after a clean preview, ADR-0015) and deletes-held never auto-run; failures back off 30 s → interval.
 

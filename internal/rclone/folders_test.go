@@ -99,3 +99,36 @@ func TestLiveListDirsAndPlaceMarker(t *testing.T) {
 		t.Fatal("listing a missing folder succeeded")
 	}
 }
+
+// "Create New Folder" in the pCloud folder picker, on a local alias remote.
+func TestMakeDirCreatesOnlyNewFolders(t *testing.T) {
+	dir := t.TempDir()
+	cloud := filepath.Join(dir, "cloud")
+	os.MkdirAll(filepath.Join(cloud, "Photos"), 0o755)
+	enc, _ := rcloneconf.Encrypt([]byte("[fx]\ntype = alias\nremote = "+cloud+"\n"), "Mk-Pass")
+	conf := filepath.Join(dir, "rclone.conf")
+	os.WriteFile(conf, enc, 0o600)
+	helper := filepath.Join(dir, "pw.cmd")
+	os.WriteFile(helper, []byte("@echo off\r\necho Mk-Pass\r\n"), 0o600)
+	r := Runner{Bin: bin(t), Config: conf, PasswordCommand: []string{helper}}
+	ctx := context.Background()
+
+	p, err := r.MakeDir(ctx, "fx", "Photos", "2026")
+	if err != nil || p != "Photos/2026" {
+		t.Fatalf("MakeDir: %q %v", p, err)
+	}
+	if fi, err := os.Stat(filepath.Join(cloud, "Photos", "2026")); err != nil || !fi.IsDir() {
+		t.Fatalf("folder not created: %v", err)
+	}
+	if _, err := r.MakeDir(ctx, "fx", "", "photos"); !errors.Is(err, ErrFolderExists) {
+		t.Fatalf("existing folder (other case) reused: %v", err)
+	}
+	for _, bad := range []string{"", "a/b", `a\b`, "..", " x", ".pcs", ".pcs-root", "a:b", "x?"} {
+		if _, err := r.MakeDir(ctx, "fx", "", bad); !errors.Is(err, ErrBadPath) {
+			t.Errorf("name %q accepted: %v", bad, err)
+		}
+	}
+	if _, err := r.MakeDir(ctx, "fx", "../up", "x"); !errors.Is(err, ErrBadPath) {
+		t.Error("escaping parent accepted")
+	}
+}

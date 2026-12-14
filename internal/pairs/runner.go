@@ -57,6 +57,10 @@ type Result struct {
 	Detail   string
 	Duration time.Duration
 	Preview  *PreviewReport
+	// FirstSync: NeedsInit because this pair has never synced on this PC (not
+	// because its history is damaged). Only then may the agent start the first
+	// sync by itself (ADR-0015).
+	FirstSync bool
 }
 
 // Leaser and Held abstract internal/lease for tests.
@@ -291,7 +295,7 @@ func (r *Runner) execute(ctx context.Context, op Op) Result {
 		return Result{Outcome: OK, Preview: rep}
 	}
 	if (op == Run || op == Approve) && !r.initialized() {
-		return Result{Outcome: NeedsInit, Detail: "not initialized yet: preview, then init"}
+		return Result{Outcome: NeedsInit, Detail: "not initialized yet: preview, then init", FirstSync: true}
 	}
 	if (r.Mode == Mirror || r.Mode == Upload || r.Mode == Backup) && op != Init {
 		if _, err := os.Stat(filepath.Join(r.Local, CheckFile)); err != nil {
@@ -359,11 +363,66 @@ func (r *Runner) execute(ctx context.Context, op Op) Result {
 	o, d := classify(out.String(), err)
 	if op == Init && o == OK {
 		os.WriteFile(filepath.Join(r.WorkDir, "initialized"), []byte(time.Now().Format(time.RFC3339)), 0o600)
+		os.Remove(filepath.Join(r.WorkDir, reviewFile))
 	}
 	if r.Mode == TwoWay && o == OK {
 		r.ensureBackupListings()
 	}
 	return Result{Outcome: o, Detail: d}
+}
+
+// reviewFile holds why the automatic first sync stopped for the owner's
+// review. While it exists the agent never tries again by itself (a preview of
+// a large library takes hours); the owner's Init removes it.
+const reviewFile = "first-sync-review"
+
+// FirstSyncProblem says why a first sync must wait for the owner, or "" when
+// the preview shows it can only add files: nothing differs between the two
+// sides, nothing failed to compare, and (one-way mirror) nothing in pCloud
+// would be deleted.
+func FirstSyncProblem(m Mode, p *PreviewReport) string {
+	switch {
+	case p == nil:
+		return "the two sides could not be compared"
+	case p.Errors > 0:
+		return fmt.Sprintf("%d file(s) could not be compared", p.Errors)
+	case p.Differ > 0:
+		if m == TwoWay {
+			return fmt.Sprintf("%d file(s) exist on both sides with different contents; the first sync would keep both versions", p.Differ)
+		}
+		return fmt.Sprintf("%d file(s) exist on both sides with different contents; the first sync would replace one version", p.Differ)
+	case m == Mirror && p.OnlyRemote > 0:
+		return fmt.Sprintf("%d file(s) are only in pCloud; mirroring this PC would delete them there", p.OnlyRemote)
+	}
+	return ""
+}
+
+// FirstSync starts a never-synced pair by itself (ADR-0015): it previews, and
+// runs the initial sync only when FirstSyncProblem finds nothing to decide.
+// Otherwise it records why and returns NeedsInit with the preview, and the
+// pair waits for the owner as before. It never runs for a pair whose history
+// is damaged, and never runs --force.
+func (r *Runner) FirstSync(ctx context.Context) Result {
+	if r.initialized() {
+		return r.Execute(ctx, Run)
+	}
+	if b, err := os.ReadFile(filepath.Join(r.WorkDir, reviewFile)); err == nil {
+		return Result{Outcome: NeedsInit, Detail: "first sync needs your review: " + strings.TrimSpace(string(b))}
+	}
+	prev := r.Execute(ctx, Preview)
+	if prev.Outcome != OK {
+		return prev
+	}
+	if why := FirstSyncProblem(r.Mode, prev.Preview); why != "" {
+		os.MkdirAll(r.WorkDir, 0o700)
+		os.WriteFile(filepath.Join(r.WorkDir, reviewFile), []byte(why), 0o600)
+		r.record("pair-first-sync-held", why)
+		return Result{Outcome: NeedsInit, Detail: "first sync needs your review: " + why, Preview: prev.Preview}
+	}
+	r.record("pair-first-sync-auto", fmt.Sprintf("%+v", *prev.Preview))
+	res := r.Execute(ctx, Init)
+	res.Preview = prev.Preview
+	return res
 }
 
 // initialized: the owner ran init for this pair on this device (two-way pairs

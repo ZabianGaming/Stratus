@@ -115,3 +115,36 @@ func (f *remoteFolders) mark(ctx context.Context, p json.RawMessage) (any, error
 	}
 	return map[string]any{"path": path, "marker": ".pcs-root"}, nil
 }
+
+// mkdir backs the picker's "Create New Folder": one new, empty folder, only
+// on {"confirm":true}. It never reuses an existing folder.
+func (f *remoteFolders) mkdir(ctx context.Context, p json.RawMessage) (any, error) {
+	var req struct {
+		Parent  string `json:"parent"`
+		Name    string `json:"name"`
+		Confirm bool   `json:"confirm"`
+	}
+	if err := json.Unmarshal(p, &req); err != nil {
+		return nil, err
+	}
+	if !req.Confirm {
+		return nil, errors.New(`remote-mkdir needs {"confirm":true}`)
+	}
+	parent, err := rclone.CleanPath(req.Parent)
+	if err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r, remote, err := f.runner()
+	if err != nil {
+		return nil, err
+	}
+	f.pace()
+	path, err := r.MakeDir(ctx, remote, parent, req.Name)
+	if err != nil {
+		return nil, err
+	}
+	delete(f.cache, parent)
+	return map[string]any{"path": path}, nil
+}

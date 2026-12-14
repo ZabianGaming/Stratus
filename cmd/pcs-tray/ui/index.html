@@ -15,6 +15,7 @@
   --bg: #121725; --surface: #1a2133; --surface-2: #212a3f; --border: #2e3850;
   --text: #e6e9f2; --muted: #9aa3b8; --accent: #9d90f2; --accent-weak: #2c2850;
   --ok: #56c08a; --warn: #e0ad4f; --bad: #ef7373; --info: #74a0f2; --idle: #8a92a6; --on-accent: #16122e;
+  color-scheme: dark;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
@@ -78,15 +79,21 @@ tr:last-child td { border-bottom: 0; }
 .stat .l { color: var(--muted); font-size: 12px; }
 label.field { display: block; margin: 10px 0 4px; font-weight: 600; }
 .help { color: var(--muted); font-size: 13px; margin: 2px 0 6px; }
-.cloudpick { border: 1px solid var(--border); border-radius: var(--radius); margin-top: 6px; }
-.cloudpick .crumbs { display: flex; flex-wrap: wrap; gap: 2px; align-items: center; padding: 6px 8px; border-bottom: 1px solid var(--border); }
-.cloudpick .crumbs button, .cloudpick .list button { background: none; border: 0; color: var(--text); font: inherit; cursor: pointer; border-radius: 4px; }
-.cloudpick .crumbs button { padding: 2px 6px; color: var(--accent); }
-.cloudpick .list { max-height: 220px; overflow-y: auto; padding: 4px; }
-.cloudpick .list button { display: block; width: 100%; text-align: left; padding: 6px 8px; }
-.cloudpick .list button:hover, .cloudpick .crumbs button:hover { background: var(--accent-weak); }
-.cloudpick .foot { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border-top: 1px solid var(--border); }
-.cloudpick .foot .muted { flex: 1; font-size: 13px; }
+#cloudDlg { width: min(460px, 94vw); max-width: none; padding: 0; }
+#cloudDlg .dhead { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+#cloudDlg .dhead h3 { margin: 0; }
+#cloudDlg .tree { height: 340px; overflow-y: auto; margin: 14px 16px 8px; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); }
+#cloudDlg .trow { display: flex; align-items: center; gap: 2px; padding: 5px 8px 5px 0; border-radius: 4px; cursor: pointer; user-select: none; }
+#cloudDlg .trow:hover { background: var(--surface-2); }
+#cloudDlg .trow.on { background: var(--accent-weak); color: var(--accent); font-weight: 600; }
+#cloudDlg .tw { width: 24px; height: 22px; flex: none; border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; border-radius: 4px; }
+#cloudDlg .tw:hover { color: var(--text); }
+#cloudDlg .tnote { padding: 4px 8px; color: var(--muted); font-size: 13px; }
+#cloudDlg .tnote.err { color: var(--bad); }
+#cloudDlg .trow input { flex: 1; min-width: 0; padding: 3px 6px; font: inherit; }
+#cloudDlg .tools { display: flex; gap: 8px; align-items: center; padding: 0 16px; }
+#cloudDlg .tools .muted { margin-left: auto; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 55%; }
+#cloudDlg .actions { justify-content: flex-end; padding: 14px 16px; margin: 10px 0 0; border-top: 1px solid var(--border); }
 .pick { display: flex; gap: 8px; align-items: center; }
 .pick input { flex: 1; min-width: 0; }
 .pick .btn { flex: none; }
@@ -159,7 +166,7 @@ dialog::backdrop { background: rgba(10, 14, 25, .45); }
 
   <section class="page" id="page-setup">
     <h2>Add sync</h2>
-    <p class="sub">Add a folder for this PC to keep in sync with pCloud. Your other syncs stay as they are. Saving restarts the agent's sync components; a full mirror downloads or uploads nothing until you approve its first sync.</p>
+    <p class="sub">Add a folder for this PC to keep in sync with pCloud. Your other syncs stay as they are. Saving restarts the agent's sync components. A new sync starts by itself after Stratus compares both sides; if anything needs a decision (for example the same file differs on this PC and in pCloud), it waits for you on the Syncs page.</p>
     <div class="steps" id="wizSteps"><span>1 This PC</span><span>2 Storage mode</span><span>3 Location</span><span>4 Review</span></div>
     <div class="card" id="wizBody"></div>
     <div class="actions"><button class="btn" id="wizBack">Back</button><button class="btn primary" id="wizNext">Next</button></div>
@@ -192,6 +199,12 @@ dialog::backdrop { background: rgba(10, 14, 25, .45); }
 </main>
 <dialog id="confirm"><h3 id="confirmTitle"></h3><p id="confirmBody"></p>
   <div class="actions" style="justify-content:flex-end"><button class="btn" id="confirmNo">Cancel</button><button class="btn primary" id="confirmYes">Confirm</button></div></dialog>
+<dialog id="cloudDlg" aria-labelledby="cloudDlgTitle">
+  <div class="dhead"><h3 id="cloudDlgTitle">Choose pCloud folder</h3><button class="iconbtn" type="button" id="cloudDlgX" aria-label="Close">✕</button></div>
+  <div class="tree" id="cloudTree" role="tree"></div>
+  <div class="tools"><button class="btn" type="button" id="cloudNew">＋ Create New Folder</button><button class="btn" type="button" id="cloudRefresh">Refresh</button><span class="muted" id="cloudSel"></span></div>
+  <div class="actions"><button class="btn" type="button" id="cloudCancel">Cancel</button><button class="btn primary" type="button" id="cloudOk">Select</button></div>
+</dialog>
 <div id="toast"></div>
 <script>
 "use strict";
@@ -213,6 +226,80 @@ function confirmBox(title, body, yes = "Confirm") {
     $("confirmYes").onclick = () => done(true); $("confirmNo").onclick = () => done(false);
   });
 }
+// pCloud folder picker: a dialog with a folder tree, like the official app's.
+// Folders load when expanded (paced and cached by the agent). Resolves with
+// the chosen path ("" is the whole account) or null when cancelled.
+const cloudPicker = (() => {
+  const d = $("cloudDlg");
+  let sel = "", open = new Set(), kids = {}, creating = null, done = null;
+  const label = p => p ? "/" + p : "Whole pCloud account";
+  const join = (a, b) => a ? a + "/" + b : b;
+  function rows(path, name, depth) {
+    const isOpen = open.has(path), k = kids[path];
+    const leaf = Array.isArray(k) && !k.length && creating !== path;
+    let out = `<div class="trow${path === sel ? " on" : ""}" role="treeitem" aria-selected="${path === sel}" style="padding-left:${depth * 18}px" data-sel="${esc(path)}">
+      <button type="button" class="tw" data-tog="${esc(path)}" aria-label="${isOpen ? "Collapse" : "Expand"}">${leaf ? "" : isOpen ? "▾" : "▸"}</button><span>${esc(name)}</span></div>`;
+    if (!isOpen) return out;
+    const pad = `style="padding-left:${(depth + 1) * 18 + 24}px"`;
+    if (creating === path) out += `<div class="trow" ${pad}><input id="cloudNewName" placeholder="New folder name" maxlength="200" aria-label="New folder name"></div>`;
+    if (k === undefined || k === "loading") out += `<div class="tnote" ${pad}>Loading…</div>`;
+    else if (k.error) out += `<div class="tnote err" ${pad}>${esc(k.error)}</div>`;
+    else out += k.map(f => rows(join(path, f), f, depth + 1)).join("");
+    return out;
+  }
+  function render() {
+    const t = $("cloudTree"), top = t.scrollTop;
+    t.innerHTML = rows("", "pCloud", 0);
+    t.scrollTop = top;
+    $("cloudSel").textContent = label(sel); $("cloudSel").title = label(sel);
+    const inp = $("cloudNewName");
+    if (inp) { inp.focus(); inp.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); create(inp.value.trim()); } if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); creating = null; render(); } }; }
+  }
+  async function load(path, refresh) {
+    kids[path] = "loading"; render();
+    try { kids[path] = (await call("remote-folders", { path, refresh: !!refresh })).folders || []; }
+    catch (e) { kids[path] = { error: String(e.message || e) }; }
+    render();
+  }
+  function toggle(path) {
+    if (open.has(path)) { open.delete(path); render(); return; }
+    open.add(path);
+    if (!Array.isArray(kids[path])) load(path); else render();
+  }
+  async function create(name) {
+    if (!name) return;
+    const parent = creating;
+    try {
+      const r = await call("remote-mkdir", { parent, name, confirm: true });
+      creating = null; await load(parent, true); sel = r.path; render();
+      toast("Created " + label(r.path) + " in pCloud.");
+    } catch (e) { toast(String(e.message || e)); }
+  }
+  $("cloudTree").addEventListener("click", e => {
+    const tog = e.target.closest("[data-tog]");
+    if (tog) { toggle(tog.dataset.tog); return; }
+    const row = e.target.closest("[data-sel]");
+    if (row) { sel = row.dataset.sel; render(); }
+  });
+  $("cloudTree").addEventListener("dblclick", e => { const row = e.target.closest("[data-sel]"); if (row && !e.target.closest("[data-tog]")) toggle(row.dataset.sel); });
+  $("cloudNew").onclick = () => {
+    creating = sel; open.add(sel);
+    if (!Array.isArray(kids[sel])) load(sel); else render();
+  };
+  $("cloudRefresh").onclick = () => { open.add(sel); load(sel, true); };
+  const finish = v => { if (!done) return; const f = done; done = null; creating = null; d.close(); f(v); };
+  $("cloudOk").onclick = () => finish(sel);
+  $("cloudCancel").onclick = $("cloudDlgX").onclick = () => finish(null);
+  d.addEventListener("cancel", e => { e.preventDefault(); if (creating !== null) { creating = null; render(); } else finish(null); });
+  return start => new Promise(res => {
+    done = res; sel = start || ""; creating = null; kids = {}; open = new Set([""]);
+    const segs = sel ? sel.split("/") : [];
+    segs.slice(0, -1).forEach((_, i) => open.add(segs.slice(0, i + 1).join("/")));
+    render(); d.showModal();
+    // Load the root and the folders leading to the current choice, one at a time.
+    (async () => { for (const p of open) if (!Array.isArray(kids[p])) await load(p); })();
+  });
+})();
 async function act(fn, ok) { try { await fn(); if (ok) toast(ok); refresh(); } catch (e) { toast(String(e.message || e)); } }
 
 // Theme and navigation preferences persist per viewer.
@@ -308,6 +395,7 @@ function rootCard(r) {
 function pairCard(p) {
   const pv = p.preview, st = shownState(p);
   const needsInit = p.state === "needs-init";
+  const why = (p.last_detail || "").startsWith("first sync needs your review: ") ? p.last_detail.slice(30) : "";
   const kind = p.name === "mirror" ? "Full mirror" : "Folder pair · " + p.mode;
   return `<div class="card"><h3>${esc(p.name)} <span class="state ${itemState(st)}">${esc(st)}</span><span class="kind">${esc(kind)}</span>${syncActions("pair", p.name, p.paused)}</h3>
     <table><tbody>
@@ -316,11 +404,11 @@ function pairCard(p) {
       <tr><td class="muted">Last run</td><td>${fmtTime(p.last_run)} ${p.last_outcome ? `· ${esc(p.last_outcome)}` : ""}</td></tr>
       ${p.next_run && !p.next_run.startsWith("0001") && !p.paused ? `<tr><td class="muted">Next run</td><td>${fmtTime(p.next_run)}</td></tr>` : ""}
       ${p.error ? `<tr><td class="muted">Problem</td><td class="err">${esc(p.error)}</td></tr>` : ""}
-      ${p.last_detail && p.last_outcome !== "ok" ? `<tr><td class="muted">Details</td><td class="mono">${esc(p.last_detail)}</td></tr>` : ""}
+      ${p.last_detail && p.last_outcome !== "ok" && !why ? `<tr><td class="muted">Details</td><td class="mono">${esc(p.last_detail)}</td></tr>` : ""}
     </tbody></table>
     ${p.paused ? `<div class="banner paused"><b>Paused${p.paused_since ? " since " + esc(fmtTime(p.paused_since)) : ""}.</b> Nothing syncs in either direction until you resume. The sync's history is kept, so resuming only catches up on what changed.${p.state === "running" ? " The run that was already going finishes first." : ""}</div>` : ""}
-    ${needsInit ? `<div class="banner"><b>First sync waits for you.</b> Preview compares both sides without changing anything.
-      ${pv ? `<br>Identical: ${pv.Same} · different: ${pv.Differ} (both versions will be kept) · only on this PC: ${pv.OnlyLocal} (will upload) · only in pCloud: ${pv.OnlyRemote} (will download)${pv.Errors ? ` · unreadable: ${pv.Errors}` : ""}` : ""}</div>` : ""}
+    ${needsInit ? `<div class="banner"><b>First sync needs your review.</b> ${why ? esc(why[0].toUpperCase() + why.slice(1)) + ". Check the files, then start the first sync yourself." : "Preview compares both sides without changing anything."}
+      ${pv ? `<br>Identical: ${pv.Same} · different: ${pv.Differ}${p.mode === "two-way" ? " (both versions will be kept)" : ""} · only on this PC: ${pv.OnlyLocal} (will upload) · only in pCloud: ${pv.OnlyRemote} (will download)${pv.Errors ? ` · unreadable: ${pv.Errors}` : ""}` : ""}</div>` : ""}
     ${p.state === "attention" ? `<div class="banner bad"><b>Stopped for safety.</b> A large deletion or a change to every file was detected. Review the folders, then approve to continue.</div>` : ""}
     <div class="actions" style="margin-top:8px">
       <button class="btn" data-open="${esc(p.local)}">Open folder</button>
@@ -347,7 +435,7 @@ async function stopSync(kind, name) {
   const letter = x.letter ? ` Drive ${x.letter}: is removed.` : "";
   const body = kind === "root"
     ? `Files you downloaded stay in ${x.local} as ordinary files. Files that were only in pCloud disappear from that folder but stay in pCloud. Nothing is deleted from pCloud.${letter} If changes are still waiting to upload, Stratus asks you to wait.`
-    : `Nothing is deleted: your files stay in ${x.local} and in pCloud.${letter} Adding it again later starts with a new first sync (preview and approval).`;
+    : `Nothing is deleted: your files stay in ${x.local} and in pCloud.${letter} Adding it again later starts with a new first sync, which compares both sides first.`;
   if (await confirmBox(`Stop syncing "${name}"?`, body, "Stop sync"))
     act(() => call("sync-remove", { kind, name, confirm: true }), `"${name}" stopped. The agent is applying the change.`);
 }
@@ -465,10 +553,10 @@ async function signIn() {
   } catch (e) { toast(String(e.message || e)); }
 }
 
-// Setup wizard. It only edits settings; first syncs still wait for approval.
+// Setup wizard. It only edits settings; a first sync with anything to decide waits for approval (ADR-0015).
 const wiz = {
-  step: 0, inv: null, current: {}, choice: null, browse: null,
-  reset() { this.step = 0; this.browse = null; this.choice = { mode: "", folder: "", letter: "L", cloud: "", mark: false, folderAuto: true }; },
+  step: 0, inv: null, current: {}, choice: null,
+  reset() { this.step = 0; this.choice = { mode: "", folder: "", letter: "L", cloud: "", mark: false, folderAuto: true }; },
   // e.g. D:\pCloud Photos for /Photos; never a folder another sync already uses.
   defaultFolder() {
     const leaf = this.choice.cloud ? this.choice.cloud.split("/").pop() : "";
@@ -521,7 +609,6 @@ const wiz = {
       body.innerHTML = `<h3>Location</h3>
         <label class="field" for="wizCloud">Folder in pCloud</label><p class="help">Only this folder and what's inside it syncs. Start with a test folder before choosing your whole account.</p>
         <div class="pick"><input type="text" id="wizCloud" value="${esc(cloudLabel)}" readonly><button class="btn" id="wizCloudBrowse" type="button">Choose…</button></div>
-        <div id="wizCloudPick"></div>
         ${this.choice.mode === "mirror" ? "" : `<label class="radio"><input type="checkbox" id="wizMark" ${this.choice.mark ? "checked" : ""}><span><b>Create the marker file <span class="mono">.pcs-root</span> in this pCloud folder</b><span class="muted">An empty file that proves this is the right folder before anything syncs. If the folder ever goes missing or is swapped, syncing stops instead of deleting. Required.</span></span></label>`}
         <label class="field" for="wizFolder">Folder on this PC</label><p class="help">A new, empty folder is safest. Never use the official app's P: drive or your existing backup folder.</p>
         <div class="pick"><input type="text" id="wizFolder" value="${esc(this.choice.folder)}"><button class="btn" id="wizBrowse" type="button">Browse…</button></div>
@@ -530,8 +617,13 @@ const wiz = {
       $("wizFolder").oninput = e => { this.choice.folder = e.target.value; this.choice.folderAuto = false; }; $("wizLetter").onchange = e => this.choice.letter = e.target.value;
       $("wizBrowse").disabled = typeof window.pcsPickFolder !== "function";
       if ($("wizMark")) $("wizMark").onchange = e => this.choice.mark = e.target.checked;
-      $("wizCloudBrowse").onclick = () => this.browse ? this.closeBrowse() : this.openBrowse(this.choice.cloud);
-      if (this.browse) this.openBrowse(this.browse.path);
+      $("wizCloudBrowse").onclick = async () => {
+        const path = await cloudPicker(this.choice.cloud);
+        if (path === null) return;
+        this.choice.cloud = path;
+        $("wizCloud").value = path ? "/" + path : "Whole pCloud account";
+        if (this.choice.folderAuto) { this.choice.folder = this.defaultFolder(); $("wizFolder").value = this.choice.folder; }
+      };
       $("wizBrowse").onclick = async () => {
         try {
           const p = await window.pcsPickFolder(this.choice.folder);
@@ -542,32 +634,10 @@ const wiz = {
       const next = this.build(); const chk = await call("settings-check", next);
       body.innerHTML = `<h3>Review</h3><p>${this.choice.mode === "mirror" ? `Full mirror of ${this.choice.cloud ? `<span class="mono">/${esc(this.choice.cloud)}</span>` : "your whole pCloud account"} in <span class="mono">${esc(this.choice.folder)}</span>, ${this.choice.letter ? `drive ${esc(this.choice.letter)}:` : "no drive letter"}.` : `${this.choice.mode === "hybrid" ? "Hybrid" : "On-demand"} copy of ${this.choice.cloud ? `<span class="mono">/${esc(this.choice.cloud)}</span>` : "your whole pCloud account"} in <span class="mono">${esc(this.choice.folder)}</span>, ${this.choice.letter ? `drive ${esc(this.choice.letter)}:` : "no drive letter"}.`}</p>
         <p>${this.current?.lease_root_id === undefined ? `This also creates a small hidden folder <span class="mono">/.pcs</span> at the top of your pCloud account so your PCs take turns writing to pCloud. It holds no files.` : `Your PCs take turns writing to pCloud using the existing hidden <span class="mono">/.pcs</span> folder.`}</p>
-        <p class="help">Your other syncs keep running. After saving, ${this.choice.mode === "mirror" ? "preview the first sync on the Syncs page and start it when the numbers look right." : `the marker file is created in pCloud and the folder appears in Explorer within a minute.`}</p>
+        <p class="help">Your other syncs keep running. After saving, ${this.choice.mode === "mirror" ? "Stratus compares both sides and starts the first sync by itself. If anything needs a decision, it waits for you on the Syncs page." : `the marker file is created in pCloud and the folder appears in Explorer within a minute.`}</p>
         ${chk.ok ? `<p class="s-ok">Ready to add.</p>` : `<p class="err">This sync can't be added yet:</p><ul class="reasons err">${checkProblems(chk).map(m => `<li>${esc(m)}</li>`).join("")}</ul>`}`;
       this.lastCheck = chk;
     }
-  },
-  closeBrowse() { this.browse = null; const el = $("wizCloudPick"); if (el) el.innerHTML = ""; },
-  async openBrowse(path, refresh) {
-    const el = $("wizCloudPick"); if (!el) return;
-    this.browse = { path, folders: null };
-    const segs = path ? path.split("/") : [];
-    const crumbs = `<button data-cp="">pCloud</button>` + segs.map((x, i) => `<span class="muted">/</span><button data-cp="${esc(segs.slice(0, i + 1).join("/"))}">${esc(x)}</button>`).join("");
-    const frame = list => `<div class="cloudpick"><div class="crumbs">${crumbs}</div><div class="list">${list}</div>
-      <div class="foot"><span class="muted">${path ? "/" + esc(path) : "Whole pCloud account"}</span><button class="btn" type="button" data-cp-refresh>Refresh</button><button class="btn primary" type="button" data-cp-use>Use this folder</button></div></div>`;
-    el.innerHTML = frame(`<p class="muted" style="padding:6px 8px">Loading…</p>`);
-    let folders;
-    try { folders = (await call("remote-folders", { path, refresh: !!refresh })).folders || []; }
-    catch (e) { el.innerHTML = frame(`<p class="err" style="padding:6px 8px">${esc(e.message || e)}</p>`); folders = null; }
-    if (!this.browse || this.browse.path !== path) return; // user moved on
-    if (folders) el.innerHTML = frame(folders.length ? folders.map(f => `<button type="button" data-cp="${esc(path ? path + "/" + f : f)}">📁 ${esc(f)}</button>`).join("") : `<p class="muted" style="padding:6px 8px">No folders inside.</p>`);
-    el.querySelectorAll("[data-cp]").forEach(b => b.onclick = () => this.openBrowse(b.dataset.cp));
-    el.querySelector("[data-cp-refresh]").onclick = () => this.openBrowse(path, true);
-    el.querySelector("[data-cp-use]").onclick = () => {
-      this.choice.cloud = path; this.closeBrowse();
-      $("wizCloud").value = path ? "/" + path : "Whole pCloud account";
-      if (this.choice.folderAuto) { this.choice.folder = this.defaultFolder(); $("wizFolder").value = this.choice.folder; }
-    };
   },
   // Adds the new sync to the current settings; existing syncs are never replaced (ADR-0014).
   build() {
@@ -591,7 +661,6 @@ const wiz = {
 $("wizBack").onclick = () => { if (wiz.step > 0) { wiz.step--; wiz.render(); } };
 $("wizNext").onclick = async () => {
   if (wiz.step === 2 && wiz.choice.mode !== "mirror" && !wiz.choice.mark) { toast("Tick the marker file box: the folder will not sync without it."); return; }
-  if (wiz.step === 2) wiz.closeBrowse();
   if (wiz.step < 3) { wiz.step++; return wiz.render(); }
   if (!wiz.lastCheck?.ok) { toast("Fix the problems listed above first."); return; }
   act(async () => {

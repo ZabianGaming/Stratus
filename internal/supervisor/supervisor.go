@@ -58,6 +58,9 @@ type Spec struct {
 	// CleanRestartCodes are exit codes meaning "restart me now" (e.g. after a
 	// settings change). They restart immediately and never count as failures.
 	CleanRestartCodes []int
+	// StopCodes are exit codes meaning "stay stopped" (the owner quit
+	// Stratus): Run returns instead of restarting the worker.
+	StopCodes []int
 }
 
 type Status struct {
@@ -123,6 +126,11 @@ func (s *Supervisor) Run(ctx context.Context, spec Spec) {
 		reason, code, err := s.runOnce(ctx, spec, starts)
 		starts++
 		if ctx.Err() != nil {
+			return
+		}
+		if slices.Contains(spec.StopCodes, code) {
+			s.log.Record("worker-stop-requested", spec.Name, reason)
+			s.set(spec.Name, func(st *Status) { st.PID, st.LastExit = 0, reason })
 			return
 		}
 		if slices.Contains(spec.CleanRestartCodes, code) {

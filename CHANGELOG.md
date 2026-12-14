@@ -62,6 +62,14 @@ try it on a small or test folder first.
   could go out.
 - Two Cloud Files folders can no longer use overlapping pCloud folders, and duplicate sync
   names are refused.
+- **Quit Stratus (ADR-0015).** The tray's Quit now stops syncing and closes Stratus, instead
+  of closing only the icon. Stratus starts again at the next sign-in or when you open it.
+- **pCloud folder dialog.** Choose… opens a "Choose pCloud folder" dialog with a folder tree
+  and **Create New Folder**, instead of a list inside the wizard.
+- **First syncs start by themselves.** A new full mirror or folder pair compares both sides
+  and starts its first sync on its own when that can only add files. If anything needs a
+  decision (the same file differs on this PC and in pCloud, a file can't be read, or a
+  one-way mirror would delete files in pCloud), it waits on the Syncs page with the reason.
 
 ## 0.1.0 development — update hardening (2026-12-12)
 - Installed copies trust a second, offline backup signing key held by the owner, so losing

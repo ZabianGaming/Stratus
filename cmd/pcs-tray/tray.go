@@ -72,7 +72,7 @@ func onReady() {
 		}(&drives[i])
 	}
 	systray.AddSeparator()
-	mQuit := systray.AddMenuItem("Quit tray (syncing continues)", "Closes this icon only; the sync agent keeps running")
+	mQuit := systray.AddMenuItem("Quit Stratus", "Stops syncing and closes Stratus until you open it again or next sign in")
 
 	update := func() {
 		st, err := fetchStatus()
@@ -176,6 +176,7 @@ func onReady() {
 				time.Sleep(2 * time.Second)
 				update()
 			case <-mQuit.ClickedCh:
+				quitAgent() // agent already stopped: nothing to do
 				systray.Quit()
 				return
 			}

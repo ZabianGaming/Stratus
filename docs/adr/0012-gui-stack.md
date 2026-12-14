@@ -20,8 +20,8 @@ restrained purple accent, light/dark themes, no decorative elements.
 ## Decision
 - `pcs-tray.exe`: tray icon (systray) polls the agent every 5 s; icon colour follows
   `summary.state`; menu: status line and first reason, Open dashboard, Review what needs
-  attention, Start sync agent (when down), open each drive/folder, Quit tray (syncing
-  continues). Registered as its own logon task by `pcs-agent task install`.
+  attention, Start sync agent (when down), open each drive/folder, Quit Stratus (stops
+  syncing until the next sign-in or launch; ADR-0015). Registered as its own logon task by `pcs-agent task install`.
 - `pcs-tray window [tab]`: dashboard in **its own process**, so closing it frees WebView2
   completely. Single instance per user (a second launch focuses the window).
 - The page is one embedded HTML file. Its only bridges: `pcsCall(method, json)` limited to

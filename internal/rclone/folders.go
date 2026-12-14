@@ -145,3 +145,39 @@ func (r Runner) PlaceMarker(ctx context.Context, remote, path, sentinel string) 
 	_, err = r.run(ctx, "touch", Join(remote, target))
 	return err
 }
+
+// ErrFolderExists: MakeDir never reuses an existing folder (or one that
+// differs only in case), so "Create New Folder" can't silently pick a folder
+// that already holds files.
+var ErrFolderExists = errors.New("a folder with that name already exists here")
+
+// MakeDir creates one new, empty folder name inside remote:parent (the
+// picker's "Create New Folder") and returns its path. name is a single
+// folder name; the agent's own names are refused.
+func (r Runner) MakeDir(ctx context.Context, remote, parent, name string) (string, error) {
+	parent, err := CleanPath(parent)
+	if err != nil {
+		return "", err
+	}
+	clean, err := CleanPath(name)
+	if err != nil || clean == "" || clean != name || strings.ContainsAny(name, `/\:*?"<>|`) || hidden(name) {
+		return "", ErrBadPath
+	}
+	existing, err := r.ListDirs(ctx, remote, parent)
+	if err != nil {
+		return "", err
+	}
+	for _, d := range existing {
+		if strings.EqualFold(d, name) {
+			return "", ErrFolderExists
+		}
+	}
+	path := name
+	if parent != "" {
+		path = parent + "/" + name
+	}
+	if _, err := r.run(ctx, "mkdir", Join(remote, path)); err != nil {
+		return "", err
+	}
+	return path, nil
+}

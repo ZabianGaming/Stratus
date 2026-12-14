@@ -23,7 +23,9 @@ import (
 // pairManager schedules folder pairs (and the full mirror, which is a
 // two-way pair on the whole account). Runs are triggered by the interval,
 // by the folder watcher (debounced) or by the owner.
-// needs-init and deletes-held never auto-run: they wait for an owner command.
+// A pair that has never synced starts its first sync by itself when the
+// preview shows nothing to decide (ADR-0015); otherwise needs-init and
+// deletes-held never auto-run: they wait for an owner command.
 type pairManager struct {
 	rec    journalRecorder
 	mu     sync.Mutex
@@ -229,6 +231,10 @@ func (m *pairManager) loop(ctx context.Context, r *pairs.Runner, kick chan pairs
 		}
 		m.set(r.Name, func(s *pairState) { s.State = "running" })
 		res := r.Execute(ctx, op)
+		if op == pairs.Run && res.Outcome == pairs.NeedsInit && res.FirstSync {
+			m.set(r.Name, func(s *pairState) { s.LastDetail = "first sync: comparing both sides" })
+			res = r.FirstSync(ctx)
+		}
 		next := interval
 		switch res.Outcome {
 		case pairs.Failed, pairs.LeaseBusy, pairs.LeaseLost, pairs.RootMissing:

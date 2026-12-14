@@ -31,6 +31,11 @@ import (
 // it is a supervisor CleanRestartCode and never counts as a crash.
 const exitRestart = 75
 
+// exitQuit asks the keeper to stop for good: the owner quit Stratus from the
+// tray. The keeper then exits 0, so Task Scheduler does not restart it; it
+// starts again at the next sign-in or when Stratus is opened (ADR-0015).
+const exitQuit = 76
+
 func summarize(auth string, roots []rootStatus, mounts []mountStatus, ps []pairState) health.Summary {
 	in := health.Input{Auth: auth}
 	for _, r := range roots {

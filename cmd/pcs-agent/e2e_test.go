@@ -440,24 +440,17 @@ func TestAgentRunsFolderPair(t *testing.T) {
 	}
 	defer func() { keeper.Process.Kill(); keeper.Wait() }()
 
-	waitFor(t, 30*time.Second, "pair needs init", func() bool {
-		ps := e.pairs()
-		return len(ps) == 1 && ps[0].State == "needs-init"
-	})
-	if out, err := e.run("pair", "docs", "preview"); err != nil {
-		t.Fatalf("preview: %v %s", err, out)
-	}
-	waitFor(t, 30*time.Second, "preview report", func() bool {
-		ps := e.pairs()
-		return len(ps) == 1 && ps[0].Preview != nil && ps[0].Preview.OnlyLocal == 1 && ps[0].Preview.OnlyRemote == 1
-	})
-	if out, err := e.run("pair", "docs", "init"); err != nil {
-		t.Fatalf("init: %v %s", err, out)
-	}
-	waitFor(t, 60*time.Second, "init merged", func() bool {
+	// Nothing differs between the sides, so the first sync starts by itself
+	// after its preview (ADR-0015); a first sync with anything to decide waits
+	// (internal/pairs TestFirstSyncWaitsForReviewWhenFilesDiffer).
+	waitFor(t, 60*time.Second, "automatic first sync merged", func() bool {
 		_, e1 := os.Stat(filepath.Join(cloud, "local.txt"))
 		_, e2 := os.Stat(filepath.Join(local, "cloud.txt"))
 		return e1 == nil && e2 == nil
+	})
+	waitFor(t, 30*time.Second, "pair idle with its first-sync preview", func() bool {
+		ps := e.pairs()
+		return len(ps) == 1 && ps[0].State == "idle" && ps[0].Preview != nil && ps[0].Preview.OnlyLocal == 1 && ps[0].Preview.OnlyRemote == 1
 	})
 	// A local change is picked up by the watcher (the interval is an hour).
 	os.WriteFile(filepath.Join(local, "later.txt"), []byte("w"), 0o600)
@@ -601,4 +594,35 @@ func TestDashboardAPI(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(e.home, "settings.json.bak")); err != nil {
 		t.Fatal("previous settings not kept")
 	}
+}
+
+// Quit Stratus (tray): the core stops, and the keeper exits 0 instead of
+// restarting it, so Task Scheduler does not bring it back (ADR-0015).
+func TestQuitStopsKeeperAndCore(t *testing.T) {
+	e := newEnv(t)
+	keeper := e.cmd("run")
+	if err := keeper.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer keeper.Process.Kill()
+	var s status
+	waitFor(t, 15*time.Second, "agent status", func() bool {
+		var err error
+		s, err = e.status()
+		return err == nil && s.PID != 0
+	})
+	if out, err := e.run("call", "quit"); err != nil {
+		t.Fatalf("quit: %v %s", err, out)
+	}
+	exited := make(chan error, 1)
+	go func() { exited <- keeper.Wait() }()
+	select {
+	case err := <-exited:
+		if err != nil {
+			t.Fatalf("keeper exit: %v (Task Scheduler would restart it)", err)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("keeper kept running after quit")
+	}
+	waitFor(t, 5*time.Second, "core exit", func() bool { return !alive(s.PID) })
 }

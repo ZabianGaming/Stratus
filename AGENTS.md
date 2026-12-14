@@ -15,8 +15,11 @@ global instructions wherever the two differ.
   benchmarks). Trusted signing keys: `internal/release/keys.go` (primary + offline backup).
 - UI: `cmd/pcs-tray` (tray + `window` dashboard, `ui/index.html`). The page may only use the
   allow-listed agent methods in `cmd/pcs-tray/agent.go`; add a method there deliberately.
-- Folder pairs and the full mirror never run `--resync` or `--force` on their own: only the
-  owner's `pair <name> init|approve` does. Every cloud-writing run holds the account lease.
+- Folder pairs and the full mirror never run `--force` on their own: only the owner's
+  `pair <name> approve` does. `--resync` runs only through the owner's `pair <name> init`, or
+  as the automatic first sync of a never-synced pair after a preview with nothing to decide
+  (ADR-0015); never after an error or for damaged history. Every cloud-writing run holds the
+  account lease.
 - Fork: edit only `fork/ondemand/`. Every change gets a regression test and a row in
   `fork/PATCHES.md`. Build and test with `bash fork/build.sh test` (also run by
   `scripts/check.sh`). Never edit the pinned checkout in `.tools/` by hand.
@@ -55,7 +58,8 @@ global instructions wherever the two differ.
   and junctions before any write.
 - Never run destructive tests on real data. Use fixtures, then a sandbox, and only with
   authorization.
-- Never call `--resync`, `--force` or any baseline reset automatically.
+- Never call `--resync`, `--force` or any baseline reset automatically, except the first sync
+  of a never-synced pair after a clean preview (ADR-0015).
 - Exclude `*.partial` and engine temp files from every sync.
 
 ## Security

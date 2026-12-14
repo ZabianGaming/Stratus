@@ -113,6 +113,9 @@ sync (pairs skip runs, Cloud Files folders hold uploads at the write gate); Stop
 deleting (pair history set aside; Cloud Files folder unregistered after the engine confirms
 nothing waits for pCloud); stale drive-letter cleanup; fork P-10 (approval vs closed gate).
 Open: the owner's hands-on check (pause, resume and stop each kind on the sandbox folder).
+Follow-up from that check (ADR-0015): Quit Stratus stops syncing; pCloud folder dialog with a
+tree and Create New Folder; first syncs start by themselves after a preview with nothing to
+decide.
 Later: optionally hold changes from pCloud in a paused Cloud Files folder too (fork change),
 and a timed pause ("for 1 hour").
 

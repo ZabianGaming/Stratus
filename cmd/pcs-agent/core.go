@@ -136,6 +136,7 @@ func core() int {
 	}
 	restartCode := 0
 	restartCore := func() { restartCode = exitRestart; stop() }
+	quitCore := func() { restartCode = exitQuit; stop() }
 	lg := &loginState{}
 	rf := &remoteFolders{}
 	pipe, err := ipc.AgentPipeName()
@@ -165,12 +166,18 @@ func core() int {
 		"journal":         func(json.RawMessage) (any, error) { return j.Recent(100) },
 		"remote-folders":  func(p json.RawMessage) (any, error) { return rf.list(ctx, p) },
 		"remote-mark":     func(p json.RawMessage) (any, error) { return rf.mark(ctx, p) },
+		"remote-mkdir":    func(p json.RawMessage) (any, error) { return rf.mkdir(ctx, p) },
 		"update-check": func(json.RawMessage) (any, error) {
 			up.check(ctx, true)
 			return up.status(), nil
 		},
 		"update-install": func(p json.RawMessage) (any, error) { return up.install(ctx, p, pm) },
 		"sync-pause":     func(p json.RawMessage) (any, error) { return syncPause(p, roots, pm) },
+		"quit": func(json.RawMessage) (any, error) {
+			rec.Record("quit-requested", "", "")
+			go func() { time.Sleep(300 * time.Millisecond); quitCore() }()
+			return map[string]bool{"quitting": true}, nil
+		},
 		"sync-remove": func(p json.RawMessage) (any, error) {
 			return syncRemove(ctx, p, roots, owner, rec, restartCore)
 		},

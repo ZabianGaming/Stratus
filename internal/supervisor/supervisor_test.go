@@ -19,6 +19,8 @@ func TestMain(m *testing.M) {
 		os.Exit(3)
 	case "restart":
 		os.Exit(75)
+	case "quit":
+		os.Exit(76)
 	}
 	os.Exit(m.Run())
 }
@@ -177,5 +179,24 @@ func TestRequestedRestartDoesNotTripBreaker(t *testing.T) {
 	waitFor(t, 10*time.Second, func() bool { return log.count("worker-start") >= 6 }, "several clean restarts")
 	if log.count("breaker-open") != 0 || s.Status()["w"].State == Degraded {
 		t.Fatalf("requested restarts tripped the breaker: %v", log.ev)
+	}
+}
+
+// The owner quit Stratus: the worker stays stopped and Run returns.
+func TestStopCodeEndsSupervision(t *testing.T) {
+	log := &memLog{}
+	s := New(fast(), log)
+	done := make(chan struct{})
+	go func() {
+		s.Run(context.Background(), Spec{Name: "w", Command: helper("quit"), CleanRestartCodes: []int{75}, StopCodes: []int{76}})
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(15 * time.Second):
+		t.Fatal("supervisor restarted a worker that asked to stay stopped")
+	}
+	if log.count("worker-start") != 1 || s.Status()["w"].State != Stopped {
+		t.Fatalf("after quit: %v %+v", log.ev, s.Status()["w"])
 	}
 }
