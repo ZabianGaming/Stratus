@@ -262,6 +262,23 @@ func (c *Client) ListWithDeleted(ctx context.Context, folder uint64) (TrashItem,
 	return md, err
 }
 
+// TrashClear permanently deletes one item from the Trash: a file (folder
+// false) or a deleted folder with everything in it. Folder 0 would empty the
+// whole Trash and is refused here. pCloud itself refuses items that are not
+// in the Trash (live 2026-12-14: 2009 for a live file, 2005 for a live
+// folder). A large Trash makes folder deletes slow (93 s observed).
+func (c *Client) TrashClear(ctx context.Context, itemID uint64, folder bool) error {
+	if itemID == 0 {
+		return errors.New("refusing to empty the whole trash")
+	}
+	p := url.Values{"fileid": {strconv.FormatUint(itemID, 10)}}
+	if folder {
+		p = id(itemID)
+	}
+	_, _, err := c.send(ctx, "trash_clear", true, p)
+	return err
+}
+
 // TrashList lists one folder of the Trash (0 is its root), one level deep.
 // Read only: it never restores or deletes anything.
 func (c *Client) TrashList(ctx context.Context, folder uint64) (TrashItem, error) {

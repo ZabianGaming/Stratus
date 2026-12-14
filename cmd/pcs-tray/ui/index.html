@@ -111,6 +111,11 @@ label.field { display: block; margin: 10px 0 4px; font-weight: 600; }
 #trashDlg td.s, #trashDlg td.m { white-space: nowrap; color: var(--muted); text-align: right; width: 1%; }
 #trashDlg tr.dir td.n { cursor: pointer; color: var(--accent); }
 #trashDlg tr.live td.n { color: var(--muted); }
+#trashDlg td.c { width: 1%; padding-right: 0; }
+#trashDlg td.c input { width: 16px; height: 16px; margin: 0; vertical-align: middle; cursor: pointer; }
+#trashDlg .tsel { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 16px 0; }
+#trashDlg .tsel .muted { font-size: 13px; }
+#trashDlg #trashJob.err { color: var(--bad); }
 #trashDlg .gone { display: inline-block; margin-left: 8px; padding: 0 6px; border-radius: 4px; font-size: 12px; color: var(--bad); border: 1px solid currentColor; }
 #trashDlg tr.dir:hover td { background: var(--surface-2); }
 #trashDlg .tnote { padding: 14px 10px; color: var(--muted); }
@@ -306,9 +311,11 @@ table.log td.d { white-space: normal; width: 100%; color: var(--muted); }
   <div class="crumbs" id="trashCrumbs"></div>
   <div class="tsum" id="trashSum"></div>
   <div class="tsum">Your trash is too large for pCloud to list in one go, so deleted items are shown in the folder they were deleted from. Open folders to look further.</div>
+  <div class="tsel"><button class="btn" type="button" id="trashAll">Select all deleted shown</button><button class="btn" type="button" id="trashNone">Clear selection</button>
+    <button class="btn danger" type="button" id="trashDel" disabled>Delete permanently</button><span class="muted" id="trashJob"></span></div>
   <div class="tlist"><table><tbody id="trashRows"></tbody></table></div>
   </div>
-  <div class="actions"><span class="muted" id="trashNote">View only. Nothing here can be restored or deleted from Stratus.</span><span><button class="btn" type="button" id="trashForget" hidden>Sign out of trash view</button> <button class="btn" type="button" id="trashMore">Show more</button> <button class="btn" type="button" id="trashClose">Close</button></span></div>
+  <div class="actions"><span class="muted" id="trashNote">Only items marked deleted can be selected. Deleting permanently cannot be undone.</span><span><button class="btn" type="button" id="trashForget" hidden>Sign out of trash view</button> <button class="btn" type="button" id="trashMore">Show more</button> <button class="btn" type="button" id="trashClose">Close</button></span></div>
 </dialog>
 <div id="toast"></div>
 <script>
@@ -716,10 +723,11 @@ $("signOut").onclick = async () => { if (await confirmBox("Sign out of pCloud?",
 // Read-only view of the pCloud trash (ADR-0017). The agent fetches each
 // trash folder once and pages it; folders open in place.
 const trashRoot = () => [{ id: 0, trash: false, name: "pCloud" }];
-const trash = { path: trashRoot(), items: [], matches: 0 };
+const trash = { path: trashRoot(), items: [], matches: 0, sel: new Map() };
+const selKey = x => (x.folder ? "d" : "f") + x.id;
 async function trashLoad(more, refresh) {
   const cur = trash.path[trash.path.length - 1], rows = $("trashRows");
-  if (!more) { trash.items = []; rows.innerHTML = `<tr><td class="tnote">Loading… a large trash can take a minute.</td></tr>`; }
+  if (!more) { trash.items = []; trash.sel.clear(); trashSelUI(); rows.innerHTML = `<tr><td class="tnote">Loading… a large trash can take a minute.</td></tr>`; }
   $("trashMore").disabled = true;
   const seq = trash.seq = (trash.seq || 0) + 1;
   try {
@@ -737,7 +745,7 @@ async function trashLoad(more, refresh) {
       (r.live ? ` · ${r.live.toLocaleString()} folder${r.live === 1 ? "" : "s"} to look in` : "") +
       ($("trashFilter").value ? ` · ${r.matches.toLocaleString()} match` : "") + ` · showing ${trash.items.length.toLocaleString()} of ${r.matches.toLocaleString()}`;
     rows.innerHTML = trash.items.length ? trash.items.map((x, i) => `<tr class="${x.folder ? "dir" : ""} ${x.deleted ? "" : "live"}" data-i="${i}">
-      <td class="n">${x.folder ? "📁 " : ""}${esc(x.name)}${x.deleted ? `<span class="gone">deleted</span>` : ""}</td><td class="s">${x.folder ? "" : fmtBytes(x.size)}</td>
+      <td class="c">${x.deleted ? `<input type="checkbox" data-sel="${i}" aria-label="Select ${esc(x.name)}" ${trash.sel.has(selKey(x)) ? "checked" : ""}>` : ""}</td><td class="n">${x.folder ? "📁 " : ""}${esc(x.name)}${x.deleted ? `<span class="gone">deleted</span>` : ""}</td><td class="s">${x.folder ? "" : fmtBytes(x.size)}</td>
       <td class="m">${esc(fmtShort(x.modified))}</td></tr>`).join("")
       : `<tr><td class="tnote">${$("trashFilter").value ? "No names match." : cur.trash ? "Empty." : "Nothing deleted here, and no folders to look in."}</td></tr>`;
     $("trashMore").disabled = trash.items.length >= trash.matches;
@@ -788,7 +796,49 @@ $("trashForget").onclick = async () => {
   try { await call("trash-logout"); toast("Signed out of the trash view."); } catch (e) { toast(String(e.message || e)); }
   $("trashDlg").close();
 };
-$("trashRows").onclick = e => { const tr = e.target.closest("tr.dir"); if (!tr) return; const x = trash.items[+tr.dataset.i];
+function trashSelUI() {
+  const n = trash.sel.size, files = [...trash.sel.values()].filter(x => !x.folder);
+  const bytes = files.reduce((a, x) => a + (x.size || 0), 0);
+  $("trashDel").textContent = n ? `Delete permanently (${n})` : "Delete permanently";
+  $("trashDel").disabled = !n || trash.busy;
+  $("trashNone").disabled = !n;
+  if (!trash.busy) $("trashJob").classList.remove("err");
+  if (!trash.busy) $("trashJob").textContent = n ? `${files.length} file${files.length === 1 ? "" : "s"} (${fmtBytes(bytes)}), ${n - files.length} folder${n - files.length === 1 ? "" : "s"} selected` : "";
+}
+$("trashRows").onchange = e => { const cb = e.target.closest("input[data-sel]"); if (!cb) return; const x = trash.items[+cb.dataset.sel];
+  if (cb.checked) { if (trash.sel.size >= 200) { cb.checked = false; toast("Up to 200 items at a time."); return; } trash.sel.set(selKey(x), x); } else trash.sel.delete(selKey(x));
+  trashSelUI(); };
+$("trashAll").onclick = () => { for (const x of trash.items) if (x.deleted && trash.sel.size < 200) trash.sel.set(selKey(x), x);
+  document.querySelectorAll("#trashRows input[data-sel]").forEach(cb => cb.checked = trash.sel.has(selKey(trash.items[+cb.dataset.sel]))); trashSelUI(); };
+$("trashNone").onclick = () => { trash.sel.clear(); document.querySelectorAll("#trashRows input[data-sel]").forEach(cb => cb.checked = false); trashSelUI(); };
+$("trashDel").onclick = async () => {
+  const items = [...trash.sel.values()], folders = items.filter(x => x.folder).length, files = items.length - folders;
+  const bytes = items.reduce((a, x) => a + (x.folder ? 0 : x.size || 0), 0);
+  const what = [files && `${files} file${files === 1 ? "" : "s"} (${fmtBytes(bytes)})`, folders && `${folders} folder${folders === 1 ? "" : "s"} with everything inside`].filter(Boolean).join(" and ");
+  if (!await confirmBox(`Permanently delete ${items.length} item${items.length === 1 ? "" : "s"}?`,
+    `${what} will be removed from your pCloud trash for good. This cannot be undone. Large folders can take a few minutes.`, "Delete permanently")) return;
+  const cur = cur0();
+  try {
+    const r = await call("trash-clear", { folder: cur.id, trash: cur.trash, confirm: true, items: items.map(x => ({ id: x.id, folder: x.folder })) });
+    if (r.needs_login) return trashShowLogin(true);
+  } catch (e) { $("trashJob").textContent = String(e.message || e); $("trashJob").classList.add("err"); return; }
+  trash.busy = true; $("trashJob").classList.remove("err"); trashSelUI();
+  for (;;) {
+    let j; try { j = await call("trash-clear-status"); } catch { await new Promise(ok => setTimeout(ok, 2000)); continue; }
+    $("trashJob").textContent = j.running ? `Deleting ${Math.min(j.done + 1, j.total)} of ${j.total}${j.current ? ": " + j.current : ""}…` : "";
+    if (!j.running) {
+      trash.busy = false;
+      const ok = j.done - j.failed.length;
+      if (j.failed.length) { $("trashJob").textContent = `Deleted ${ok} of ${j.total}. Not deleted: ` + j.failed.map(f => (f.name ? f.name + ": " : "") + f.error).join("; "); $("trashJob").classList.add("err"); }
+      else toast(`Permanently deleted ${ok} item${ok === 1 ? "" : "s"}.`);
+      const msg = $("trashJob").textContent, err = $("trashJob").classList.contains("err");
+      if ($("trashDlg").open) { await trashLoad(); if (err) { $("trashJob").textContent = msg; $("trashJob").classList.add("err"); } }
+      return;
+    }
+    await new Promise(ok => setTimeout(ok, 2000));
+  }
+};
+$("trashRows").onclick = e => { if (e.target.closest("input")) return; const tr = e.target.closest("tr.dir"); if (!tr) return; const x = trash.items[+tr.dataset.i];
   trash.path.push({ id: x.id, trash: cur0().trash || x.deleted, name: x.name }); $("trashFilter").value = ""; trashLoad(); };
 function cur0() { return trash.path[trash.path.length - 1]; }
 $("trashCrumbs").onclick = e => { const b = e.target.closest("button[data-d]"); if (!b || b.disabled) return;

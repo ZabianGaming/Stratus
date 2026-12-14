@@ -42,6 +42,7 @@ type trashView struct {
 	last     time.Time
 	tfa      *pendingTFA
 	lastTry  time.Time
+	job      *clearJob
 	rec      func(kind, detail string)
 	// account returns the API base and an OAuth client for the synced account.
 	account func() (string, *pcloudapi.Client, error)
@@ -266,7 +267,7 @@ func (t *trashView) list(ctx context.Context, p json.RawMessage) (any, error) {
 	page := []trashEntry{}
 	for i := req.Offset; i < len(match) && len(page) < req.Limit; i++ {
 		it := match[i]
-		e := trashEntry{Name: it.Name, Folder: it.IsFolder, Deleted: it.IsDeleted, Size: it.Size, Modified: it.ModifiedTime()}
+		e := trashEntry{Name: it.Name, Folder: it.IsFolder, Deleted: it.IsDeleted, ID: it.FileID, Size: it.Size, Modified: it.ModifiedTime()}
 		if it.IsFolder {
 			e.ID, e.Size = it.FolderID, 0
 		}
@@ -498,4 +499,156 @@ func (t *trashView) webLogin(ctx context.Context, p json.RawMessage) (any, error
 	t.cache, t.failed, t.tfa = map[trashKey]cachedTrash{}, map[trashKey]error{}, nil
 	t.rec("trash-login", "signed in on pCloud's website to view the trash")
 	return map[string]any{"ok": true}, nil
+}
+
+// clearJob permanently deletes chosen trash items in the background: a deleted
+// folder can take minutes (93 s observed), longer than one IPC call may last.
+type clearJob struct {
+	Running bool         `json:"running"`
+	Total   int          `json:"total"`
+	Done    int          `json:"done"`
+	Current string       `json:"current,omitempty"`
+	Failed  []clearError `json:"failed"`
+	Started time.Time    `json:"started"`
+}
+
+type clearError struct {
+	Name  string `json:"name"`
+	Error string `json:"error"`
+}
+
+const trashClearMax = trashPageMax
+
+// clear permanently deletes items from the pCloud trash, on the owner's
+// explicit {"confirm":true}. Two guards keep it to the trash:
+//  1. Stratus: every item must be listed as deleted, with the same id and kind,
+//     in the listing of that folder the dashboard is showing (cached, at most
+//     trashCacheTTL old). Anything else is refused before contacting pCloud.
+//     Folder id 0 (which would empty the whole trash) is never sent.
+//  2. pCloud: trash_clear refuses items that are not in the trash (live: 2009
+//     for a live file, 2005 for a live folder).
+func (t *trashView) clear(ctx context.Context, p json.RawMessage) (any, error) {
+	var req struct {
+		Folder  uint64 `json:"folder"`
+		Trash   bool   `json:"trash"`
+		Confirm bool   `json:"confirm"`
+		Items   []struct {
+			ID     uint64 `json:"id"`
+			Folder bool   `json:"folder"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(p, &req); err != nil {
+		return nil, err
+	}
+	if !req.Confirm {
+		return nil, errors.New("permanent deletion must be confirmed")
+	}
+	if len(req.Items) == 0 || len(req.Items) > trashClearMax {
+		return nil, errors.New("choose between 1 and 200 items")
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.init()
+	if t.job != nil && t.job.Running {
+		return nil, errors.New("a permanent delete is still running")
+	}
+	key := trashKey{Trash: req.Trash, ID: req.Folder}
+	c, ok := t.cache[key]
+	if !ok || time.Since(c.at) > trashCacheTTL {
+		return nil, errors.New("this list is out of date; refresh it and choose again")
+	}
+	type target struct {
+		name   string
+		id     uint64
+		folder bool
+	}
+	var targets []target
+	seen := map[target]bool{}
+	for _, it := range req.Items {
+		var match *pcloudapi.TrashItem
+		for i := range c.items {
+			x := &c.items[i]
+			if x.IsFolder == it.Folder && ((it.Folder && x.FolderID == it.ID) || (!it.Folder && x.FileID == it.ID)) {
+				match = x
+				break
+			}
+		}
+		if it.ID == 0 || match == nil || !match.IsDeleted {
+			return nil, errors.New("only items marked deleted in the list shown can be deleted permanently; nothing was deleted")
+		}
+		tg := target{name: match.Name, id: it.ID, folder: it.Folder}
+		if !seen[tg] {
+			seen[tg] = true
+			targets = append(targets, tg)
+		}
+	}
+	ts, err := t.store.load()
+	if err != nil {
+		return map[string]any{"needs_login": true}, nil
+	}
+	api := pcloudapi.NewSession(ts.Base, ts.Auth)
+	api.HTTP.Timeout = 10 * time.Minute
+	api.MinInterval = time.Second
+	job := &clearJob{Running: true, Total: len(targets), Failed: []clearError{}, Started: time.Now()}
+	t.job = job
+	go func() {
+		for _, tg := range targets {
+			t.mu.Lock()
+			job.Current = tg.name
+			t.mu.Unlock()
+			cctx, cancel := context.WithTimeout(ctx, 12*time.Minute)
+			err := api.TrashClear(cctx, tg.id, tg.folder)
+			cancel()
+			t.mu.Lock()
+			job.Done++
+			if err != nil {
+				msg := err.Error()
+				var ae *pcloudapi.APIError
+				switch {
+				case pcloudapi.IsNotFound(err):
+					msg = "no longer in the trash"
+				case errors.As(err, &ae) && ae.Code == 5000:
+					msg = "pCloud could not delete it right now; try again later"
+				}
+				job.Failed = append(job.Failed, clearError{Name: tg.name, Error: msg})
+			} else {
+				kind := "file"
+				if tg.folder {
+					kind = "folder"
+					delete(t.cache, trashKey{Trash: true, ID: tg.id})
+				}
+				t.rec("trash-cleared", "permanently deleted "+kind+" from the pCloud trash: "+tg.name)
+			}
+			stop := err != nil && pcloudapi.IsLoginNeeded(err)
+			if stop {
+				t.store.remove()
+				job.Failed = append(job.Failed, clearError{Name: "", Error: "the trash sign-in expired; sign in again"})
+			}
+			t.mu.Unlock()
+			if stop {
+				break
+			}
+		}
+		t.mu.Lock()
+		job.Running, job.Current = false, ""
+		delete(t.cache, key) // show the folder fresh
+		t.mu.Unlock()
+	}()
+	return t.jobStatus(), nil
+}
+
+// clearStatus reports the current or last permanent delete.
+func (t *trashView) clearStatus() (any, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.jobStatus(), nil
+}
+
+func (t *trashView) jobStatus() any {
+	if t.job == nil {
+		return map[string]any{"running": false}
+	}
+	j := *t.job
+	j.Failed = append([]clearError{}, t.job.Failed...)
+	return j
 }

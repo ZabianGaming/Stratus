@@ -76,8 +76,11 @@ try it on a small or test folder first.
 - **View trash (ADR-0017).** Settings → pCloud account → **View trash** lists what is in
   your pCloud trash, even when it is too big for pCloud's website: browse your pCloud folders
   and see what was deleted from each (pCloud cannot list a very large trash in one go), open
-  deleted folders, search by name, sort, and show more 200 at a time. View only; nothing is
-  restored or deleted.
+  deleted folders, search by name, sort, and show more 200 at a time.
+- **Delete from the trash permanently.** In the trash window, tick items marked deleted (files
+  or whole deleted folders) and choose **Delete permanently**. Only items already in the trash
+  can be ticked, and Stratus and pCloud both refuse anything else. Large folders can take a
+  minute or two; progress shows while it runs. This cannot be undone.
   pCloud shows the trash only after a fresh sign-in: **Sign in on pCloud's website** opens
   pCloud's own sign-in page in a window (any sign-in pCloud offers works, including Sign in
   with Apple) and closes it once you are in; signing in with your pCloud email and password

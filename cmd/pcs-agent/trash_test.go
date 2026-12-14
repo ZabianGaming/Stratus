@@ -270,3 +270,81 @@ func TestTrashWebLoginRefusesAnotherAccount(t *testing.T) {
 		t.Fatal("the other account's website session must not be ended by Stratus")
 	}
 }
+
+func waitClear(t *testing.T, tv *trashView) clearJob {
+	t.Helper()
+	for i := 0; i < 200; i++ {
+		st, _ := tv.clearStatus()
+		if j, ok := st.(clearJob); ok && !j.Running {
+			return j
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	t.Fatal("permanent delete never finished")
+	return clearJob{}
+}
+
+func TestTrashClearOnlyDeletesListedTrashItems(t *testing.T) {
+	ctx := context.Background()
+	f, tv, _, _ := newTestTrash(t)
+	if _, err := tv.login(ctx, json.RawMessage(`{"email":"me@example.com","password":"pw"}`)); err != nil {
+		t.Fatal(err)
+	}
+	clear := func(req string) error { _, err := tv.clear(ctx, json.RawMessage(req)); return err }
+	if err := clear(`{"folder":0,"confirm":true,"items":[{"id":1}]}`); err == nil || !strings.Contains(err.Error(), "out of date") {
+		t.Fatalf("without a listing: %v", err)
+	}
+	root, err := pollTrash(t, tv, `{}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var live uint64
+	for _, it := range root["items"].([]any) {
+		if m := it.(map[string]any); m["deleted"] == false {
+			live = uint64(m["id"].(float64))
+		}
+	}
+	if live == 0 {
+		lastPage, _ := pollTrash(t, tv, `{"offset":400}`)
+		for _, it := range lastPage["items"].([]any) {
+			if m := it.(map[string]any); m["deleted"] == false {
+				live = uint64(m["id"].(float64))
+			}
+		}
+	}
+	for _, bad := range []string{
+		`{"folder":0,"items":[{"id":1}]}`,                                                  // not confirmed
+		`{"folder":0,"confirm":true,"items":[{"id":0,"folder":true}]}`,                     // would empty the trash
+		fmt.Sprintf(`{"folder":0,"confirm":true,"items":[{"id":%d,"folder":true}]}`, live), // a live folder
+		`{"folder":0,"confirm":true,"items":[{"id":1,"folder":true}]}`,                     // wrong kind: file 1 is not a folder
+		`{"folder":0,"confirm":true,"items":[{"id":5},{"id":99999}]}`,                      // one unknown item refuses all
+		`{"folder":5,"confirm":true,"items":[{"id":1}]}`,                                   // a folder not shown
+	} {
+		if err := clear(bad); err == nil {
+			t.Fatalf("accepted %s", bad)
+		}
+	}
+	if len(f.Cleared) != 0 {
+		t.Fatalf("refused requests must not reach pCloud: %v", f.Cleared)
+	}
+	if err := clear(`{"folder":0,"confirm":true,"items":[{"id":1},{"id":77,"folder":true},{"id":1}]}`); err != nil {
+		t.Fatal(err)
+	}
+	j := waitClear(t, tv)
+	if j.Total != 2 || j.Done != 2 || len(j.Failed) != 0 || len(f.Cleared) != 2 {
+		t.Fatalf("job %+v cleared %v", j, f.Cleared)
+	}
+	after, err := pollTrash(t, tv, `{}`)
+	if err != nil || after["files"].(float64) != 449 || after["folders"].(float64) != 0 {
+		t.Fatalf("after: %v %v", after, err)
+	}
+	// Gone from pCloud's trash meanwhile (e.g. restored on the website):
+	// pCloud refuses, and the job reports it.
+	f.Lock(func() { f.Deleted[0] = f.Deleted[0][1:] }) // drops fileid 2
+	if err := clear(`{"folder":0,"confirm":true,"items":[{"id":2}]}`); err != nil {
+		t.Fatal(err)
+	}
+	if j := waitClear(t, tv); len(j.Failed) != 1 || j.Failed[0].Error != "no longer in the trash" {
+		t.Fatalf("job %+v", j)
+	}
+}

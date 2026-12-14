@@ -1,4 +1,4 @@
-# ADR-0017: View the pCloud trash (read only)
+# ADR-0017: View the pCloud trash, and delete from it permanently
 
 Status: **Accepted 2026-12-14 (owner request; password sign-in chosen by the owner after the
 live finding below); implementation on branch `syncs-list`.**
@@ -98,6 +98,34 @@ pCloud's website** (the password form stays as a fallback):
 - Not covered: a single list of everything deleted. Finding every deleted item would mean
   visiting every folder of the account (one call each); left for later if wanted.
 
+## Permanent delete (owner request, 2026-12-14)
+The owner can select items marked deleted and delete them permanently (`trash_clear`).
+Sandbox findings (`/pCloud Sync Test/trash-probe`, created and removed for the test):
+- `trash_clear` with the `fileid` of a live file: 2009 "File not found"; with the `folderid`
+  of a live folder: 2005 "Directory does not exist". Both stayed. pCloud only clears trash
+  items.
+- `trash_clear` of a deleted file: about 1 s. Of a deleted folder: 93 s and 92 s (a 60 s
+  client timeout failed first), probably because the owner's trash is large.
+- `trash_restorepath` is gone (HTTP 404), so it cannot serve as a check.
+- End to end with the agent code: a deleted file and the deleted probe folder were cleared
+  and no longer listed.
+
+Design:
+- `trash-clear` (`{folder, trash, confirm:true, items:[{id, folder}]}`, up to 200 items)
+  requires the confirmation, and every item must be listed as deleted, with the same id and
+  kind, in the agent's listing of that folder (at most 5 minutes old). Otherwise nothing is
+  sent and the request fails as a whole. Folder id 0 (which would empty the whole trash) is
+  refused in `pcloudapi.TrashClear` too. pCloud's own refusal of live items is the second
+  guard.
+- It runs in the background (one job at a time, one request per second, 10-minute timeout per
+  item); `trash-clear-status` reports progress and failures. Each item cleared is recorded in
+  the journal with its name. A session pCloud rejects stops the job and asks to sign in.
+- Dialog: checkboxes only on rows marked deleted, **Select all deleted shown**, **Delete
+  permanently (n)** with a confirmation that names the counts and size, progress while it
+  runs, failures listed, and the folder reloaded after.
+- Rollback: none for the deleted items (permanent by definition); the feature itself is
+  removed by dropping the two methods and the dialog controls.
+
 ## Security trade-off
 A pCloud session token has full access to the account (pCloud has no read-only or trash-only
 scope) and lasts until it is signed out or expires. Mitigations: never in a URL, log, journal
@@ -133,12 +161,14 @@ the dialog and by Stratus's Sign out; the password itself is never kept.
   out), `TestTrashLoginRefusesAnotherAccount`, `TestTrashTwoFactorLogin`,
   `TestTrashVerificationCodeLogin`, `TestTrashWebLogin` (malformed values never reach
   pCloud, unknown session refused, website session kept and lists),
-  `TestTrashWebLoginRefusesAnotherAccount`; `cmd/pcs-tray`: `TestWebAuthShape`.
+  `TestTrashWebLoginRefusesAnotherAccount`, `TestTrashClearOnlyDeletesListedTrashItems`
+  (no confirmation, folder 0, a live folder, wrong kind, an unknown item, a folder not shown:
+  all refused without reaching pCloud; a file and a folder cleared; an item gone meanwhile
+  reported); `cmd/pcs-tray`: `TestWebAuthShape`.
 - Live: the probes above. Password sign-in itself is first exercised by the owner (Stratus
   does not hold the password); two-factor is implemented to pCloud's documented flow and
   unverified live.
 
 ## Open
-- Restore (`trash_restore`, optionally to a chosen folder) and showing each item's original
-  location (`origparentfolderid`, or `trash_restorepath`). Needs an owner decision; "empty
-  trash" stays out unless asked for.
+- Restore (`trash_restore`, optionally to a chosen folder). Needs an owner decision.
+- "Empty the whole trash" stays out unless asked for.

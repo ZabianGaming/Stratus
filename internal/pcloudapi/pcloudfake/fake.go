@@ -24,6 +24,7 @@ type Cloud struct {
 	// Deleted lists the deleted items listfolder shows in a live folder with
 	// showdeleted=1 (live: the trash root itself can be too big to list).
 	Deleted map[uint64][]map[string]any
+	Cleared [][2]uint64 // trash_clear calls: {fileid, folderid}
 
 	// Password login, as observed live (2026-12-14): trash_list refuses the
 	// OAuth token (1000) and accepts only a session "auth" from userinfo.
@@ -161,6 +162,33 @@ func (f *Cloud) serve(w http.ResponseWriter, r *http.Request) {
 		write()
 		return
 	}
+	if method == "trash_clear" {
+		if !session {
+			out = map[string]any{"result": 1000, "error": "Log in required."}
+			write()
+			return
+		}
+		fid, _ := strconv.ParseUint(r.Form.Get("fileid"), 10, 64)
+		did, _ := strconv.ParseUint(r.Form.Get("folderid"), 10, 64)
+		f.Cleared = append(f.Cleared, [2]uint64{fid, did})
+		found := false
+		for parent, items := range f.Deleted {
+			for i, it := range items {
+				if (fid != 0 && toU(it["fileid"]) == fid) || (did != 0 && toU(it["folderid"]) == did && it["isfolder"] == true) {
+					f.Deleted[parent] = append(items[:i:i], items[i+1:]...)
+					found = true
+					break
+				}
+			}
+		}
+		if !found && did != 0 {
+			out = map[string]any{"result": 2005, "error": "Directory does not exist."}
+		} else if !found {
+			out = map[string]any{"result": 2009, "error": "File not found."}
+		}
+		write()
+		return
+	}
 	if method == "trash_list" {
 		id, _ := strconv.ParseUint(r.Form.Get("folderid"), 10, 64)
 		items, ok := f.Trash[id]
@@ -253,4 +281,16 @@ func (f *Cloud) Find(name string) (uint64, bool) {
 		}
 	}
 	return 0, false
+}
+
+func toU(v any) uint64 {
+	switch n := v.(type) {
+	case int:
+		return uint64(n)
+	case uint64:
+		return n
+	case float64:
+		return uint64(n)
+	}
+	return 0
 }
