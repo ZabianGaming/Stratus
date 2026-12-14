@@ -123,6 +123,12 @@ and upload/download speed limits.
 Later: optionally hold changes from pCloud in a paused Cloud Files folder too (fork change),
 and a timed pause ("for 1 hour").
 
+## Next: several full mirrors (ADR-0018, proposed)
+Allow more than one full mirror per PC (for example `/Drew` and `/Wife`), keeping the
+no-overlap rule: a mirror of a folder and of a folder inside it is still refused, in either
+order. Unique names per mirror, one sync kind on the Syncs page, disk-space fit counts every
+mirror on the drive. Tests: unit, wizard, sandbox (two siblings converge, a parent refused).
+
 ## v0.2.0 — Change-feed checks (before the 365 GB library)
 Today every check runs a full bisync, which downloads the complete remote listing: at
 85k files, an estimated tens of MB per check, 288 checks a day, per PC (hundreds of GB a
