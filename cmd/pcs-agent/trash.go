@@ -281,14 +281,16 @@ func (t *trashView) fetch(ctx context.Context, api *pcloudapi.Client, folder uin
 	}
 }
 
-// login signs in for the trash view: {email, password} first, then {code}
-// when pCloud asks for a two-factor code. The password is used for this one
-// request and never stored or logged.
+// login signs in for the trash view: {email, password}; when pCloud asks for
+// a verification code (1022) the dashboard repeats {email, password, verify};
+// when it asks for a two-factor code (2297) it sends {code}. The password is
+// used for the request it came with and never stored or logged.
 func (t *trashView) login(ctx context.Context, p json.RawMessage) (any, error) {
 	var req struct {
 		Email    string `json:"email"`
 		Password string `json:"password"`
-		Code     string `json:"code"`
+		Code     string `json:"code"`   // two-factor code (after {"tfa":true})
+		Verify   string `json:"verify"` // verification code (after {"verify":true})
 	}
 	if err := json.Unmarshal(p, &req); err != nil {
 		return nil, err
@@ -306,7 +308,7 @@ func (t *trashView) login(ctx context.Context, p json.RawMessage) (any, error) {
 	var s pcloudapi.Session
 	lctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	if code := strings.TrimSpace(req.Code); code != "" {
+	if code := strings.TrimSpace(req.Code); code != "" && req.Password == "" {
 		if t.tfa == nil || time.Since(t.tfa.at) > 5*time.Minute {
 			t.tfa = nil
 			return nil, errors.New("the code request expired; enter your email and password again")
@@ -322,7 +324,14 @@ func (t *trashView) login(ctx context.Context, p json.RawMessage) (any, error) {
 			return nil, errors.New("enter your pCloud email and password")
 		}
 		t.lastTry = time.Now()
-		s, err = pcloudapi.SessionLogin(lctx, base, strings.TrimSpace(req.Email), req.Password)
+		s, err = pcloudapi.SessionLogin(lctx, base, strings.TrimSpace(req.Email), req.Password, strings.TrimSpace(req.Verify))
+		if errors.Is(err, pcloudapi.ErrVerifyCode) {
+			if strings.TrimSpace(req.Verify) != "" {
+				return nil, errors.New("pCloud did not accept that verification code")
+			}
+			t.rec("trash-login-code", "pCloud asked for a verification code for the trash sign-in")
+			return map[string]any{"verify": true}, nil
+		}
 		var tf *pcloudapi.ErrTwoFactor
 		if errors.As(err, &tf) {
 			t.tfa = &pendingTFA{base: base, token: tf.Token, at: time.Now()}
@@ -361,7 +370,7 @@ func loginError(err error, tfa bool) error {
 		return errors.New("wrong email or password")
 	case ae.Code == 4000:
 		return errors.New("too many sign-in attempts: pCloud blocks new ones for a while; try again later")
-	case tfa:
+	case tfa || ae.Method == "userinfo" && ae.Code == 2064:
 		return errors.New("pCloud did not accept that code: " + ae.Msg)
 	}
 	return err

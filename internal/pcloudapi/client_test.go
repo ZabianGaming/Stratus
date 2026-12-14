@@ -83,10 +83,10 @@ func TestTrashNeedsAPasswordSession(t *testing.T) {
 	if _, err := testClient(srv.URL).TrashList(ctx, 0); !IsLoginNeeded(err) {
 		t.Fatalf("OAuth token must be refused like the live API: %v", err)
 	}
-	if _, err := SessionLogin(ctx, srv.URL, "me@example.com", "wrong"); !IsLoginNeeded(err) {
+	if _, err := SessionLogin(ctx, srv.URL, "me@example.com", "wrong", ""); !IsLoginNeeded(err) {
 		t.Fatalf("wrong password: %v", err)
 	}
-	s, err := SessionLogin(ctx, srv.URL, "me@example.com", "pw")
+	s, err := SessionLogin(ctx, srv.URL, "me@example.com", "pw", "")
 	if err != nil || s.Auth == "" || s.UserID != 42 {
 		t.Fatalf("login: %+v %v", s, err)
 	}
@@ -119,7 +119,7 @@ func TestTwoFactorLogin(t *testing.T) {
 	defer srv.Close()
 	f.Lock(func() { f.UserID, f.Email, f.Password, f.TFACode = 42, "me@example.com", "pw", "123456" })
 	ctx := context.Background()
-	_, err := SessionLogin(ctx, srv.URL, "me@example.com", "pw")
+	_, err := SessionLogin(ctx, srv.URL, "me@example.com", "pw", "")
 	var tf *ErrTwoFactor
 	if !errors.As(err, &tf) || tf.Token == "" {
 		t.Fatalf("want a two-factor request, got %v", err)
@@ -132,5 +132,21 @@ func TestTwoFactorLogin(t *testing.T) {
 	}
 	if s, err := TFALogin(ctx, srv.URL, tf.Token, "123456"); err != nil || s.Auth == "" {
 		t.Fatalf("tfa: %+v %v", s, err)
+	}
+}
+
+func TestVerificationCodeLogin(t *testing.T) {
+	f, srv := pcloudfake.New()
+	defer srv.Close()
+	f.Lock(func() { f.UserID, f.Email, f.Password, f.VerifyCode = 42, "me@example.com", "pw", "ABC123" })
+	ctx := context.Background()
+	if _, err := SessionLogin(ctx, srv.URL, "me@example.com", "pw", ""); !errors.Is(err, ErrVerifyCode) {
+		t.Fatalf("want a verification-code request (1022), got %v", err)
+	}
+	if _, err := SessionLogin(ctx, srv.URL, "me@example.com", "pw", "nope"); err == nil {
+		t.Fatal("wrong code accepted")
+	}
+	if s, err := SessionLogin(ctx, srv.URL, "me@example.com", "pw", "ABC123"); err != nil || s.Auth == "" {
+		t.Fatalf("login with code: %+v %v", s, err)
 	}
 }

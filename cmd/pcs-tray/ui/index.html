@@ -287,6 +287,7 @@ table.log td.d { white-space: normal; width: 100%; color: var(--muted); }
     <p id="trashLoginWhy">pCloud shows the trash only after a sign-in with your pCloud password.</p>
     <label>Email<input type="email" id="trashEmail" autocomplete="username" required></label>
     <label>Password<input type="password" id="trashPw" autocomplete="current-password" required></label>
+    <label id="trashVerifyRow" hidden>Verification code<input type="text" id="trashVerify" autocomplete="one-time-code"></label>
     <label id="trashCodeRow" hidden>Two-factor code<input type="text" id="trashCode" inputmode="numeric" autocomplete="one-time-code"></label>
     <p class="help">Your password goes only to pCloud and is not saved. Stratus keeps the resulting pCloud sign-in encrypted on this PC and uses it only to show the trash.</p>
     <p class="err" id="trashLoginErr"></p>
@@ -740,7 +741,7 @@ function trashShowLogin(expired, hide) {
   if (hide) return;
   $("trashLoginWhy").textContent = expired ? "The trash sign-in has expired. Sign in again with your pCloud password."
     : "pCloud shows the trash only after a sign-in with your pCloud password.";
-  $("trashCodeRow").hidden = true; $("trashCode").value = ""; $("trashPw").value = ""; $("trashLoginErr").textContent = "";
+  $("trashCodeRow").hidden = $("trashVerifyRow").hidden = true; $("trashCode").value = $("trashVerify").value = ""; $("trashPw").value = ""; $("trashLoginErr").textContent = "";
   $("trashEmail").focus();
 }
 $("trashLogin").onsubmit = async e => {
@@ -748,7 +749,13 @@ $("trashLogin").onsubmit = async e => {
   const tfa = !$("trashCodeRow").hidden, btn = $("trashLoginBtn");
   btn.disabled = true; $("trashLoginErr").textContent = "";
   try {
-    const r = await call("trash-login", tfa ? { code: $("trashCode").value } : { email: $("trashEmail").value, password: $("trashPw").value });
+    const r = await call("trash-login", tfa ? { code: $("trashCode").value }
+      : { email: $("trashEmail").value, password: $("trashPw").value, verify: $("trashVerify").value });
+    if (r.verify) {
+      $("trashVerifyRow").hidden = false; $("trashVerify").focus();
+      $("trashLoginErr").textContent = "pCloud wants a verification code for this sign-in. Check the email of your pCloud account for a code from pCloud, enter it, and press Sign in again. No email? Sign in once at my.pcloud.com in your browser on this PC, then try again here.";
+      btn.disabled = false; return;
+    }
     $("trashPw").value = "";
     if (r.tfa) { $("trashCodeRow").hidden = false; $("trashCode").focus(); $("trashLoginErr").textContent = "Enter the code from your authenticator app."; }
     else trashLoad();

@@ -188,3 +188,20 @@ func TestTrashTwoFactorLogin(t *testing.T) {
 		t.Fatalf("stored=%v userinfo calls=%d", mem.s != nil, f.Count("userinfo"))
 	}
 }
+
+func TestTrashVerificationCodeLogin(t *testing.T) {
+	ctx := context.Background()
+	f, tv, mem, _ := newTestTrash(t)
+	f.Lock(func() { f.VerifyCode = "ABC123" })
+	out, err := tv.login(ctx, json.RawMessage(`{"email":"me@example.com","password":"pw"}`))
+	if err != nil || out.(map[string]any)["verify"] != true {
+		t.Fatalf("want a verification-code request: %v %v", out, err)
+	}
+	tv.lastTry = time.Time{}
+	if _, err := tv.login(ctx, json.RawMessage(`{"email":"me@example.com","password":"pw","verify":"ABC123"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if mem.s == nil {
+		t.Fatal("session not stored")
+	}
+}

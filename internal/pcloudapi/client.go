@@ -278,6 +278,11 @@ func (c *Client) Logout(ctx context.Context) error {
 	return err
 }
 
+// ErrVerifyCode: pCloud wants a verification code with this password sign-in
+// (1022 "Please provide 'code'", seen live 2026-12-14 on a sign-in from a new
+// device). Repeat SessionLogin with the code.
+var ErrVerifyCode = errors.New("pCloud asks for a verification code for this sign-in")
+
 // ErrTwoFactor: the account needs a two-factor code; pass Token to TFALogin.
 type ErrTwoFactor struct{ Token string }
 
@@ -307,6 +312,9 @@ func login(ctx context.Context, hc *http.Client, base, method string, form url.V
 		}
 		return Session{}, &ErrTwoFactor{Token: r.Token}
 	}
+	if errors.As(err, &ae) && ae.Code == 1022 {
+		return Session{}, ErrVerifyCode
+	}
 	if err != nil {
 		return Session{}, err
 	}
@@ -322,12 +330,15 @@ func login(ctx context.Context, hc *http.Client, base, method string, form url.V
 }
 
 // SessionLogin signs in with email and password (POST body only) and returns
-// a session token. The password is not kept. An account with two-factor
-// sign-in returns *ErrTwoFactor; finish with TFALogin. Never retried here:
-// failed logins count against pCloud's login limit.
-func SessionLogin(ctx context.Context, base, email, password string) (Session, error) {
-	return login(ctx, &http.Client{Timeout: 60 * time.Second}, base, "userinfo",
-		url.Values{"getauth": {"1"}, "logout": {"1"}, "username": {email}, "password": {password}})
+// a session token. The password is not kept. pCloud may answer
+// ErrVerifyCode (repeat with code) or *ErrTwoFactor (finish with TFALogin).
+// Never retried here: failed logins count against pCloud's login limit.
+func SessionLogin(ctx context.Context, base, email, password, code string) (Session, error) {
+	form := url.Values{"getauth": {"1"}, "logout": {"1"}, "username": {email}, "password": {password}}
+	if code != "" {
+		form.Set("code", code)
+	}
+	return login(ctx, &http.Client{Timeout: 60 * time.Second}, base, "userinfo", form)
 }
 
 // TFALogin finishes a two-factor sign-in with the code from the owner's app.

@@ -27,9 +27,11 @@ type Cloud struct {
 	UserID   uint64
 	Email    string
 	Password string
-	TFACode  string          // non-empty: the account uses two-factor sign-in
-	Sessions map[string]bool // live session tokens
-	nextSess int
+	TFACode  string // non-empty: the account uses two-factor sign-in
+	// VerifyCode non-empty: password sign-ins need this code (live: 1022).
+	VerifyCode string
+	Sessions   map[string]bool // live session tokens
+	nextSess   int
 }
 
 type folder struct {
@@ -115,6 +117,10 @@ func (f *Cloud) serve(w http.ResponseWriter, r *http.Request) {
 	case method == "userinfo" && r.PostForm.Get("username") != "":
 		if r.PostForm.Get("username") != f.Email || r.PostForm.Get("password") != f.Password {
 			out = map[string]any{"result": 2000, "error": "Log in failed."}
+		} else if f.VerifyCode != "" && r.PostForm.Get("code") == "" {
+			out = map[string]any{"result": 1022, "error": "Please provide 'code'."}
+		} else if f.VerifyCode != "" && r.PostForm.Get("code") != f.VerifyCode {
+			out = map[string]any{"result": 2064, "error": "Invalid code."}
 		} else if f.TFACode != "" {
 			out = map[string]any{"result": 2297, "error": "Two-factor authentication required.", "token": "tfa-token"}
 		} else {

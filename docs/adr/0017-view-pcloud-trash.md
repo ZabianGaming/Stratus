@@ -22,6 +22,12 @@ has `trash_list` (one Trash folder with its contents; the Trash root is folder 0
 - pCloud reads parameters from a POST form body (checked with `listfolder`), so a session
   token never has to appear in a URL.
 - `userinfo` with the OAuth token returns the account id (used for the account check below).
+- The owner's first password sign-in got 1022 "Please provide 'code'" from `userinfo`: a
+  verification step pCloud adds to some password sign-ins (reported since 2024 by pCloud's
+  console client and rclone users after new-device or new-location logins; undocumented).
+  Stratus now shows a **Verification code** field and repeats the sign-in with `code`. Where
+  the code arrives is not documented; the reported workaround is one sign-in on pCloud's
+  website from the same PC.
 
 ## Decision (owner choice: password sign-in)
 - **EXTEND** `internal/pcloudapi`:
@@ -31,7 +37,8 @@ has `trash_list` (one Trash folder with its contents; the Trash root is folder 0
   - `TrashList` (`trash_list`, one Trash folder). Nothing calls restore or clear.
 - Agent methods (allow-listed for the dashboard):
   - `trash-login`: the password is used for that one request and never stored or logged. The
-    password is sent once; a two-factor request is answered with `{code}` within 5 minutes.
+    password is sent once per Sign in press; a 1022 answer asks for a verification code and
+    the sign-in is repeated with it; a two-factor request is answered with `{code}` within 5 minutes.
     Logins are at least 5 s apart and never retried (failed logins count against pCloud's
     limit; 4000 is reported as "try again later").
   - The new session must belong to the synced account (`userid` equal to the OAuth token's);
