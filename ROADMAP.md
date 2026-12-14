@@ -116,7 +116,8 @@ Open: the owner's hands-on check (pause, resume and stop each kind on the sandbo
 Follow-up from that check (ADR-0015): Quit Stratus stops syncing; pCloud folder dialog with a
 tree and Create New Folder; first syncs start by themselves after a preview with nothing to
 decide. Dashboard cleanup and disk-space guard (issue #2, ADR-0016).
-Read-only trash view (ADR-0017); restore from it waits for an owner decision.
+Trash view with permanent delete of trash items (ADR-0017); restore waits for an owner
+decision. Later: clean up the trash sign-in into one clear flow.
 Future settings (ADR-0016): free-space limit, a cache (maximum size, Clear cache, location)
 and upload/download speed limits.
 Later: optionally hold changes from pCloud in a paused Cloud Files folder too (fork change),

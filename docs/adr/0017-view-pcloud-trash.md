@@ -105,7 +105,10 @@ Sandbox findings (`/pCloud Sync Test/trash-probe`, created and removed for the t
   of a live folder: 2005 "Directory does not exist". Both stayed. pCloud only clears trash
   items.
 - `trash_clear` of a deleted file: about 1 s. Of a deleted folder: 93 s and 92 s (a 60 s
-  client timeout failed first), probably because the owner's trash is large.
+  client timeout failed first), probably because the owner's trash is large. The owner reports
+  that folders with thousands of items also take about 90 s, so the cost is per folder, not
+  per file inside it. Clearing a folder's files one by one first would only add calls
+  (accepted as is, 2026-12-14).
 - `trash_restorepath` is gone (HTTP 404), so it cannot serve as a check.
 - End to end with the agent code: a deleted file and the deleted probe folder were cleared
   and no longer listed.
@@ -170,5 +173,8 @@ the dialog and by Stratus's Sign out; the password itself is never kept.
   unverified live.
 
 ## Open
+- Clean up the trash sign-in (owner, 2026-12-14: acceptable for now, tidy later). Today the
+  dialog offers the website sign-in and email/password boxes with verification-code and
+  two-factor rows side by side; simplify to one clear flow.
 - Restore (`trash_restore`, optionally to a chosen folder). Needs an owner decision.
 - "Empty the whole trash" stays out unless asked for.
