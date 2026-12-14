@@ -73,6 +73,8 @@ try it on a small or test folder first.
   pCloud storage with bars, and how much space Stratus uses. Settings (account, updates,
   troubleshooting) sits at the bottom of the menu; Add sync has three steps; Activity uses
   one line per event.
+- Settings: Updates first, then the pCloud account, then Troubleshooting; the explanatory
+  paragraphs and the Disk space card are gone (the 20 GB rule still applies).
 - **Disk space looks after itself.** Full mirrors and folder pairs stop downloading when
   their drive has less than 20 GB free and carry on by themselves when there is room. Before
   a full mirror is added, Stratus checks that it fits.

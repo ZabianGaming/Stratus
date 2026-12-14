@@ -50,8 +50,8 @@ disk space off the owner's mind.
   10 min).
 
 ### Dashboard layout
-- Navigation: Overview, Syncs, Conflicts, Activity; **Settings** at the bottom (account and
-  sign-out, updates, disk-space rule, and a collapsed Troubleshooting section with the
+- Navigation: Overview, Syncs, Conflicts, Activity; **Settings** at the bottom (updates, then
+  account and sign-out, then a collapsed Troubleshooting section with the
   diagnostics bundle, agent details and the settings editor). Add sync opens from the Syncs
   page and has three steps (Type, Folders, Review); the "This PC" step is gone.
 - Syncs: one box per sync with the folder, the pCloud folder, a status (Up to date,
@@ -80,3 +80,13 @@ disk space off the owner's mind.
 ## Open (issue #2)
 - Cloud Files cache: downloaded on-demand files stay on this PC until the owner frees them;
   automatic eviction of files not opened for a while is a separate decision.
+- The 20 GB limit is not shown in the dashboard (owner, 2026-12-13). A later setting may let
+  the user choose it; until then `min_free_gb` in the settings file is the only way.
+
+## Future settings (owner notes, 2026-12-13; not started)
+- **Cache:** keep file lists, paths, image previews and similar data in a Stratus cache
+  with a user-chosen maximum size, a **Clear cache** button next to it, and a user-chosen
+  cache location. Needs its own ADR: what is cached, eviction order, never clearing data a
+  sync still needs, and moving the cache safely.
+- **Speed limits:** optional maximum upload and download speeds (rclone `--bwlimit`, and the
+  Cloud Files engine's transfers).

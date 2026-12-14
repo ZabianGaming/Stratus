@@ -228,16 +228,11 @@ table.log td.d { white-space: normal; width: 100%; color: var(--muted); }
 
   <section class="page" id="page-settings">
     <h2>Settings</h2>
-    <p class="sub">Your pCloud account, updates and troubleshooting.</p>
-    <div class="card"><h3>pCloud account</h3><table class="kv"><tbody id="accountInfo"></tbody></table>
-      <div class="actions" style="margin-top:10px"><button class="btn" id="openWeb">Open pCloud on the web</button><button class="btn danger" id="signOut">Sign out</button></div>
-      <p class="help">Earlier file versions and deleted files are on pCloud's website. Signing out deletes the login stored on this PC and stops syncing; no files are touched.</p></div>
     <div class="card"><h3>Updates</h3>
-      <p class="help">Stratus checks GitHub for a new version every few hours and installs it only when you click Install. Updates are signed; anything else is refused.</p>
       <div id="updateInfo"></div>
       <div class="actions"><button class="btn icon" id="checkUpdate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg>Check now</button></div></div>
-    <div class="card"><h3>Disk space</h3>
-      <p class="help" id="spaceRule"></p></div>
+    <div class="card"><h3>pCloud account</h3><table class="kv"><tbody id="accountInfo"></tbody></table>
+      <div class="actions" style="margin-top:10px"><button class="btn" id="openWeb">Open pCloud on the web</button><button class="btn danger" id="signOut">Sign out</button></div></div>
     <details class="card tech"><summary>Troubleshooting</summary>
       <h4>Diagnostics bundle</h4>
       <p class="help">Collects logs, recent events, status and settings into a zip. Login tokens, passwords and your Windows user name are removed.</p>
@@ -659,8 +654,6 @@ function renderSettings() {
   const auth = { ok: "Signed in", connected: "Signed in", unconfigured: "Not signed in", "authorization-required": "Sign-in needed", offline: "Signed in (pCloud unreachable)" }[status?.auth] || status?.auth || "unknown";
   $("accountInfo").innerHTML = `<tr><td class="muted">Login</td><td>${esc(auth)}</td></tr>`;
   $("signOut").disabled = !status || status.auth === "unconfigured";
-  const gb = status?.min_free_gb ?? 20;
-  $("spaceRule").textContent = `Full mirrors and folder pairs stop downloading when their drive has less than ${gb} GB free, and continue by themselves once there is room again. Before a full mirror starts, Stratus checks that it fits.`;
 }
 $("mkDiag").onclick = () => act(async () => { const r = await call("diagnostics"); $("diagResult").innerHTML = `${esc(r.path)} <button class="btn" data-open="${esc(r.path)}">Show in folder</button>`; }, "Diagnostics bundle created.");
 $("signOut").onclick = async () => { if (await confirmBox("Sign out of pCloud?", "The stored login is deleted and syncing stops on this PC. No files are deleted.", "Sign out")) act(() => call("logout", { confirm: true }), "Signed out."); };
