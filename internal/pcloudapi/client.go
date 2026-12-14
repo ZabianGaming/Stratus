@@ -94,8 +94,20 @@ func (c *Client) pace(ctx context.Context) error {
 }
 
 func (c *Client) call(ctx context.Context, method string, write bool, params url.Values) (Folder, error) {
-	if err := c.pace(ctx); err != nil {
+	var md Folder
+	date, err := c.do(ctx, method, write, params, &md)
+	if err != nil {
 		return Folder{}, err
+	}
+	md.ServerTime = date
+	return md, nil
+}
+
+// do sends one paced request and decodes the "metadata" member into out. It
+// returns the server's Date header.
+func (c *Client) do(ctx context.Context, method string, write bool, params url.Values, out any) (time.Time, error) {
+	if err := c.pace(ctx); err != nil {
+		return time.Time{}, err
 	}
 	verb := http.MethodGet
 	if write {
@@ -103,7 +115,7 @@ func (c *Client) call(ctx context.Context, method string, write bool, params url
 	}
 	req, err := http.NewRequestWithContext(ctx, verb, c.base+"/"+method+"?"+params.Encode(), nil)
 	if err != nil {
-		return Folder{}, err
+		return time.Time{}, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	resp, err := c.HTTP.Do(req)
@@ -112,22 +124,27 @@ func (c *Client) call(ctx context.Context, method string, write bool, params url
 		if errors.As(err, &ue) {
 			err = ue.Err // drop the URL from the message; it never holds the token, but keep logs lean
 		}
-		return Folder{}, fmt.Errorf("pcloud %s: transport: %w", method, err)
+		return time.Time{}, fmt.Errorf("pcloud %s: transport: %w", method, err)
 	}
 	defer resp.Body.Close()
 	var body struct {
-		Result   int    `json:"result"`
-		Error    string `json:"error"`
-		Metadata Folder `json:"metadata"`
+		Result   int             `json:"result"`
+		Error    string          `json:"error"`
+		Metadata json.RawMessage `json:"metadata"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
-		return Folder{}, fmt.Errorf("pcloud %s: bad response (HTTP %d): %w", method, resp.StatusCode, err)
+		return time.Time{}, fmt.Errorf("pcloud %s: bad response (HTTP %d): %w", method, resp.StatusCode, err)
 	}
 	if body.Result != 0 {
-		return Folder{}, &APIError{Method: method, Code: body.Result, Msg: body.Error}
+		return time.Time{}, &APIError{Method: method, Code: body.Result, Msg: body.Error}
 	}
-	body.Metadata.ServerTime, _ = http.ParseTime(resp.Header.Get("Date"))
-	return body.Metadata, nil
+	if len(body.Metadata) > 0 {
+		if err := json.Unmarshal(body.Metadata, out); err != nil {
+			return time.Time{}, fmt.Errorf("pcloud %s: bad metadata: %w", method, err)
+		}
+	}
+	date, _ := http.ParseTime(resp.Header.Get("Date"))
+	return date, nil
 }
 
 func id(v uint64) url.Values { return url.Values{"folderid": {strconv.FormatUint(v, 10)}} }
@@ -159,4 +176,31 @@ func (c *Client) RenameFolder(ctx context.Context, folder uint64, toname string)
 func (c *Client) DeleteFolderRecursive(ctx context.Context, folder uint64) error {
 	_, err := c.call(ctx, "deletefolderrecursive", true, id(folder))
 	return err
+}
+
+// TrashItem is one entry of pCloud's Trash (trash_list). FolderID is the
+// folder's id inside the Trash; OrigParent is where it was before deletion.
+type TrashItem struct {
+	Name       string      `json:"name"`
+	IsFolder   bool        `json:"isfolder"`
+	FolderID   uint64      `json:"folderid"`
+	FileID     uint64      `json:"fileid"`
+	Size       uint64      `json:"size"`
+	Modified   string      `json:"modified"`
+	OrigParent uint64      `json:"origparentfolderid"`
+	Contents   []TrashItem `json:"contents"`
+}
+
+// ModifiedTime parses pCloud's RFC 1123 timestamp.
+func (t TrashItem) ModifiedTime() time.Time {
+	v, _ := time.Parse(time.RFC1123Z, t.Modified)
+	return v
+}
+
+// TrashList lists one folder of the Trash (0 is its root), one level deep.
+// Read only: it never restores or deletes anything.
+func (c *Client) TrashList(ctx context.Context, folder uint64) (TrashItem, error) {
+	var md TrashItem
+	_, err := c.do(ctx, "trash_list", false, id(folder), &md)
+	return md, err
 }

@@ -24,6 +24,7 @@
 | Soak | 7 days, then a 30-day pilot; leaks, recovery counts | Pilot PC |
 | Syncs list (ADR-0014) | Letter record and cleanup, pause persistence and enforcement, gate pause, Stop for pairs and roots, removal retry, overlap and duplicate names; real-CFAPI detach (`internal/ondemand/TestStoppedRootDetachKeepsDownloadsAndRemovesPlaceholders`) | CI + local |
 | Disk space (ADR-0016) | Low space holds and stops downloading pairs, resumes when free (`cmd/pcs-agent/lowspace_test.go`); free space of a not-yet-created folder; used bytes skip cloud-only placeholders (real CFAPI); `rclone size` excludes `/.pcs` | CI + local |
+| Trash view (ADR-0017) | `trash_list` is a read-only GET (`internal/pcloudapi`); paging, filter, folders first, one fetch per folder, missing folder (`TestTrashListPagesFiltersAndCaches`); first live listing is the owner's | CI + owner |
 | Quit and automatic first sync (ADR-0015) | Stop code ends supervision; `quit` stops keeper and core with exit 0 (`TestQuitStopsKeeperAndCore`); first sync starts by itself when nothing differs, waits with a stored reason otherwise (`internal/pairs/firstsync_test.go`, `TestAgentRunsFolderPair`); `remote-mkdir` creates only new folders | CI + local |
 
 ## Pass rules

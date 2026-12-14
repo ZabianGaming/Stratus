@@ -20,6 +20,7 @@ type Cloud struct {
 	Calls   map[string]int
 	Drop    map[string]int // method -> number of responses to drop after applying
 	Token   string
+	Trash   map[uint64][]map[string]any // trash folder id -> its listed contents
 }
 
 type folder struct {
@@ -88,6 +89,19 @@ func (f *Cloud) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Header.Get("Authorization") != "Bearer "+f.Token {
 		out = map[string]any{"result": 2094, "error": "Invalid 'access_token' provided."}
+		write()
+		return
+	}
+	if method == "trash_list" {
+		id, _ := strconv.ParseUint(r.URL.Query().Get("folderid"), 10, 64)
+		items, ok := f.Trash[id]
+		if r.Method != http.MethodGet {
+			out = map[string]any{"result": 9999, "error": "test fake: trash_list must be GET"}
+		} else if !ok && id != 0 {
+			out = map[string]any{"result": 2005, "error": "Directory does not exist."}
+		} else {
+			out["metadata"] = map[string]any{"name": "/", "folderid": id, "isfolder": true, "isdeleted": true, "contents": items}
+		}
 		write()
 		return
 	}

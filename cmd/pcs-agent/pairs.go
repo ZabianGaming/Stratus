@@ -108,13 +108,24 @@ func buildLeaser(cfg settings) (pairs.Leaser, error) {
 	if cfg.LeaseRootID == nil {
 		return nil, errors.New("lease_root_id not configured")
 	}
-	store, err := credStore()
-	if err != nil {
-		return nil, err
-	}
 	name := cfg.LeaseRemote
 	if name == "" {
 		name = cfg.Remote
+	}
+	api, err := apiClient(cfg, name)
+	if err != nil {
+		return nil, err
+	}
+	host, _ := os.Hostname()
+	return pairs.ManagerLeaser{M: &lease.Manager{API: api, Root: *cfg.LeaseRootID, Device: host}}, nil
+}
+
+// apiClient builds the direct pCloud client from the stored token of remote
+// name. The token stays in the client's Authorization header.
+func apiClient(cfg settings, name string) (*pcloudapi.Client, error) {
+	store, err := credStore()
+	if err != nil {
+		return nil, err
 	}
 	sec, err := store.Remote(name)
 	if err != nil {
@@ -137,9 +148,7 @@ func buildLeaser(cfg settings) (pairs.Leaser, error) {
 		}
 		base = "https://" + host
 	}
-	host, _ := os.Hostname()
-	return pairs.ManagerLeaser{M: &lease.Manager{API: pcloudapi.New(base, tok.AccessToken), Root: *cfg.LeaseRootID,
-		Device: host}}, nil
+	return pcloudapi.New(base, tok.AccessToken), nil
 }
 
 func startPairs(ctx context.Context, cfg settings, rr *rootRunner, rec journalRecorder, book *letterBook, owner *pauseBook) *pairManager {

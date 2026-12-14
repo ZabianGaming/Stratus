@@ -94,10 +94,30 @@ label.field { display: block; margin: 10px 0 4px; font-weight: 600; }
 #cloudDlg .tools { display: flex; gap: 8px; align-items: center; padding: 0 16px; }
 #cloudDlg .tools .muted { margin-left: auto; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 55%; }
 #cloudDlg .actions { justify-content: flex-end; padding: 14px 16px; margin: 10px 0 0; border-top: 1px solid var(--border); }
+#trashDlg { width: min(760px, 94vw); max-width: none; padding: 0; }
+#trashDlg .dhead { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+#trashDlg .dhead h3 { margin: 0; }
+#trashDlg .tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px 16px 0; }
+#trashDlg .tools input { flex: 1; width: auto; min-width: 160px; }
+#trashDlg .tools select { width: auto; flex: none; }
+#trashDlg .crumbs { padding: 10px 16px 0; font-size: 14px; }
+#trashDlg .crumbs button { border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; padding: 0; }
+#trashDlg .crumbs button:disabled { color: var(--text); cursor: default; font-weight: 600; }
+#trashDlg .tsum { padding: 4px 16px 0; color: var(--muted); font-size: 13px; }
+#trashDlg .tlist { height: 380px; overflow-y: auto; margin: 10px 16px 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); }
+#trashDlg table { width: 100%; border-collapse: collapse; font-size: 14px; }
+#trashDlg td { padding: 6px 10px; border-bottom: 1px solid var(--border); }
+#trashDlg td.n { overflow-wrap: anywhere; }
+#trashDlg td.s, #trashDlg td.m { white-space: nowrap; color: var(--muted); text-align: right; width: 1%; }
+#trashDlg tr.dir td.n { cursor: pointer; color: var(--accent); }
+#trashDlg tr.dir:hover td { background: var(--surface-2); }
+#trashDlg .tnote { padding: 14px 10px; color: var(--muted); }
+#trashDlg .tnote.err { color: var(--bad); }
+#trashDlg .actions { justify-content: space-between; align-items: center; padding: 12px 16px; margin: 12px 0 0; border-top: 1px solid var(--border); }
 .pick { display: flex; gap: 8px; align-items: center; }
 .pick input { flex: 1; min-width: 0; }
 .pick .btn { flex: none; }
-input[type=text], select, textarea { width: 100%; padding: 7px 9px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; }
+input[type=text], input[type=search], select, textarea { width: 100%; padding: 7px 9px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; }
 textarea { min-height: 260px; font-family: Consolas, monospace; font-size: 13px; }
 .radio { display: flex; gap: 10px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); margin: 6px 0; cursor: pointer; }
 .radio:has(input:checked) { border-color: var(--accent); background: var(--accent-weak); }
@@ -232,7 +252,7 @@ table.log td.d { white-space: normal; width: 100%; color: var(--muted); }
       <div id="updateInfo"></div>
       <div class="actions"><button class="btn icon" id="checkUpdate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg>Check now</button></div></div>
     <div class="card"><h3>pCloud account</h3><table class="kv"><tbody id="accountInfo"></tbody></table>
-      <div class="actions" style="margin-top:10px"><button class="btn" id="openWeb">Open pCloud on the web</button><button class="btn danger" id="signOut">Sign out</button></div></div>
+      <div class="actions" style="margin-top:10px"><button class="btn" id="openWeb">Open pCloud on the web</button><button class="btn" id="viewTrash">View trash</button><button class="btn danger" id="signOut">Sign out</button></div></div>
     <details class="card tech"><summary>Troubleshooting</summary>
       <h4>Diagnostics bundle</h4>
       <p class="help">Collects logs, recent events, status and settings into a zip. Login tokens, passwords and your Windows user name are removed.</p>
@@ -253,6 +273,16 @@ table.log td.d { white-space: normal; width: 100%; color: var(--muted); }
   <div class="tree" id="cloudTree" role="tree"></div>
   <div class="tools"><button class="btn" type="button" id="cloudNew">＋ Create New Folder</button><button class="btn" type="button" id="cloudRefresh">Refresh</button><span class="muted" id="cloudSel"></span></div>
   <div class="actions"><button class="btn" type="button" id="cloudCancel">Cancel</button><button class="btn primary" type="button" id="cloudOk">Select</button></div>
+</dialog>
+<dialog id="trashDlg" aria-labelledby="trashDlgTitle">
+  <div class="dhead"><h3 id="trashDlgTitle">pCloud trash</h3><button class="iconbtn" type="button" id="trashX" aria-label="Close">✕</button></div>
+  <div class="tools"><input type="search" id="trashFilter" placeholder="Search names in this folder" aria-label="Search names in this folder">
+    <select id="trashSort" aria-label="Sort by"><option value="name">Name</option><option value="modified">Last modified</option><option value="size">Size</option></select>
+    <button class="btn" type="button" id="trashRefresh">Refresh</button></div>
+  <div class="crumbs" id="trashCrumbs"></div>
+  <div class="tsum" id="trashSum"></div>
+  <div class="tlist"><table><tbody id="trashRows"></tbody></table></div>
+  <div class="actions"><span class="muted">View only. Nothing here can be restored or deleted from Stratus.</span><span><button class="btn" type="button" id="trashMore">Show more</button> <button class="btn primary" type="button" id="trashClose">Close</button></span></div>
 </dialog>
 <div id="toast"></div>
 <script>
@@ -653,10 +683,47 @@ function renderSettings() {
     .map(([k, v]) => `<tr><td class="muted">${esc(k)}</td><td>${esc(v)}</td></tr>`).join("") : `<tr><td class="muted">Stratus is not running.</td></tr>`;
   const auth = { ok: "Signed in", connected: "Signed in", unconfigured: "Not signed in", "authorization-required": "Sign-in needed", offline: "Signed in (pCloud unreachable)" }[status?.auth] || status?.auth || "unknown";
   $("accountInfo").innerHTML = `<tr><td class="muted">Login</td><td>${esc(auth)}</td></tr>`;
-  $("signOut").disabled = !status || status.auth === "unconfigured";
+  $("signOut").disabled = $("viewTrash").disabled = !status || status.auth === "unconfigured";
 }
 $("mkDiag").onclick = () => act(async () => { const r = await call("diagnostics"); $("diagResult").innerHTML = `${esc(r.path)} <button class="btn" data-open="${esc(r.path)}">Show in folder</button>`; }, "Diagnostics bundle created.");
 $("signOut").onclick = async () => { if (await confirmBox("Sign out of pCloud?", "The stored login is deleted and syncing stops on this PC. No files are deleted.", "Sign out")) act(() => call("logout", { confirm: true }), "Signed out."); };
+// Read-only view of the pCloud trash (ADR-0017). The agent fetches each
+// trash folder once and pages it; folders open in place.
+const trash = { path: [{ id: 0, name: "Trash" }], items: [], matches: 0 };
+async function trashLoad(more, refresh) {
+  const cur = trash.path[trash.path.length - 1], rows = $("trashRows");
+  if (!more) { trash.items = []; rows.innerHTML = `<tr><td class="tnote">Loading… a large trash can take a minute.</td></tr>`; }
+  $("trashMore").disabled = true;
+  const seq = trash.seq = (trash.seq || 0) + 1;
+  try {
+    const req = { folder: cur.id, filter: $("trashFilter").value, sort: $("trashSort").value, offset: trash.items.length, refresh: !!refresh };
+    let r = await call("trash-list", req);
+    for (req.refresh = false; r.loading; r = await call("trash-list", req)) {
+      await new Promise(ok => setTimeout(ok, 1500));
+      if (seq !== trash.seq || !$("trashDlg").open) return;
+    }
+    if (seq !== trash.seq) return;
+    trash.items = trash.items.concat(r.items); trash.matches = r.matches;
+    $("trashSum").textContent = `${r.files.toLocaleString()} file${r.files === 1 ? "" : "s"} (${fmtBytes(r.bytes)}) and ${r.folders.toLocaleString()} folder${r.folders === 1 ? "" : "s"} here` +
+      ($("trashFilter").value ? ` · ${r.matches.toLocaleString()} match` : "") + ` · showing ${trash.items.length.toLocaleString()} of ${r.matches.toLocaleString()}`;
+    rows.innerHTML = trash.items.length ? trash.items.map((x, i) => `<tr class="${x.folder ? "dir" : ""}" data-i="${i}">
+      <td class="n">${x.folder ? "📁 " : ""}${esc(x.name)}</td><td class="s">${x.folder ? "" : fmtBytes(x.size)}</td>
+      <td class="m">${esc(fmtShort(x.modified))}</td></tr>`).join("")
+      : `<tr><td class="tnote">${$("trashFilter").value ? "No names match." : "Empty."}</td></tr>`;
+    $("trashMore").disabled = trash.items.length >= trash.matches;
+  } catch (e) { if (seq === trash.seq) rows.innerHTML = `<tr><td class="tnote err">${esc(String(e.message || e))}</td></tr>`; }
+  $("trashCrumbs").innerHTML = trash.path.map((p, i) => `<button type="button" data-d="${i}" ${i === trash.path.length - 1 ? "disabled" : ""}>${esc(p.name)}</button>`).join(" › ");
+}
+$("trashRows").onclick = e => { const tr = e.target.closest("tr.dir"); if (!tr) return; const x = trash.items[+tr.dataset.i];
+  trash.path.push({ id: x.id, name: x.name }); $("trashFilter").value = ""; trashLoad(); };
+$("trashCrumbs").onclick = e => { const b = e.target.closest("button[data-d]"); if (!b || b.disabled) return;
+  trash.path.length = +b.dataset.d + 1; $("trashFilter").value = ""; trashLoad(); };
+$("trashFilter").oninput = () => { clearTimeout(trash.t); trash.t = setTimeout(() => trashLoad(), 300); };
+$("trashSort").onchange = () => trashLoad();
+$("trashMore").onclick = () => trashLoad(true);
+$("trashRefresh").onclick = () => trashLoad(false, true);
+$("trashClose").onclick = $("trashX").onclick = () => $("trashDlg").close();
+$("viewTrash").onclick = () => { trash.path = [{ id: 0, name: "Trash" }]; $("trashFilter").value = ""; $("trashDlg").showModal(); trashLoad(); };
 $("openWeb").onclick = () => act(() => window.pcsOpenWeb("https://my.pcloud.com/"));
 
 async function signIn() {

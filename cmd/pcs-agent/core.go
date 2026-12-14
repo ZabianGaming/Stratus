@@ -152,6 +152,7 @@ func core() int {
 	quitCore := func() { restartCode = exitQuit; stop() }
 	lg := &loginState{}
 	rf := &remoteFolders{}
+	tv := newTrashView()
 	sizes := &remoteSizes{}
 	pipe, err := ipc.AgentPipeName()
 	if err != nil {
@@ -183,6 +184,7 @@ func core() int {
 		"remote-mkdir":    func(p json.RawMessage) (any, error) { return rf.mkdir(ctx, p) },
 		"remote-size":     func(p json.RawMessage) (any, error) { return rf.size(ctx, sizes, p) },
 		"account-usage":   func(json.RawMessage) (any, error) { return rf.accountUsage(ctx, sizes) },
+		"trash-list":      func(p json.RawMessage) (any, error) { return tv.list(ctx, p) },
 		"update-check": func(json.RawMessage) (any, error) {
 			up.check(ctx, true)
 			return up.status(), nil
