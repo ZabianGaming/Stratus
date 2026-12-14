@@ -112,6 +112,54 @@ dialog::backdrop { background: rgba(10, 14, 25, .45); }
 #toast { position: fixed; right: 16px; bottom: 16px; padding: 10px 14px; border-radius: var(--radius); background: var(--text); color: var(--bg); display: none; max-width: 420px; }
 .err { color: var(--bad); white-space: pre-wrap; }
 .filter { max-width: 280px; margin-bottom: 8px; }
+.navfill { flex: 1; }
+section.page > * { max-width: 1040px; }
+section.page > .filter { max-width: 280px; }
+table.kv td:first-child { width: 150px; }
+.card.flush { padding: 4px 0; }
+.card h4 { font-size: 13px; margin: 14px 0 4px; }
+details.tech summary { font-size: 15px; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+.cols .card { margin-bottom: 0; }
+.hero h3 { font-size: 17px; }
+.hero .dot { width: 11px; height: 11px; }
+.meter { height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; margin: 4px 0 2px; }
+.meter > span { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
+.meter.warn > span { background: var(--warn); } .meter.bad > span { background: var(--bad); }
+.drive { margin-bottom: 10px; }
+.drive .top { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.drive .top b { font-weight: 600; }
+.drive .top .muted { white-space: nowrap; }
+.drive .tag { font-size: 12px; color: var(--accent); }
+.synchead, .srow { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 150px 170px; gap: 12px; align-items: center; }
+.synchead { padding: 0 16px 6px; font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+.sync { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 8px; cursor: pointer; }
+.sync:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.srow { padding: 12px 16px 18px; }
+.spath { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.spath svg { width: 20px; height: 20px; flex: none; }
+.spath .folder { color: #e0a93b; } .spath .cloud { color: var(--accent); }
+.spath span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spath small { display: block; color: var(--muted); font-size: 12px; }
+.chip { justify-self: start; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.chip::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.srow .actions { justify-content: flex-end; flex-wrap: nowrap; }
+.sexp { position: absolute; right: 6px; bottom: 2px; width: 22px; height: 16px; border: 0; background: none; color: var(--muted); cursor: pointer; padding: 0; line-height: 1; }
+.sexp svg { width: 14px; height: 14px; transition: transform .15s; }
+.sync.open .sexp svg { transform: rotate(180deg); }
+.snote { margin: -4px 16px 12px; }
+.snote .banner { margin: 0; }
+.sdetail { display: none; border-top: 1px solid var(--border); padding: 10px 16px 22px; cursor: default; }
+.sync.open .sdetail { display: block; }
+.sdetail dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 4px 0 10px; }
+.sdetail dt { color: var(--muted); }
+.sdetail dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+table.log td { white-space: nowrap; font-size: 13px; padding: 5px 12px; }
+table.log th { padding: 6px 12px; }
+table.log td.d { white-space: normal; width: 100%; color: var(--muted); }
+.badge.info { background: var(--accent); }
+@media (max-width: 760px) { .synchead { display: none; } .srow { grid-template-columns: 1fr; } .srow .actions { justify-content: flex-start; } }
+
 </style>
 </head>
 <body>
@@ -130,22 +178,26 @@ dialog::backdrop { background: rgba(10, 14, 25, .45); }
     <button data-page="syncs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19.5 10 4 4 0 0 1 18 18z"/><path d="M10 13h6M13 10l3 3-3 3"/></svg><span class="label">Syncs</span><span class="badge" id="badgeSyncs" hidden></span></button>
     <button data-page="conflicts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3h8v6l-4 3-4-3zM8 21h8v-6l-4-3-4 3z"/></svg><span class="label">Conflicts</span><span class="badge" id="badgeConflicts" hidden></span></button>
     <button data-page="activity"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span class="label">Activity</span></button>
-    <button data-page="setup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 8.9 19.4l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 4.6 13H4a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 5.6 6.1l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 11 4.6V4a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="label">Add sync</span></button>
-    <div class="navgroup-title">Technical</div>
-    <button data-page="support"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg><span class="label">Support</span></button>
+    <span class="navfill"></span>
+    <button data-page="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 8.9 19.4l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 4.6 13H4a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 5.6 6.1l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 11 4.6V4a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="label">Settings</span><span class="badge info" id="badgeSettings" hidden></span></button>
   </nav>
 
   <section class="page active" id="page-overview">
     <h2>Overview</h2>
-    <p class="sub">How this PC is syncing with pCloud right now.</p>
-    <div class="card" id="overviewState"></div>
-    <div class="grid" id="overviewStats"></div>
+    <p class="sub">What Stratus is doing on this PC.</p>
+    <div class="card hero" id="overviewState"></div>
+    <div class="cols">
+      <div class="card"><h3>This PC</h3><div id="pcDrives"><p class="muted">Loading…</p></div><p class="help" id="pcUsed"></p></div>
+      <div class="card"><h3>pCloud</h3><div id="cloudUsage"><p class="muted">Loading…</p></div>
+        <div class="grid" id="overviewStats" style="margin-top:12px"></div></div>
+    </div>
   </section>
 
   <section class="page" id="page-syncs">
     <div class="pagehead"><div><h2>Syncs</h2>
-      <p class="sub">Every folder this PC syncs with pCloud. Pause holds a sync without losing its progress; Stop removes it and never deletes files on this PC or in pCloud.</p></div>
+      <p class="sub">Folders this PC keeps in sync with pCloud. Click a sync for details.</p></div>
       <button class="btn primary" id="addSync">Add sync</button></div>
+    <div class="synchead" id="syncHead"><span>Folder on this PC</span><span>pCloud folder</span><span>Status</span><span></span></div>
     <div id="syncsList"></div>
     <div id="mountsList"></div>
   </section>
@@ -159,42 +211,43 @@ dialog::backdrop { background: rgba(10, 14, 25, .45); }
 
   <section class="page" id="page-activity">
     <h2>Activity</h2>
-    <p class="sub">Recent agent events: starts, restarts, sync runs, approvals and errors.</p>
+    <p class="sub">Recent events: starts, sync runs, approvals and errors.</p>
     <input type="text" class="filter" id="activityFilter" placeholder="Filter events">
-    <div class="card"><table><thead><tr><th>Time</th><th>Event</th><th>Item</th><th>Details</th></tr></thead><tbody id="activityBody"></tbody></table></div>
+    <div class="card flush"><table class="log"><thead><tr><th>Time</th><th>Event</th><th>Sync</th><th>Details</th></tr></thead><tbody id="activityBody"></tbody></table></div>
   </section>
 
   <section class="page" id="page-setup">
-    <h2>Add sync</h2>
-    <p class="sub">Add a folder for this PC to keep in sync with pCloud. Your other syncs stay as they are. Saving restarts the agent's sync components. A new sync starts by itself after Stratus compares both sides; if anything needs a decision (for example the same file differs on this PC and in pCloud), it waits for you on the Syncs page.</p>
-    <div class="steps" id="wizSteps"><span>1 This PC</span><span>2 Storage mode</span><span>3 Location</span><span>4 Review</span></div>
+    <div class="pagehead"><div><h2>Add sync</h2>
+      <p class="sub">Choose a pCloud folder and a folder on this PC. Your other syncs stay as they are.</p></div>
+      <button class="btn" id="wizCancel">Cancel</button></div>
+    <div class="steps" id="wizSteps"><span>1 Type</span><span>2 Folders</span><span>3 Review</span></div>
     <div class="card" id="wizBody"></div>
     <div class="actions"><button class="btn" id="wizBack">Back</button><button class="btn primary" id="wizNext">Next</button></div>
-    <details class="card" style="margin-top:14px"><summary>Advanced: edit settings directly</summary>
+  </section>
+
+  <section class="page" id="page-settings">
+    <h2>Settings</h2>
+    <p class="sub">Your pCloud account, updates and troubleshooting.</p>
+    <div class="card"><h3>pCloud account</h3><table class="kv"><tbody id="accountInfo"></tbody></table>
+      <div class="actions" style="margin-top:10px"><button class="btn" id="openWeb">Open pCloud on the web</button><button class="btn danger" id="signOut">Sign out</button></div>
+      <p class="help">Earlier file versions and deleted files are on pCloud's website. Signing out deletes the login stored on this PC and stops syncing; no files are touched.</p></div>
+    <div class="card"><h3>Updates</h3>
+      <p class="help">Stratus checks GitHub for a new version every few hours and installs it only when you click Install. Updates are signed; anything else is refused.</p>
+      <div id="updateInfo"></div>
+      <div class="actions"><button class="btn icon" id="checkUpdate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg>Check now</button></div></div>
+    <div class="card"><h3>Disk space</h3>
+      <p class="help" id="spaceRule"></p></div>
+    <details class="card tech"><summary>Troubleshooting</summary>
+      <h4>Diagnostics bundle</h4>
+      <p class="help">Collects logs, recent events, status and settings into a zip. Login tokens, passwords and your Windows user name are removed.</p>
+      <div class="actions"><button class="btn" id="mkDiag">Create bundle</button></div><p id="diagResult" class="mono"></p>
+      <h4>Agent</h4><table class="kv"><tbody id="agentInfo"></tbody></table>
+      <h4>Settings file</h4>
       <p class="help">The full settings document. Check validates without saving.</p>
       <textarea id="rawSettings" spellcheck="false"></textarea>
       <div class="actions" style="margin-top:8px"><button class="btn" id="rawLoad">Reload</button><button class="btn" id="rawCheck">Check</button><button class="btn primary" id="rawSave">Save and apply</button></div>
       <div id="rawResult" class="err"></div>
     </details>
-  </section>
-
-  <section class="page" id="page-support">
-    <h2>Support</h2>
-    <p class="sub">Tools for troubleshooting. Nothing here changes your files.</p>
-    <div class="card"><h3>Updates</h3>
-      <p class="help">Stratus checks GitHub for a new version every few hours and installs it only when you click Install. Updates are signed; anything else is refused. Syncing pauses briefly and resumes after the update.</p>
-      <div id="updateInfo"></div>
-      <div class="actions"><button class="btn icon" id="checkUpdate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg>Check now</button></div></div>
-    <div class="card"><h3>Diagnostics bundle</h3>
-      <p class="help">Collects logs, recent events, status and settings into a zip. Login tokens, passwords and your Windows user name are removed; the stored login is never included.</p>
-      <div class="actions"><button class="btn" id="mkDiag">Create bundle</button></div><p id="diagResult" class="mono"></p></div>
-    <div class="card"><h3>File versions and trash</h3>
-      <p class="help">pCloud keeps earlier versions and deleted files on its website; apps like this one cannot read them.</p>
-      <div class="actions"><button class="btn" id="openWeb">Open pCloud on the web</button></div></div>
-    <div class="card"><h3>Agent</h3><table><tbody id="agentInfo"></tbody></table></div>
-    <div class="card"><h3>Sign out of pCloud</h3>
-      <p class="help">Deletes the login stored on this PC and stops syncing. Files on this PC and in pCloud are not touched. You can sign in again later.</p>
-      <div class="actions"><button class="btn danger" id="signOut">Sign out</button></div></div>
   </section>
 </main>
 <dialog id="confirm"><h3 id="confirmTitle"></h3><p id="confirmBody"></p>
@@ -311,12 +364,16 @@ if (store.get("pcs-nav") === "collapsed") $("nav").classList.add("collapsed");
 $("navToggle").onclick = () => { const n = $("nav"); n.classList.toggle("collapsed"); store.set("pcs-nav", n.classList.contains("collapsed") ? "collapsed" : "open"); };
 function show(page) {
   if (page === "storage" || page === "pairs") page = "syncs"; // pages before the Syncs list
-  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("active", b.dataset.page === page));
+  if (page === "support") page = "settings";
+  if (!$("page-" + page)) page = "overview";
+  const navPage = page === "setup" ? "syncs" : page;
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("active", b.dataset.page === navPage));
   document.querySelectorAll("section.page").forEach(s => s.classList.toggle("active", s.id === "page-" + page));
   store.set("pcs-page", page);
   if (page === "conflicts") loadConflicts();
   if (page === "activity") loadActivity();
   if (page === "setup") wiz.render();
+  if (page === "overview") loadMachine();
 }
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => show(b.dataset.page));
 
@@ -329,6 +386,8 @@ const STATE = {
 const itemState = s => ({ running: "s-ok", idle: "s-ok", attention: "s-bad", "needs-init": "s-warn", refused: "s-bad",
   "root-missing": "s-bad", degraded: "s-warn", failed: "s-warn", backoff: "s-warn", starting: "s-info", "lease-busy": "s-info" }[s] || "s-idle");
 const fmtTime = t => !t || t.startsWith("0001") ? "never" : new Date(t).toLocaleString();
+const fmtShort = t => { if (!t || t.startsWith("0001")) return ""; const d = new Date(t), today = new Date().toDateString() === d.toDateString();
+  return (today ? "" : d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) + " ") + d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" }); };
 const fmtBytes = b => { if (!b) return "0 B"; const u = ["B","KB","MB","GB","TB"]; let i = 0; while (b >= 1024 && i < 4) { b /= 1024; i++; } return b.toFixed(i ? 1 : 0) + " " + u[i]; };
 
 let status = null;
@@ -336,7 +395,7 @@ const justUpdated = location.hash === "#updated"; // the tray's updatedTab
 let autoCheck = justUpdated;
 async function refresh() {
   try { status = await call("status"); } catch (e) { status = null; }
-  renderHeader(); renderOverview(); renderSyncs(); renderSupport(); renderUpdate();
+  renderHeader(); renderOverview(); renderSyncs(); renderSettings(); renderUpdate();
   // Opened by the tray right after an update: confirm with a fresh check once the agent answers.
   if (autoCheck && status) { autoCheck = false; $("checkUpdate").click(); }
 }
@@ -347,89 +406,149 @@ function renderHeader() {
   const heldRoots = (status.roots || []).filter(r => r.deletes_blocked || r.state === "attention" || r.state === "refused").length;
   const heldPairs = (status.pairs || []).filter(p => ["attention","needs-init","refused","root-missing"].includes(p.state)).length;
   setBadge("badgeSyncs", heldRoots + heldPairs);
+  setBadge("badgeSettings", status.update?.available && !status.update?.installing ? 1 : 0);
 }
 function setBadge(id, n) { const b = $(id); b.hidden = !n; b.textContent = n; }
+// Overview: state, this PC's drives and pCloud's storage (issue #2).
+let machine = { inv: null, cloud: null, at: 0 };
+async function loadMachine(force) {
+  if (!status || (!force && Date.now() - machine.at < 60000)) return renderMachine();
+  machine.at = Date.now();
+  try { machine.inv = await call("inventory"); } catch {}
+  try { machine.cloud = await call("account-usage"); } catch (e) { machine.cloud = { error: String(e.message || e) }; }
+  renderMachine();
+}
+const meter = (used, total, warnAt = .85, badAt = .95) => {
+  const f = total ? Math.min(1, used / total) : 0;
+  return `<div class="meter ${f >= badAt ? "bad" : f >= warnAt ? "warn" : ""}" role="progressbar" aria-valuenow="${Math.round(f * 100)}" aria-valuemin="0" aria-valuemax="100"><span style="width:${(f * 100).toFixed(1)}%"></span></div>`;
+};
+function syncsOn(letter) {
+  return [...(status?.roots || []), ...(status?.pairs || [])].filter(x => (x.local || "").toUpperCase().startsWith(letter + ":"));
+}
+function renderMachine() {
+  const drives = (machine.inv?.drives || []).filter(d => (d.type === "fixed" || d.type === "removable") && d.total_bytes);
+  $("pcDrives").innerHTML = drives.length ? drives.map(d => {
+    const on = syncsOn(d.letter), used = on.reduce((n, x) => n + (x.used?.bytes || 0), 0);
+    return `<div class="drive"><div class="top"><span><b>${esc(d.letter)}:</b> ${esc(d.label || "Local disk")}${on.length ? ` <span class="tag">· Stratus ${used ? fmtBytes(used) : ""}</span>` : ""}</span>
+      <span class="muted">${fmtBytes(d.free_bytes)} free of ${fmtBytes(d.total_bytes)}</span></div>${meter(d.total_bytes - d.free_bytes, d.total_bytes)}</div>`;
+  }).join("") : `<p class="muted">${status ? "Loading…" : "The agent is not running."}</p>`;
+  const all = [...(status?.roots || []), ...(status?.pairs || [])];
+  const total = all.reduce((n, x) => n + (x.used?.bytes || 0), 0), measured = all.some(x => x.used);
+  $("pcUsed").textContent = !all.length ? "Nothing syncs on this PC yet." : measured
+    ? `Stratus keeps ${fmtBytes(total)} of files on this PC. Files that are only in pCloud take no space.` : "Measuring how much space your syncs use…";
+  const c = machine.cloud;
+  $("cloudUsage").innerHTML = !c ? `<p class="muted">Loading…</p>` : c.error ? `<p class="muted">Storage use is not available right now.</p>` :
+    `<div class="drive"><div class="top"><span><b>${fmtBytes(c.used)}</b> used</span><span class="muted">${fmtBytes(c.free)} free of ${fmtBytes(c.total)}</span></div>${meter(c.used, c.total)}</div>`;
+}
 function renderOverview() {
   const el = $("overviewState");
-  if (!status) { el.innerHTML = `<h3>The sync agent is not reachable</h3><p class="muted">Files already on this PC keep working. The agent starts at sign-in; use the tray menu to start it now.</p>`; $("overviewStats").innerHTML = ""; return; }
-  const s = status.summary || {}; const [label, cls] = STATE[s.state] || [s.state, ""];
+  if (!status) { el.innerHTML = `<h3>Stratus is not running</h3><p class="muted">Files already on this PC keep working. Open Stratus from the Start menu, or use Start sync agent in the tray menu.</p>`; $("overviewStats").innerHTML = ""; renderMachine(); return; }
+  const s = status.summary || {}; const [label, cls, color] = STATE[s.state] || [s.state, "", "var(--idle)"];
   const needsLogin = s.state === "unconfigured" || s.state === "authorization-required";
-  el.innerHTML = `<h3><span class="state ${cls}">${esc(label)}</span></h3>` +
-    (s.reasons?.length ? `<ul class="reasons">${s.reasons.map(r => `<li>${esc(r)}</li>`).join("")}</ul>` : `<p class="muted">Everything is up to date. pCloud login: ${esc(status.auth)}.</p>`) +
+  el.innerHTML = `<h3><span class="dot" style="background:${color}"></span><span class="state ${cls}">${esc(label)}</span></h3>` +
+    (s.reasons?.length ? `<ul class="reasons">${s.reasons.map(r => `<li>${esc(r)}</li>`).join("")}</ul>` : `<p class="muted">Everything is up to date.</p>`) +
     (needsLogin ? `<div class="actions" style="margin-top:10px"><button class="btn primary" id="signIn">Sign in to pCloud</button></div>
       <p class="help">Opens pCloud's sign-in page in your browser. Your password goes only to pCloud; this PC stores the resulting login encrypted for your Windows account.</p><p id="signInState" class="muted"></p>` : "");
   if (needsLogin) $("signIn").onclick = signIn;
-  const roots = status.roots || [], pairs = status.pairs || [], mounts = status.mounts || [];
+  const roots = status.roots || [], pairs = status.pairs || [];
   const files = roots.reduce((n, r) => n + (r.tracked_files || 0), 0);
   const last = [...roots.map(r => r.last_sync), ...pairs.filter(p => p.last_outcome === "ok").map(p => p.last_run)].filter(t => t && !t.startsWith("0001")).sort().pop();
   $("overviewStats").innerHTML = [
-    [roots.length, "Cloud Files folders"], [pairs.length, "Folder pairs"], [mounts.length, "Cloud-only drives"],
-    [files.toLocaleString(), "Files tracked"], [last ? fmtTime(last) : "never", "Last sync", true],
+    [roots.length + pairs.length, "Syncs"], [files.toLocaleString(), "Files in Cloud Files folders"], [last ? fmtTime(last) : "never", "Last sync", true],
   ].map(([n, l, small]) => `<div class="stat"><div class="n${small ? " small" : ""}">${esc(n)}</div><div class="l">${esc(l)}</div></div>`).join("");
+  if ($("page-overview").classList.contains("active")) loadMachine();
 }
 // Syncs list (ADR-0014): every Cloud Files folder and folder pair, with Pause/Resume and Stop.
-const syncActions = (kind, name, paused, stoppable = true) => `<span class="actions">
+const syncActions = (kind, name, paused) => `<span class="actions">
   <button class="btn" data-pause="${esc(name)}" data-kind="${kind}" data-paused="${paused ? "" : "1"}">${paused ? "Resume" : "Pause"}</button>
-  ${stoppable ? `<button class="btn danger" data-stop="${esc(name)}" data-kind="${kind}">Stop</button>` : ""}</span>`;
+  <button class="btn" data-stop="${esc(name)}" data-kind="${kind}">Stop</button></span>`;
 const shownState = (x) => x.paused && !["attention", "refused", "needs-init", "root-missing"].includes(x.state) ? "paused" : x.state;
 const cloudPath = r => { const i = (r || "").indexOf(":"); const p = i >= 0 ? r.slice(i + 1) : r; return p ? "/" + p : "Whole pCloud account"; };
-function rootCard(r) {
-  const st = shownState(r);
-  return `<div class="card">
-    <h3>${esc(r.name)} <span class="state ${itemState(st)}">${esc(st)}</span><span class="kind">Cloud Files · ${r.mode === "hybrid" ? "hybrid" : "on demand"}</span>${syncActions("root", r.name, r.paused)}</h3>
-    <table><tbody>
-      <tr><td class="muted">This PC</td><td class="mono">${esc(r.local)}${r.letter ? ` · drive ${esc(r.letter)}:` : ""}</td></tr>
-      <tr><td class="muted">pCloud</td><td class="mono">${esc(cloudPath(r.remote))}</td></tr>
-      <tr><td class="muted">Files tracked</td><td>${(r.tracked_files || 0).toLocaleString()} · ${r.pending_count || 0} pending${r.writes_waiting ? ` · ${r.writes_waiting} waiting to upload` : ""}</td></tr>
-      <tr><td class="muted">Last sync</td><td>${fmtTime(r.last_sync)}</td></tr>
-      ${r.error ? `<tr><td class="muted">Problem</td><td class="err">${esc(r.error)}</td></tr>` : ""}
-    </tbody></table>
-    ${r.paused ? `<div class="banner paused"><b>Paused${r.paused_since ? " since " + esc(fmtTime(r.paused_since)) : ""}.</b> Files still open as usual. Changes on this PC wait here and go to pCloud when you resume; changes from pCloud still appear.</div>` : ""}
-    ${r.deletes_blocked ? `<div class="banner bad"><b>Deletions held for review.</b> ${esc(r.deletes_blocked.reason)}<br>
-      ${r.deletes_blocked.local} on this PC, ${r.deletes_blocked.remote} in pCloud. Deleted cloud files go to pCloud's trash.
-      <div class="actions" style="margin-top:8px"><button class="btn danger" data-approve-root="${esc(r.name)}" data-l="${r.deletes_blocked.local}" data-r="${r.deletes_blocked.remote}">Approve these deletions</button></div></div>` : ""}
-    <div class="actions" style="margin-top:8px"><button class="btn" data-open="${esc(r.letter ? r.letter + ":\\" : r.local)}">Open folder</button>
-      <button class="btn" data-policy="${esc(r.name)}">Check folder policies</button></div>
-    <div id="policy-${esc(r.name)}"></div></div>`;
-}
-function pairCard(p) {
-  const pv = p.preview, st = shownState(p);
-  const needsInit = p.state === "needs-init";
-  const why = (p.last_detail || "").startsWith("first sync needs your review: ") ? p.last_detail.slice(30) : "";
-  const kind = p.name === "mirror" ? "Full mirror" : "Folder pair · " + p.mode;
-  return `<div class="card"><h3>${esc(p.name)} <span class="state ${itemState(st)}">${esc(st)}</span><span class="kind">${esc(kind)}</span>${syncActions("pair", p.name, p.paused)}</h3>
-    <table><tbody>
-      <tr><td class="muted">This PC</td><td class="mono">${esc(p.local)}</td></tr>
-      <tr><td class="muted">pCloud</td><td class="mono">${esc(cloudPath(p.remote))}</td></tr>
-      <tr><td class="muted">Last run</td><td>${fmtTime(p.last_run)} ${p.last_outcome ? `· ${esc(p.last_outcome)}` : ""}</td></tr>
-      ${p.next_run && !p.next_run.startsWith("0001") && !p.paused ? `<tr><td class="muted">Next run</td><td>${fmtTime(p.next_run)}</td></tr>` : ""}
-      ${p.error ? `<tr><td class="muted">Problem</td><td class="err">${esc(p.error)}</td></tr>` : ""}
-      ${p.last_detail && p.last_outcome !== "ok" && !why ? `<tr><td class="muted">Details</td><td class="mono">${esc(p.last_detail)}</td></tr>` : ""}
-    </tbody></table>
-    ${p.paused ? `<div class="banner paused"><b>Paused${p.paused_since ? " since " + esc(fmtTime(p.paused_since)) : ""}.</b> Nothing syncs in either direction until you resume. The sync's history is kept, so resuming only catches up on what changed.${p.state === "running" ? " The run that was already going finishes first." : ""}</div>` : ""}
-    ${needsInit ? `<div class="banner"><b>First sync needs your review.</b> ${why ? esc(why[0].toUpperCase() + why.slice(1)) + ". Check the files, then start the first sync yourself." : "Preview compares both sides without changing anything."}
-      ${pv ? `<br>Identical: ${pv.Same} · different: ${pv.Differ}${p.mode === "two-way" ? " (both versions will be kept)" : ""} · only on this PC: ${pv.OnlyLocal} (will upload) · only in pCloud: ${pv.OnlyRemote} (will download)${pv.Errors ? ` · unreadable: ${pv.Errors}` : ""}` : ""}</div>` : ""}
-    ${p.state === "attention" ? `<div class="banner bad"><b>Stopped for safety.</b> A large deletion or a change to every file was detected. Review the folders, then approve to continue.</div>` : ""}
-    <div class="actions" style="margin-top:8px">
-      <button class="btn" data-open="${esc(p.local)}">Open folder</button>
-      ${p.state === "refused" ? "" : `<button class="btn" data-pair="${esc(p.name)}" data-op="run" ${needsInit || p.paused ? "disabled" : ""}>Sync now</button>`}
-      ${needsInit ? `<button class="btn" data-pair="${esc(p.name)}" data-op="preview">Preview first sync</button>
-        <button class="btn primary" data-pair="${esc(p.name)}" data-op="init" ${pv && !p.paused ? "" : "disabled"}>Start first sync</button>` : ""}
-      ${p.state === "attention" ? `<button class="btn danger" data-pair="${esc(p.name)}" data-op="approve" ${p.paused ? "disabled" : ""}>Approve and continue</button>` : ""}
-    </div></div>`;
+const CHIP = { idle: ["Up to date", "s-ok"], running: ["Syncing", "s-info"], paused: ["Paused", "s-idle"], "needs-init": ["Needs review", "s-warn"],
+  attention: ["Needs review", "s-bad"], "low-space": ["Low disk space", "s-warn"], refused: ["Can't start", "s-bad"], "root-missing": ["Folder missing", "s-bad"],
+  failed: ["Retrying", "s-warn"], degraded: ["Retrying", "s-warn"], backoff: ["Retrying", "s-warn"], starting: ["Starting", "s-info"],
+  "lease-busy": ["Waiting for another PC", "s-info"], "lease-lost": ["Retrying", "s-warn"] };
+const chip = st => { const [l, c] = CHIP[st] || [st, "s-idle"]; return `<span class="chip ${c}">${esc(l)}</span>`; };
+const SVG = {
+  folder: `<svg class="folder" viewBox="0 0 24 24" fill="currentColor"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2h8.4A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>`,
+  cloud: `<svg class="cloud" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19.5 10 4 4 0 0 1 18 18z"/></svg>`,
+  chevron: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>`,
+};
+// Which boxes are expanded, per viewer.
+const expanded = new Set((() => { try { return JSON.parse(store.get("pcs-open") || "[]"); } catch { return []; } })());
+const policies = {}; // root name -> last folder-policy report, kept across refreshes
+const kindLabel = (k, x) => k === "root" ? (x.mode === "hybrid" ? "Cloud Files · hybrid" : "Cloud Files · on demand") : x.name === "mirror" ? "Full mirror" : "Folder pair · " + x.mode;
+const dl = rows => `<dl>${rows.filter(Boolean).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join("")}</dl>`;
+const spaceLine = x => x.used ? `${fmtBytes(x.used.bytes)} in ${x.used.files.toLocaleString()} file(s)` : "measuring…";
+const driveLine = x => x.drive_total ? `${fmtBytes(x.drive_free)} free of ${fmtBytes(x.drive_total)}` : "";
+function syncBox(k, x) {
+  const key = k + ":" + x.name, st = shownState(x), open = expanded.has(key);
+  const notes = [], detail = [];
+  if (k === "root") {
+    if (x.deletes_blocked) notes.push(`<div class="banner bad"><b>Deletions held for review.</b> ${esc(x.deletes_blocked.reason)}<br>
+      ${x.deletes_blocked.local} on this PC, ${x.deletes_blocked.remote} in pCloud. Deleted cloud files go to pCloud's trash.
+      <div class="actions" style="margin-top:8px"><button class="btn danger" data-approve-root="${esc(x.name)}" data-l="${x.deletes_blocked.local}" data-r="${x.deletes_blocked.remote}">Approve these deletions</button></div></div>`);
+    if (x.low_space) notes.push(`<div class="banner"><b>This drive is low on space</b> (${fmtBytes(x.drive_free)} free). Files you open may not download until you free up space.</div>`);
+    if (x.error) notes.push(`<div class="banner bad">${esc(x.error)}</div>`);
+    detail.push(dl([["Type", esc(kindLabel(k, x))], x.letter && ["Drive letter", esc(x.letter) + ":"], ["Files", `${(x.tracked_files || 0).toLocaleString()} · ${x.pending_count || 0} pending${x.writes_waiting ? ` · ${x.writes_waiting} waiting to upload` : ""}`],
+      ["Last sync", fmtTime(x.last_sync)], ["On this PC", spaceLine(x)], x.drive_total && ["Drive", driveLine(x)]]));
+    if (x.paused) detail.push(`<div class="banner paused"><b>Paused${x.paused_since ? " since " + esc(fmtTime(x.paused_since)) : ""}.</b> Files still open as usual. Changes on this PC wait and go to pCloud when you resume; changes from pCloud still appear.</div>`);
+    detail.push(`<div class="actions"><button class="btn" data-open="${esc(x.letter ? x.letter + ":\\" : x.local)}">Open folder</button>${x.mode === "hybrid" ? `<button class="btn" data-policy="${esc(x.name)}">Check kept folders</button>` : ""}</div>
+      <div id="policy-${esc(x.name)}">${policies[x.name] || ""}</div>`);
+  } else {
+    const pv = x.preview, needsInit = x.state === "needs-init";
+    const why = (x.last_detail || "").startsWith("first sync needs your review: ") ? x.last_detail.slice(30) : "";
+    if (needsInit) notes.push(`<div class="banner"><b>First sync needs your review.</b> ${why ? esc(why[0].toUpperCase() + why.slice(1)) + ". Check the files, then start the first sync yourself." : "Preview compares both sides without changing anything."}
+      ${pv ? `<br>Identical: ${pv.Same} · different: ${pv.Differ}${x.mode === "two-way" ? " (both versions will be kept)" : ""} · only on this PC: ${pv.OnlyLocal} (will upload) · only in pCloud: ${pv.OnlyRemote} (will download)${pv.Errors ? ` · unreadable: ${pv.Errors}` : ""}` : ""}
+      <div class="actions" style="margin-top:8px"><button class="btn" data-pair="${esc(x.name)}" data-op="preview">Preview again</button>
+        <button class="btn primary" data-pair="${esc(x.name)}" data-op="init" ${pv && !x.paused ? "" : "disabled"}>Start first sync</button></div></div>`);
+    if (x.state === "attention") notes.push(`<div class="banner bad"><b>Stopped for safety.</b> A large deletion or a change to every file was detected. Review the folders, then approve to continue.
+      <div class="actions" style="margin-top:8px"><button class="btn danger" data-pair="${esc(x.name)}" data-op="approve" ${x.paused ? "disabled" : ""}>Approve and continue</button></div></div>`);
+    if (x.state === "low-space") notes.push(`<div class="banner"><b>Waiting for disk space.</b> ${esc((x.last_detail || "").replace(/^the drive/, "The drive"))}.</div>`);
+    if (x.error) notes.push(`<div class="banner bad">${esc(x.error)}</div>`);
+    const showDetail = x.last_detail && x.last_outcome && x.last_outcome !== "ok" && !why && x.state !== "low-space";
+    detail.push(dl([["Type", esc(kindLabel(k, x))], x.letter && ["Drive letter", esc(x.letter) + ":"],
+      ["Last run", `${fmtTime(x.last_run)}${x.last_outcome && x.last_outcome !== "ok" ? " · " + esc(x.last_outcome) : ""}`],
+      x.next_run && !x.next_run.startsWith("0001") && !x.paused && ["Next run", fmtTime(x.next_run)],
+      showDetail && ["Details", `<span class="mono">${esc(x.last_detail)}</span>`], ["On this PC", spaceLine(x)], x.drive_total && ["Drive", driveLine(x)]]));
+    if (x.paused) detail.push(`<div class="banner paused"><b>Paused${x.paused_since ? " since " + esc(fmtTime(x.paused_since)) : ""}.</b> Nothing syncs in either direction until you resume. Resuming only catches up on what changed.${x.state === "running" ? " The run that was already going finishes first." : ""}</div>`);
+    detail.push(`<div class="actions"><button class="btn" data-open="${esc(x.local)}">Open folder</button>
+      ${x.state === "refused" || needsInit ? "" : `<button class="btn" data-pair="${esc(x.name)}" data-op="run" ${x.paused || x.state === "running" ? "disabled" : ""}>Sync now</button>`}</div>`);
+  }
+  return `<div class="sync${open ? " open" : ""}" data-key="${esc(key)}">
+    <div class="srow">
+      <div class="spath">${SVG.folder}<span title="${esc(x.local)}">${esc(x.local)}</span></div>
+      <div class="spath">${SVG.cloud}<span title="${esc(cloudPath(x.remote))}">${esc(cloudPath(x.remote))}</span></div>
+      ${chip(st)}
+      ${syncActions(k, x.name, x.paused)}
+    </div>
+    ${notes.length ? `<div class="snote">${notes.join("")}</div>` : ""}
+    <div class="sdetail">${detail.join("")}</div>
+    <button class="sexp" type="button" aria-label="${open ? "Hide details" : "Show details"}" aria-expanded="${open}">${SVG.chevron}</button></div>`;
 }
 function renderSyncs() {
   const roots = status?.roots || [], pairs = status?.pairs || [];
-  // The full mirror first, then everything else by name.
+  // The full mirror first, then everything else by folder.
   const items = [...pairs.map(p => ["pair", p]), ...roots.map(r => ["root", r])]
-    .sort((a, b) => (b[1].name === "mirror" && b[0] === "pair") - (a[1].name === "mirror" && a[0] === "pair") || a[1].name.localeCompare(b[1].name));
-  $("syncsList").innerHTML = items.length ? items.map(([k, x]) => k === "pair" ? pairCard(x) : rootCard(x)).join("")
-    : `<div class="card muted">${status ? "Nothing syncs on this PC yet. Use Add sync to choose a folder." : "The agent is not running."}</div>`;
+    .sort((a, b) => (b[1].name === "mirror" && b[0] === "pair") - (a[1].name === "mirror" && a[0] === "pair") || a[1].local.localeCompare(b[1].local));
+  $("syncHead").hidden = !items.length;
+  $("syncsList").innerHTML = items.length ? items.map(([k, x]) => syncBox(k, x)).join("")
+    : `<div class="card muted">${status ? "Nothing syncs on this PC yet. Use Add sync to choose a folder." : "Stratus is not running."}</div>`;
   const mounts = status?.mounts || [];
   $("mountsList").innerHTML = mounts.length ? `<div class="card"><h3>Cloud-only drives</h3><table><thead><tr><th>Name</th><th>Drive</th><th>State</th><th></th></tr></thead><tbody>` +
     mounts.map(m => `<tr><td>${esc(m.name)}</td><td>${esc(m.letter)}:</td><td class="${itemState(m.state)}">${esc(m.state)}${m.error ? `<div class="err">${esc(m.error)}</div>` : ""}</td><td><button class="btn" data-open="${esc(m.letter)}:\\">Open</button></td></tr>`).join("") + `</tbody></table></div>` : "";
 }
+$("syncsList").addEventListener("click", ev => {
+  if (ev.target.closest("button:not(.sexp), a, input, .sdetail")) return;
+  const box = ev.target.closest(".sync"); if (!box) return;
+  const key = box.dataset.key, open = !expanded.has(key);
+  open ? expanded.add(key) : expanded.delete(key);
+  store.set("pcs-open", JSON.stringify([...expanded]));
+  box.classList.toggle("open", open);
+  const b = box.querySelector(".sexp"); b.setAttribute("aria-expanded", open); b.setAttribute("aria-label", open ? "Hide details" : "Show details");
+});
 $("addSync").onclick = () => { wiz.reset(); show("setup"); };
+$("wizCancel").onclick = () => { wiz.reset(); show("syncs"); };
 async function stopSync(kind, name) {
   const x = ((kind === "root" ? status?.roots : status?.pairs) || []).find(i => i.name === name) || {};
   const letter = x.letter ? ` Drive ${x.letter}: is removed.` : "";
@@ -452,7 +571,7 @@ document.body.addEventListener("click", async ev => {
   if (b.dataset.policy) {
     const el = $("policy-" + b.dataset.policy);
     try { const rep = await call("policy-report", { root: b.dataset.policy }) || [];
-      el.innerHTML = rep.length ? `<table style="margin-top:8px"><thead><tr><th>Folder</th><th>Policy</th><th>On this PC</th><th>Cloud only</th><th>State</th></tr></thead><tbody>${rep.map(i => `<tr><td class="mono">${esc(i.path)}</td><td>${esc(i.policy)}</td><td>${i.hydrated} (${fmtBytes(i.hydrated_bytes)})</td><td>${i.dehydrated} (${fmtBytes(i.dehydrated_bytes)})</td><td class="${i.satisfied ? "s-ok" : "s-warn"}">${i.missing ? "folder missing" : i.satisfied ? "as requested" : "in progress"}</td></tr>`).join("")}</tbody></table>` : `<p class="muted">No folder policies: every folder downloads files when they are opened.</p>`;
+      el.innerHTML = policies[b.dataset.policy] = rep.length ? `<table style="margin-top:8px"><thead><tr><th>Folder</th><th>Policy</th><th>On this PC</th><th>Cloud only</th><th>State</th></tr></thead><tbody>${rep.map(i => `<tr><td class="mono">${esc(i.path)}</td><td>${esc(i.policy)}</td><td>${i.hydrated} (${fmtBytes(i.hydrated_bytes)})</td><td>${i.dehydrated} (${fmtBytes(i.dehydrated_bytes)})</td><td class="${i.satisfied ? "s-ok" : "s-warn"}">${i.missing ? "folder missing" : i.satisfied ? "as requested" : "in progress"}</td></tr>`).join("")}</tbody></table>` : `<p class="muted">No kept folders: every folder downloads files when they are opened.</p>`;
     } catch (e) { el.innerHTML = `<p class="err">${esc(e.message || e)}</p>`; }
   }
   if (b.dataset.pair) {
@@ -489,7 +608,7 @@ async function loadActivity() { try { events = await call("journal") || []; } ca
 function renderActivity() {
   const f = $("activityFilter").value.toLowerCase();
   $("activityBody").innerHTML = events.filter(e => !f || JSON.stringify(e).toLowerCase().includes(f)).slice(0, 300)
-    .map(e => `<tr><td>${fmtTime(e.t)}</td><td>${esc(e.k)}</td><td>${esc(e.s)}</td><td class="mono">${esc(e.d)}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">No events.</td></tr>`;
+    .map(e => `<tr><td>${fmtShort(e.t)}</td><td>${esc(e.k)}</td><td>${esc(e.s)}</td><td class="d">${esc(e.d)}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">No events.</td></tr>`;
 }
 $("activityFilter").oninput = renderActivity;
 
@@ -533,9 +652,14 @@ function renderUpdate() {
 }
 $("checkUpdate").onclick = () => act(() => call("update-check"), "Checked for updates.");
 
-function renderSupport() {
-  $("agentInfo").innerHTML = status ? [["Version", status.version], ["Process ID", status.pid], ["pCloud login", status.auth], ["Running since", fmtTime(status.since)]]
-    .map(([k, v]) => `<tr><td class="muted">${esc(k)}</td><td>${esc(v)}</td></tr>`).join("") : `<tr><td class="muted">Agent not reachable.</td></tr>`;
+function renderSettings() {
+  $("agentInfo").innerHTML = status ? [["Version", status.version], ["Process ID", status.pid], ["Running since", fmtTime(status.since)]]
+    .map(([k, v]) => `<tr><td class="muted">${esc(k)}</td><td>${esc(v)}</td></tr>`).join("") : `<tr><td class="muted">Stratus is not running.</td></tr>`;
+  const auth = { ok: "Signed in", connected: "Signed in", unconfigured: "Not signed in", "authorization-required": "Sign-in needed", offline: "Signed in (pCloud unreachable)" }[status?.auth] || status?.auth || "unknown";
+  $("accountInfo").innerHTML = `<tr><td class="muted">Login</td><td>${esc(auth)}</td></tr>`;
+  $("signOut").disabled = !status || status.auth === "unconfigured";
+  const gb = status?.min_free_gb ?? 20;
+  $("spaceRule").textContent = `Full mirrors and folder pairs stop downloading when their drive has less than ${gb} GB free, and continue by themselves once there is room again. Before a full mirror starts, Stratus checks that it fits.`;
 }
 $("mkDiag").onclick = () => act(async () => { const r = await call("diagnostics"); $("diagResult").innerHTML = `${esc(r.path)} <button class="btn" data-open="${esc(r.path)}">Show in folder</button>`; }, "Diagnostics bundle created.");
 $("signOut").onclick = async () => { if (await confirmBox("Sign out of pCloud?", "The stored login is deleted and syncing stops on this PC. No files are deleted.", "Sign out")) act(() => call("logout", { confirm: true }), "Signed out."); };
@@ -576,37 +700,30 @@ const wiz = {
   async render() {
     document.querySelectorAll("#wizSteps span").forEach((s, i) => s.classList.toggle("on", i === this.step));
     $("wizBack").disabled = this.step === 0;
-    $("wizNext").textContent = this.step === 3 ? "Save and apply" : "Next";
+    $("wizNext").textContent = this.step === 2 ? "Add sync" : "Next";
     const body = $("wizBody");
     if (!this.choice) this.reset();
     if (this.step === 0) {
       try { this.inv = await call("inventory"); this.current = await call("settings-get") || {}; } catch (e) { body.innerHTML = `<p class="err">${esc(e.message || e)}</p>`; return; }
       if (!this.choice.mode) this.choice.mode = this.hasMirror() ? "hybrid" : "mirror";
-      const d = this.inv.drives.filter(x => x.type === "fixed" || x.type === "removable" || x.type === "official-pcloud");
-      body.innerHTML = `<h3>This PC</h3>
-        <p>${this.inv.official_client_running ? "The official pCloud app is running." : "The official pCloud app is not running."}
-        ${this.inv.official_drive_present ? " Its drive P: is present and stays untouched." : ""}</p>
-        <table><thead><tr><th>Drive</th><th>Name</th><th>Free</th><th>Size</th></tr></thead><tbody>${d.map(x => `<tr><td>${esc(x.letter)}:</td><td>${esc(x.label || x.type)}</td><td>${x.total_bytes ? fmtBytes(x.free_bytes) : ""}</td><td>${x.total_bytes ? fmtBytes(x.total_bytes) : ""}</td></tr>`).join("")}</tbody></table>
-        <p class="help">Your library is about 350 GB. A full mirror needs that much free space plus room to grow.</p>`;
-    } else if (this.step === 1) {
       const opt = (v, t, d) => `<label class="radio"><input type="radio" name="mode" value="${v}" ${this.choice.mode === v ? "checked" : ""}><span><b>${t}</b><span class="muted">${d}</span></span></label>`;
       const mirror = this.hasMirror();
       if (mirror && this.choice.mode === "mirror") this.choice.mode = "hybrid";
-      body.innerHTML = `<h3>How should this PC keep this folder?</h3>
-        <p class="help">Each sync needs its own folder in pCloud: two syncs can't share files, and a sync of your whole pCloud account can't sit next to any other sync.</p>` +
+      body.innerHTML = `<h3>How should this PC keep the folder?</h3>` +
         (mirror ? `<label class="radio"><input type="radio" name="mode" value="mirror" disabled><span><b>Full mirror</b><span class="muted">This PC already has a full mirror. Stop it on the Syncs page to choose another.</span></span></label>`
-          : opt("mirror", "Full mirror", "Every file is stored on this PC as an ordinary file and works like a local drive, even with the agent stopped. Needs as much space as the pCloud folder holds.")) +
+          : opt("mirror", "Full mirror", "Every file is stored on this PC as an ordinary file and works like a local drive, even when Stratus is not running. Needs as much space as the pCloud folder holds.")) +
         opt("hybrid", "Hybrid", "All files are visible; folders you choose are kept on this PC, the rest download when opened.") +
-        opt("ondemand", "On demand", "All files are visible and download when opened. Uses the least disk space.");
+        opt("ondemand", "On demand", "All files are visible and download when opened. Uses the least disk space.") +
+        `<p class="help">Each sync needs its own folder in pCloud: two syncs can't share files, and a sync of your whole pCloud account can't sit next to any other sync.</p>`;
       body.querySelectorAll("input[name=mode]").forEach(r => r.onchange = () => this.choice.mode = r.value);
-    } else if (this.step === 2) {
+    } else if (this.step === 1) {
       const free = this.inv?.free_letters || [];
       if (this.choice.letter && !free.includes(this.choice.letter)) this.choice.letter = free.includes("L") ? "L" : (free[0] || "");
       const big = (this.inv?.drives || []).filter(x => x.type === "fixed" && x.letter !== "P").sort((a, b) => b.free_bytes - a.free_bytes)[0];
       this.drive = big ? big.letter + ":\\" : "D:\\";
       if (this.choice.folderAuto || !this.choice.folder) this.choice.folder = this.defaultFolder();
       const cloudLabel = this.choice.cloud ? "/" + this.choice.cloud : "Whole pCloud account";
-      body.innerHTML = `<h3>Location</h3>
+      body.innerHTML = `<h3>Folders</h3>
         <label class="field" for="wizCloud">Folder in pCloud</label><p class="help">Only this folder and what's inside it syncs. Start with a test folder before choosing your whole account.</p>
         <div class="pick"><input type="text" id="wizCloud" value="${esc(cloudLabel)}" readonly><button class="btn" id="wizCloudBrowse" type="button">Choose…</button></div>
         <label class="field" for="wizFolder">Folder on this PC</label><p class="help">A new, empty folder is safest. Never use the official app's P: drive or your existing backup folder.</p>
@@ -628,14 +745,43 @@ const wiz = {
           if (p) { this.choice.folder = p; this.choice.folderAuto = false; $("wizFolder").value = p; }
         } catch (e) { toast(String(e)); }
       };
-    } else if (this.step === 3) {
+    } else if (this.step === 2) {
       const next = this.build(); const chk = await call("settings-check", next);
       body.innerHTML = `<h3>Review</h3><p>${this.choice.mode === "mirror" ? `Full mirror of ${this.choice.cloud ? `<span class="mono">/${esc(this.choice.cloud)}</span>` : "your whole pCloud account"} in <span class="mono">${esc(this.choice.folder)}</span>, ${this.choice.letter ? `drive ${esc(this.choice.letter)}:` : "no drive letter"}.` : `${this.choice.mode === "hybrid" ? "Hybrid" : "On-demand"} copy of ${this.choice.cloud ? `<span class="mono">/${esc(this.choice.cloud)}</span>` : "your whole pCloud account"} in <span class="mono">${esc(this.choice.folder)}</span>, ${this.choice.letter ? `drive ${esc(this.choice.letter)}:` : "no drive letter"}.`}</p>
         <p>${this.current?.lease_root_id === undefined ? `This also creates a small hidden folder <span class="mono">/.pcs</span> at the top of your pCloud account so your PCs take turns writing to pCloud. It holds no files.` : `Your PCs take turns writing to pCloud using the existing hidden <span class="mono">/.pcs</span> folder.`}</p>
         <p class="help">Your other syncs keep running. After saving, ${this.choice.mode === "mirror" ? "Stratus compares both sides and starts the first sync by itself. If anything needs a decision, it waits for you on the Syncs page." : `Stratus adds an empty marker file, <span class="mono">.pcs-root</span>, to the pCloud folder and the folder appears in Explorer within a minute. The marker lets Stratus tell this is the right folder: if the folder in pCloud ever goes missing or is replaced, syncing stops instead of deleting anything.`}</p>
-        ${chk.ok ? `<p class="s-ok">Ready to add.</p>` : `<p class="err">This sync can't be added yet:</p><ul class="reasons err">${checkProblems(chk).map(m => `<li>${esc(m)}</li>`).join("")}</ul>`}`;
+        <div id="wizFit"></div>
+        ${chk.ok ? `<p class="s-ok" id="wizReady">Ready to add.</p>` : `<p class="err">This sync can't be added yet:</p><ul class="reasons err">${checkProblems(chk).map(m => `<li>${esc(m)}</li>`).join("")}</ul>`}`;
       this.lastCheck = chk;
+      this.fit = this.choice.mode === "mirror" ? "measuring" : "ok";
+      if (this.choice.mode === "mirror") this.checkFit(this.choice.cloud, this.choice.folder);
     }
+  },
+  // A full mirror must fit, with the low-space margin to spare (ADR-0016).
+  // Measuring a large pCloud folder takes a while, so the agent works in the
+  // background and this asks again every few seconds while Review is open.
+  async checkFit(cloud, folder) {
+    const el = $("wizFit"); if (!el || this.step !== 2 || this.choice.cloud !== cloud) return;
+    const drive = (folder || "").slice(0, 1).toUpperCase();
+    const d = (this.inv?.drives || []).find(x => x.letter === drive);
+    const margin = (status?.min_free_gb ?? 20) * 2 ** 30;
+    let r;
+    try { r = await call("remote-size", { path: cloud }); } catch (e) { r = { state: "failed", error: String(e.message || e) }; }
+    if (this.step !== 2 || this.choice.cloud !== cloud || !$("wizFit")) return;
+    const what = cloud ? `/${esc(cloud)}` : "Your pCloud account";
+    if (r.state === "measuring") {
+      el.innerHTML = `<p class="muted">Checking how much space ${what} needs… This can take a few minutes for a large folder.</p>`;
+      this.fit = "measuring"; setTimeout(() => this.checkFit(cloud, folder), 3000); return;
+    }
+    if (r.state === "failed" || !d) {
+      this.fit = "unknown";
+      el.innerHTML = `<div class="banner">Stratus could not check whether this mirror fits${r.error ? ` (${esc(r.error)})` : ""}. It still stops downloading if ${esc(drive)}: drops below ${fmtBytes(margin)} free.</div>`; return;
+    }
+    const need = r.bytes + margin;
+    this.fit = d.free_bytes >= need ? "ok" : "no";
+    el.innerHTML = this.fit === "ok"
+      ? `<p class="s-ok">Fits: ${what} holds ${fmtBytes(r.bytes)}, and ${esc(drive)}: has ${fmtBytes(d.free_bytes)} free.</p>`
+      : `<div class="banner bad"><b>This mirror does not fit.</b> ${what} holds ${fmtBytes(r.bytes)}, and ${esc(drive)}: has ${fmtBytes(d.free_bytes)} free. Stratus keeps ${fmtBytes(margin)} free, so it needs ${fmtBytes(need - d.free_bytes)} more. Choose a smaller pCloud folder, another drive, or Hybrid.</div>`;
   },
   // Adds the new sync to the current settings; existing syncs are never replaced (ADR-0014).
   build() {
@@ -658,8 +804,10 @@ const wiz = {
 };
 $("wizBack").onclick = () => { if (wiz.step > 0) { wiz.step--; wiz.render(); } };
 $("wizNext").onclick = async () => {
-  if (wiz.step < 3) { wiz.step++; return wiz.render(); }
+  if (wiz.step < 2) { wiz.step++; return wiz.render(); }
   if (!wiz.lastCheck?.ok) { toast("Fix the problems listed above first."); return; }
+  if (wiz.fit === "measuring") { toast("Still checking whether the mirror fits; one moment."); return; }
+  if (wiz.fit === "no") { toast("This mirror does not fit on that drive."); return; }
   act(async () => {
     if (wiz.choice.mode !== "mirror") await call("remote-mark", { path: wiz.choice.cloud, confirm: true });
     await call("settings-save", wiz.build());

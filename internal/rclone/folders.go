@@ -181,3 +181,51 @@ func (r Runner) MakeDir(ctx context.Context, remote, parent, name string) (strin
 	}
 	return path, nil
 }
+
+// Usage is the pCloud account's storage (rclone about).
+type Usage struct {
+	Total uint64 `json:"total"`
+	Used  uint64 `json:"used"`
+	Free  uint64 `json:"free"`
+}
+
+// About reads the account's storage quota: one read-only request.
+func (r Runner) About(ctx context.Context, remote string) (Usage, error) {
+	out, err := r.run(ctx, "about", remote+":", "--json")
+	if err != nil {
+		return Usage{}, err
+	}
+	var u Usage
+	if err := json.Unmarshal(out, &u); err != nil {
+		return Usage{}, fmt.Errorf("rclone: unreadable account usage: %w", err)
+	}
+	return u, nil
+}
+
+// Size totals the files in remote:path (read only). It lists the whole
+// folder, paced by the caller's --tpslimit, so it can take minutes on a large
+// library: callers run it once per question and cache the answer.
+func (r Runner) Size(ctx context.Context, remote, path string, tps int) (total uint64, files int64, err error) {
+	path, err = CleanPath(path)
+	if err != nil {
+		return 0, 0, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
+	defer cancel()
+	cmd := r.Command(ctx, "size", Join(remote, path), "--json", "--fast-list", "--tpslimit", fmt.Sprint(tps),
+		"--retries", "2", "--low-level-retries", "3", "--contimeout", "15s", "--timeout", "60s",
+		"--exclude", "/.pcs/**")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		return 0, 0, fmt.Errorf("%s", lastLine(stderr.String(), err))
+	}
+	var s struct {
+		Count int64  `json:"count"`
+		Bytes uint64 `json:"bytes"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &s); err != nil {
+		return 0, 0, fmt.Errorf("rclone: unreadable size: %w", err)
+	}
+	return s.Bytes, s.Count, nil
+}

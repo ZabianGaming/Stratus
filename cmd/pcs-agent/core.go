@@ -24,6 +24,7 @@ import (
 	"pcloudsync/internal/rcloneconf"
 	"pcloudsync/internal/single"
 	"pcloudsync/internal/supervisor"
+	"pcloudsync/internal/winfs"
 )
 
 type journalRecorder struct {
@@ -116,6 +117,8 @@ func core() int {
 	up := newUpdater(rec)
 	go up.loop(ctx)
 
+	used := newUsageScanner(cfg)
+	go used.loop(ctx)
 	statusDoc := func() map[string]any {
 		st.mu.Lock()
 		out := map[string]any{"pid": os.Getpid(), "version": version, "auth": st.auth,
@@ -123,6 +126,15 @@ func core() int {
 		auth := st.auth
 		st.mu.Unlock()
 		rs, ms, ps := roots.status(ctx, cfg), roots.mountStatus(cfg), pm.status()
+		for i := range rs {
+			rs[i].Used = used.get(rs[i].Local)
+		}
+		for i := range ps {
+			ps[i].Used = used.get(ps[i].Local)
+			if free, total, err := winfs.FreeBytes(ps[i].Local); err == nil {
+				ps[i].DriveFree, ps[i].DriveTotal = free, total
+			}
+		}
 		out["roots"], out["mounts"], out["pairs"] = rs, ms, ps
 		sum := summarize(auth, rs, ms, ps)
 		if damaged != nil {
@@ -132,6 +144,7 @@ func core() int {
 		}
 		out["summary"] = sum
 		out["update"] = up.status()
+		out["min_free_gb"] = float64(cfg.minFree()) / (1 << 30)
 		return out
 	}
 	restartCode := 0
@@ -139,6 +152,7 @@ func core() int {
 	quitCore := func() { restartCode = exitQuit; stop() }
 	lg := &loginState{}
 	rf := &remoteFolders{}
+	sizes := &remoteSizes{}
 	pipe, err := ipc.AgentPipeName()
 	if err != nil {
 		return 1
@@ -167,6 +181,8 @@ func core() int {
 		"remote-folders":  func(p json.RawMessage) (any, error) { return rf.list(ctx, p) },
 		"remote-mark":     func(p json.RawMessage) (any, error) { return rf.mark(ctx, p) },
 		"remote-mkdir":    func(p json.RawMessage) (any, error) { return rf.mkdir(ctx, p) },
+		"remote-size":     func(p json.RawMessage) (any, error) { return rf.size(ctx, sizes, p) },
+		"account-usage":   func(json.RawMessage) (any, error) { return rf.accountUsage(ctx, sizes) },
 		"update-check": func(json.RawMessage) (any, error) {
 			up.check(ctx, true)
 			return up.status(), nil

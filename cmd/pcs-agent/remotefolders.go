@@ -148,3 +148,106 @@ func (f *remoteFolders) mkdir(ctx context.Context, p json.RawMessage) (any, erro
 	delete(f.cache, parent)
 	return map[string]any{"path": path}, nil
 }
+
+// Sizes of pCloud folders, for the wizard's "will a full mirror fit" check
+// (ADR-0016). Measuring a large folder takes minutes, longer than one IPC
+// call, so remote-size starts one measurement in the background and each
+// call returns its progress. One at a time, gently paced, cached for 10 min.
+type sizeJob struct {
+	State string    `json:"state"` // measuring, done, failed
+	Path  string    `json:"path"`
+	Bytes uint64    `json:"bytes"`
+	Files int64     `json:"files"`
+	Error string    `json:"error,omitempty"`
+	At    time.Time `json:"at"`
+}
+
+type remoteSizes struct {
+	mu    sync.Mutex
+	jobs  map[string]*sizeJob
+	busy  bool
+	usage *rclone.Usage
+	usAt  time.Time
+}
+
+const sizeCacheTTL = 10 * time.Minute
+
+func (f *remoteFolders) size(ctx context.Context, rs *remoteSizes, p json.RawMessage) (any, error) {
+	var req struct {
+		Path string `json:"path"`
+	}
+	if err := json.Unmarshal(p, &req); err != nil {
+		return nil, err
+	}
+	path, err := rclone.CleanPath(req.Path)
+	if err != nil {
+		return nil, err
+	}
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if rs.jobs == nil {
+		rs.jobs = map[string]*sizeJob{}
+	}
+	if j, ok := rs.jobs[path]; ok && (j.State == "measuring" || time.Since(j.At) < sizeCacheTTL) {
+		c := *j
+		return c, nil
+	}
+	if rs.busy {
+		return sizeJob{State: "measuring", Path: path, At: time.Now()}, nil // waits its turn; the page asks again
+	}
+	r, remote, err := f.runner()
+	if err != nil {
+		return nil, err
+	}
+	j := &sizeJob{State: "measuring", Path: path, At: time.Now()}
+	rs.jobs[path], rs.busy = j, true
+	go func() {
+		var b uint64
+		var n int64
+		var err error
+		if path == "" { // the whole account: the quota already knows
+			var u rclone.Usage
+			if u, err = r.About(ctx, remote); err == nil {
+				b = u.Used
+			}
+		} else {
+			b, n, err = r.Size(ctx, remote, path, 4)
+		}
+		rs.mu.Lock()
+		defer rs.mu.Unlock()
+		rs.busy = false
+		j.Bytes, j.Files, j.At = b, n, time.Now()
+		j.State = "done"
+		if err != nil {
+			j.State, j.Error = "failed", err.Error()
+		}
+	}()
+	return *j, nil
+}
+
+// accountUsage is the pCloud quota for the Overview, cached for 10 minutes.
+func (f *remoteFolders) accountUsage(ctx context.Context, rs *remoteSizes) (any, error) {
+	rs.mu.Lock()
+	if rs.usage != nil && time.Since(rs.usAt) < sizeCacheTTL {
+		u := *rs.usage
+		rs.mu.Unlock()
+		return u, nil
+	}
+	rs.mu.Unlock()
+	f.mu.Lock()
+	r, remote, err := f.runner()
+	if err != nil {
+		f.mu.Unlock()
+		return nil, err
+	}
+	f.pace()
+	f.mu.Unlock()
+	u, err := r.About(ctx, remote)
+	if err != nil {
+		return nil, err
+	}
+	rs.mu.Lock()
+	rs.usage, rs.usAt = &u, time.Now()
+	rs.mu.Unlock()
+	return u, nil
+}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"pcloudsync/internal/rcloneconf"
+	"pcloudsync/internal/winfs"
 )
 
 // TestStoppedRootDetachKeepsDownloadsAndRemovesPlaceholders is the evidence
@@ -62,6 +63,15 @@ func TestStoppedRootDetachKeepsDownloadsAndRemovesPlaceholders(t *testing.T) {
 		if _, err := os.ReadFile(filepath.Join(w.Local, n)); err != nil { // download
 			t.Fatal(err)
 		}
+	}
+
+	// The Overview's "used on this PC" counts downloaded files only; reading
+	// attributes must not download the cloud-only ones.
+	if n, _, err := winfs.UsedBytes(w.Local, nil); err != nil || n != uint64(len("downloaded")+len("downloaded too")) {
+		t.Errorf("used bytes with two of four files downloaded: %d %v", n, err)
+	}
+	if st, _ := w.Status(context.Background()); st.TrackedFiles != 4 {
+		t.Errorf("tracked files after measuring: %+v", st)
 	}
 
 	cancel()

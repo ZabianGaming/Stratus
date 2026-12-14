@@ -19,6 +19,7 @@ import (
 	"pcloudsync/internal/pairs"
 	"pcloudsync/internal/policy"
 	"pcloudsync/internal/supervisor"
+	"pcloudsync/internal/winfs"
 )
 
 // rootRunner owns the hybrid/on-demand roots of this device: validation,
@@ -226,6 +227,10 @@ type rootStatus struct {
 	WritesWaiting  int                      `json:"writes_waiting,omitempty"`
 	Paused         bool                     `json:"paused,omitempty"`
 	PausedSince    time.Time                `json:"paused_since,omitempty"`
+	Used           *diskUse                 `json:"used,omitempty"` // downloaded files on this PC
+	DriveFree      uint64                   `json:"drive_free,omitempty"`
+	DriveTotal     uint64                   `json:"drive_total,omitempty"`
+	LowSpace       bool                     `json:"low_space,omitempty"` // below min_free_gb: opening files may fail
 }
 
 func (rr *rootRunner) status(ctx context.Context, cfg settings) []rootStatus {
@@ -238,6 +243,9 @@ func (rr *rootRunner) status(ctx context.Context, cfg settings) []rootStatus {
 			s.Mode = "hybrid"
 		}
 		rr.mu.Unlock()
+		if free, total, err := winfs.FreeBytes(r.Local); err == nil {
+			s.DriveFree, s.DriveTotal, s.LowSpace = free, total, free < cfg.minFree()
+		}
 		s.PausedSince = rr.owner.since("root", r.Name)
 		s.Paused = !s.PausedSince.IsZero()
 		w, ok := rr.workers[r.Name]

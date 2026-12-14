@@ -46,7 +46,9 @@ func classify(kind, s string) (State, string) {
 	case "attention", "deletes-held":
 		return Attention, "deletions are waiting for your review"
 	case "needs-init":
-		return Attention, "first sync is waiting for your preview and approval"
+		return Attention, "first sync needs your review"
+	case "low-space":
+		return Paused, "the drive is low on space; syncing resumes by itself when there is room"
 	case "refused":
 		return Attention, "configuration was refused (see details)"
 	case "root-missing":

@@ -33,6 +33,18 @@ type settings struct {
 	LeaseRootID *uint64 `json:"lease_root_id,omitempty"` // folder holding /.pcs (0 = account root, needs owner approval)
 	LeaseRemote string  `json:"lease_remote,omitempty"`  // remote whose token is used (default: remote)
 	LeaseAPIURL string  `json:"lease_api_url,omitempty"` // tests only: API base URL override
+
+	// Syncs that download stop while their drive has less free space than this
+	// (ADR-0016). Unset = 20 GB.
+	MinFreeGB *float64 `json:"min_free_gb,omitempty"`
+}
+
+// minFree is the free space a downloading sync keeps on its drive.
+func (s settings) minFree() uint64 {
+	if s.MinFreeGB != nil && *s.MinFreeGB >= 0 {
+		return uint64(*s.MinFreeGB * (1 << 30))
+	}
+	return 20 << 30
 }
 
 func loadSettings() settings {

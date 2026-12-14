@@ -24,6 +24,7 @@ func TestSummaryPriorities(t *testing.T) {
 		{"paused", Input{Auth: "connected", Pairs: []Item{{Name: "mirror", State: "idle", Paused: true}}}, Paused},
 		{"paused beats syncing", Input{Auth: "connected", Pairs: []Item{{Name: "m", State: "idle", Paused: true}}, Roots: []Item{{Name: "r", State: "running", Busy: true}}}, Paused},
 		{"attention beats paused", Input{Auth: "connected", Pairs: []Item{{Name: "m", State: "idle", Paused: true}, {Name: "d", State: "needs-init"}}}, Attention},
+		{"low disk space holds a download, not an alarm", Input{Auth: "connected", Pairs: []Item{{Name: "mirror", State: "low-space"}}}, Paused},
 		{"attention beats offline", Input{Auth: "offline", Roots: []Item{{Name: "m", State: "attention"}}}, Attention},
 	}
 	for _, c := range cases {

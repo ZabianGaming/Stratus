@@ -186,3 +186,7 @@ func Validate(pairs []Pair, roots []RootScope) map[string]string {
 	}
 	return out
 }
+
+// WritesLocal reports whether runs download into the local folder, so they
+// need free space on this PC (the low-space guard, ADR-0016).
+func (p Pair) WritesLocal() bool { return p.Mode == TwoWay || p.Mode == Download }

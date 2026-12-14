@@ -132,3 +132,25 @@ func TestMakeDirCreatesOnlyNewFolders(t *testing.T) {
 		t.Error("escaping parent accepted")
 	}
 }
+
+func TestSizeTotalsAFolder(t *testing.T) {
+	dir := t.TempDir()
+	cloud := filepath.Join(dir, "cloud")
+	os.MkdirAll(filepath.Join(cloud, "A", "deep"), 0o755)
+	os.MkdirAll(filepath.Join(cloud, ".pcs"), 0o755)
+	os.WriteFile(filepath.Join(cloud, "A", "x"), make([]byte, 1000), 0o600)
+	os.WriteFile(filepath.Join(cloud, "A", "deep", "y"), make([]byte, 24), 0o600)
+	os.WriteFile(filepath.Join(cloud, ".pcs", "lease"), make([]byte, 500), 0o600)
+	enc, _ := rcloneconf.Encrypt([]byte("[fx]\ntype = alias\nremote = "+cloud+"\n"), "Sz-Pass")
+	conf := filepath.Join(dir, "rclone.conf")
+	os.WriteFile(conf, enc, 0o600)
+	helper := filepath.Join(dir, "pw.cmd")
+	os.WriteFile(helper, []byte("@echo off\r\necho Sz-Pass\r\n"), 0o600)
+	r := Runner{Bin: bin(t), Config: conf, PasswordCommand: []string{helper}}
+	if b, n, err := r.Size(context.Background(), "fx", "A", 10); err != nil || b != 1024 || n != 2 {
+		t.Fatalf("size of A: %d bytes, %d files, %v", b, n, err)
+	}
+	if b, _, err := r.Size(context.Background(), "fx", "", 10); err != nil || b != 1024 {
+		t.Fatalf("whole remote counted the agent's /.pcs: %d %v", b, err)
+	}
+}

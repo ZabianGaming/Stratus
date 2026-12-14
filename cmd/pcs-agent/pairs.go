@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"pcloudsync/internal/drive"
@@ -18,6 +19,7 @@ import (
 	"pcloudsync/internal/pcloudapi"
 	"pcloudsync/internal/policy"
 	"pcloudsync/internal/watch"
+	"pcloudsync/internal/winfs"
 )
 
 // pairManager schedules folder pairs (and the full mirror, which is a
@@ -33,6 +35,26 @@ type pairManager struct {
 	kicks  map[string]chan pairs.Op
 	paused bool       // an update is draining: no new runs start
 	owner  *pauseBook // syncs the owner paused (ADR-0014)
+
+	minFree   uint64        // free space a downloading pair keeps on its drive (ADR-0016)
+	spaceTick time.Duration // how often a running download re-checks free space
+}
+
+// freeSpace is replaced by tests.
+var freeSpace = winfs.FreeBytes
+
+// lowSpace reports whether local's drive is below the low-space limit.
+func (m *pairManager) lowSpace(local string) (bool, uint64) {
+	free, _, err := freeSpace(local)
+	if err != nil {
+		return false, 0 // unknown: the run itself fails cleanly on a full disk
+	}
+	return free < m.minFree, free
+}
+
+func lowSpaceDetail(free, min uint64) string {
+	return fmt.Sprintf("the drive has %.1f GB free; syncing resumes by itself when at least %.0f GB are free",
+		float64(free)/(1<<30), float64(min)/(1<<30))
 }
 
 // pause stops new runs from starting (running ones finish); used before an update.
@@ -68,6 +90,9 @@ type pairState struct {
 	Error       string               `json:"error,omitempty"`
 	Paused      bool                 `json:"paused,omitempty"`
 	PausedSince time.Time            `json:"paused_since,omitempty"`
+	Used        *diskUse             `json:"used,omitempty"`        // space the folder takes on this PC
+	DriveFree   uint64               `json:"drive_free,omitempty"`  // free space on its drive
+	DriveTotal  uint64               `json:"drive_total,omitempty"` // size of its drive
 }
 
 func (m *pairManager) set(name string, f func(*pairState)) {
@@ -118,7 +143,8 @@ func buildLeaser(cfg settings) (pairs.Leaser, error) {
 }
 
 func startPairs(ctx context.Context, cfg settings, rr *rootRunner, rec journalRecorder, book *letterBook, owner *pauseBook) *pairManager {
-	m := &pairManager{rec: rec, state: map[string]*pairState{}, kicks: map[string]chan pairs.Op{}, owner: owner}
+	m := &pairManager{rec: rec, state: map[string]*pairState{}, kicks: map[string]chan pairs.Op{}, owner: owner,
+		minFree: cfg.minFree(), spaceTick: 30 * time.Second}
 	var scopes []pairs.RootScope
 	for _, r := range cfg.Roots {
 		var ex []string
@@ -229,11 +255,36 @@ func (m *pairManager) loop(ctx context.Context, r *pairs.Runner, kick chan pairs
 			timer.Reset(interval)
 			continue // waits for the owner
 		}
+		if op != pairs.Preview && r.WritesLocal() {
+			if low, free := m.lowSpace(r.Local); low {
+				if cur != "low-space" {
+					m.rec.Record("pair-low-space", r.Name, lowSpaceDetail(free, m.minFree))
+				}
+				m.set(r.Name, func(s *pairState) { s.State, s.LastDetail = "low-space", lowSpaceDetail(free, m.minFree) })
+				timer.Reset(time.Minute)
+				continue
+			}
+		}
 		m.set(r.Name, func(s *pairState) { s.State = "running" })
-		res := r.Execute(ctx, op)
-		if op == pairs.Run && res.Outcome == pairs.NeedsInit && res.FirstSync {
+		runCtx, stopRun := context.WithCancel(ctx)
+		var ranOut atomic.Uint64 // free bytes when a download was stopped for space
+		if r.WritesLocal() {
+			go m.watchSpace(runCtx, r.Local, stopRun, &ranOut)
+		}
+		res := r.Execute(runCtx, op)
+		if op == pairs.Run && res.Outcome == pairs.NeedsInit && res.FirstSync && runCtx.Err() == nil {
 			m.set(r.Name, func(s *pairState) { s.LastDetail = "first sync: comparing both sides" })
-			res = r.FirstSync(ctx)
+			res = r.FirstSync(runCtx)
+		}
+		stopRun()
+		if free := ranOut.Load(); free > 0 && ctx.Err() == nil {
+			// Stopped mid-run: bisync recovers on the next run (--recover).
+			m.rec.Record("pair-low-space", r.Name, "run stopped: "+lowSpaceDetail(free-1, m.minFree))
+			m.set(r.Name, func(s *pairState) {
+				s.State, s.LastOutcome, s.LastDetail, s.LastRun = "low-space", pairs.Failed, lowSpaceDetail(free-1, m.minFree), time.Now()
+			})
+			timer.Reset(time.Minute)
+			continue
 		}
 		next := interval
 		switch res.Outcome {
@@ -264,6 +315,24 @@ func (m *pairManager) loop(ctx context.Context, r *pairs.Runner, kick chan pairs
 			}
 		})
 		timer.Reset(next)
+	}
+}
+
+// watchSpace stops a downloading run when its drive falls below the limit.
+func (m *pairManager) watchSpace(ctx context.Context, local string, stop context.CancelFunc, ranOut *atomic.Uint64) {
+	t := time.NewTicker(m.spaceTick)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if low, free := m.lowSpace(local); low {
+				ranOut.Store(free + 1) // +1: zero means "not stopped"
+				stop()
+				return
+			}
+		}
 	}
 }
 

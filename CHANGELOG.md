@@ -68,6 +68,14 @@ try it on a small or test folder first.
   and **Create New Folder**, instead of a list inside the wizard. The required marker-file
   checkbox is gone: saving the new Cloud Files folder creates the marker, and the Review step
   says so.
+- **Cleaner dashboard (issue #2, ADR-0016).** Syncs are compact boxes like the official
+  app's sync list; click one to see its details. The Overview shows each drive and your
+  pCloud storage with bars, and how much space Stratus uses. Settings (account, updates,
+  troubleshooting) sits at the bottom of the menu; Add sync has three steps; Activity uses
+  one line per event.
+- **Disk space looks after itself.** Full mirrors and folder pairs stop downloading when
+  their drive has less than 20 GB free and carry on by themselves when there is room. Before
+  a full mirror is added, Stratus checks that it fits.
 - **First syncs start by themselves.** A new full mirror or folder pair compares both sides
   and starts its first sync on its own when that can only add files. If anything needs a
   decision (the same file differs on this PC and in pCloud, a file can't be read, or a
