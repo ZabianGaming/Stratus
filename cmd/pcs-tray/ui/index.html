@@ -29,11 +29,11 @@ header h1 img { width: 28px; height: 28px; }
 .iconbtn { width: 32px; height: 32px; display: inline-grid; place-items: center; border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: var(--radius); cursor: pointer; }
 .iconbtn svg { width: 18px; height: 18px; }
 main { flex: 1; display: flex; min-height: 0; }
-nav { width: 190px; background: var(--surface); border-right: 1px solid var(--border); padding: 8px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
-nav.collapsed { width: 52px; }
+nav { width: 224px; background: var(--surface); border-right: 1px solid var(--border); padding: 8px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
+nav.collapsed { width: 62px; }
 nav.collapsed .label, nav.collapsed .navgroup-title { display: none; }
-nav button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--radius); background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
-nav button svg { width: 18px; height: 18px; flex: none; }
+nav button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; font-size: 15px; border: 0; border-radius: var(--radius); background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+nav button svg { width: 22px; height: 22px; flex: none; }
 nav button:hover { background: var(--surface-2); }
 nav button.active { background: var(--accent-weak); color: var(--accent); font-weight: 600; }
 .badge { margin-left: auto; min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--bad); color: #fff; font-size: 12px; text-align: center; }
@@ -131,11 +131,11 @@ details.tech summary { font-size: 15px; }
 .drive .top b { font-weight: 600; }
 .drive .top .muted { white-space: nowrap; }
 .drive .tag { font-size: 12px; color: var(--accent); }
-.synchead, .srow { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 150px 170px; gap: 12px; align-items: center; }
+.synchead, .srow { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 150px 150px 32px; gap: 16px; align-items: center; }
 .synchead { padding: 0 16px 6px; font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
 .sync { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 8px; cursor: pointer; }
 .sync:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
-.srow { padding: 12px 16px 18px; }
+.srow { padding: 12px 12px 12px 16px; }
 .spath { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .spath svg { width: 20px; height: 20px; flex: none; }
 .spath .folder { color: #e0a93b; } .spath .cloud { color: var(--accent); }
@@ -144,12 +144,13 @@ details.tech summary { font-size: 15px; }
 .chip { justify-self: start; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; white-space: nowrap; }
 .chip::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 .srow .actions { justify-content: flex-end; flex-wrap: nowrap; }
-.sexp { position: absolute; right: 6px; bottom: 2px; width: 22px; height: 16px; border: 0; background: none; color: var(--muted); cursor: pointer; padding: 0; line-height: 1; }
-.sexp svg { width: 14px; height: 14px; transition: transform .15s; }
+.sexp { width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: var(--radius); background: none; color: var(--muted); cursor: pointer; padding: 0; }
+.sexp:hover { background: var(--surface-2); color: var(--text); }
+.sexp svg { width: 18px; height: 18px; transition: transform .15s; }
 .sync.open .sexp svg { transform: rotate(180deg); }
 .snote { margin: -4px 16px 12px; }
 .snote .banner { margin: 0; }
-.sdetail { display: none; border-top: 1px solid var(--border); padding: 10px 16px 22px; cursor: default; }
+.sdetail { display: none; border-top: 1px solid var(--border); padding: 10px 16px 16px; cursor: default; }
 .sync.open .sdetail { display: block; }
 .sdetail dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 4px 0 10px; }
 .sdetail dt { color: var(--muted); }
@@ -158,7 +159,7 @@ table.log td { white-space: nowrap; font-size: 13px; padding: 5px 12px; }
 table.log th { padding: 6px 12px; }
 table.log td.d { white-space: normal; width: 100%; color: var(--muted); }
 .badge.info { background: var(--accent); }
-@media (max-width: 760px) { .synchead { display: none; } .srow { grid-template-columns: 1fr; } .srow .actions { justify-content: flex-start; } }
+@media (max-width: 760px) { .synchead { display: none; } .srow { grid-template-columns: 1fr auto; } .srow .spath, .srow .chip { grid-column: 1 / -1; } .srow .actions { justify-content: flex-start; } }
 
 </style>
 </head>
@@ -197,7 +198,7 @@ table.log td.d { white-space: normal; width: 100%; color: var(--muted); }
     <div class="pagehead"><div><h2>Syncs</h2>
       <p class="sub">Folders this PC keeps in sync with pCloud. Click a sync for details.</p></div>
       <button class="btn primary" id="addSync">Add sync</button></div>
-    <div class="synchead" id="syncHead"><span>Folder on this PC</span><span>pCloud folder</span><span>Status</span><span></span></div>
+    <div class="synchead" id="syncHead"><span>Folder on this PC</span><span>pCloud folder</span><span>Status</span><span></span><span></span></div>
     <div id="syncsList"></div>
     <div id="mountsList"></div>
   </section>
@@ -521,10 +522,10 @@ function syncBox(k, x) {
       <div class="spath">${SVG.cloud}<span title="${esc(cloudPath(x.remote))}">${esc(cloudPath(x.remote))}</span></div>
       ${chip(st)}
       ${syncActions(k, x.name, x.paused)}
+      <button class="sexp" type="button" aria-label="${open ? "Hide details" : "Show details"}" aria-expanded="${open}">${SVG.chevron}</button>
     </div>
     ${notes.length ? `<div class="snote">${notes.join("")}</div>` : ""}
-    <div class="sdetail">${detail.join("")}</div>
-    <button class="sexp" type="button" aria-label="${open ? "Hide details" : "Show details"}" aria-expanded="${open}">${SVG.chevron}</button></div>`;
+    <div class="sdetail">${detail.join("")}</div></div>`;
 }
 function renderSyncs() {
   const roots = status?.roots || [], pairs = status?.pairs || [];
