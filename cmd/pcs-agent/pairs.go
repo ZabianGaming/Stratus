@@ -123,23 +123,33 @@ func buildLeaser(cfg settings) (pairs.Leaser, error) {
 // apiClient builds the direct pCloud client from the stored token of remote
 // name. The token stays in the client's Authorization header.
 func apiClient(cfg settings, name string) (*pcloudapi.Client, error) {
-	store, err := credStore()
+	base, token, err := apiBase(cfg, name)
 	if err != nil {
 		return nil, err
 	}
+	return pcloudapi.New(base, token), nil
+}
+
+// apiBase returns the API host of remote name (api or eapi, by account
+// region) and its OAuth token.
+func apiBase(cfg settings, name string) (base, token string, err error) {
+	store, err := credStore()
+	if err != nil {
+		return "", "", err
+	}
 	sec, err := store.Remote(name)
 	if err != nil {
-		return nil, err
+		return "", "", err
 	}
 	var tok struct {
 		AccessToken string `json:"access_token"`
 	}
 	if err := json.Unmarshal([]byte(sec["token"]), &tok); err != nil || tok.AccessToken == "" {
-		return nil, fmt.Errorf("remote %q has no pCloud token", name)
+		return "", "", fmt.Errorf("remote %q has no pCloud token", name)
 	}
-	base := cfg.LeaseAPIURL
+	base = cfg.LeaseAPIURL
 	if base != "" && !strings.HasPrefix(base, "https://") && !strings.HasPrefix(base, "http://127.0.0.1:") {
-		return nil, fmt.Errorf("lease_api_url must be https (or loopback for tests)")
+		return "", "", fmt.Errorf("lease_api_url must be https (or loopback for tests)")
 	}
 	if base == "" {
 		host := sec["hostname"]
@@ -148,7 +158,7 @@ func apiClient(cfg settings, name string) (*pcloudapi.Client, error) {
 		}
 		base = "https://" + host
 	}
-	return pcloudapi.New(base, tok.AccessToken), nil
+	return base, tok.AccessToken, nil
 }
 
 func startPairs(ctx context.Context, cfg settings, rr *rootRunner, rec journalRecorder, book *letterBook, owner *pauseBook) *pairManager {

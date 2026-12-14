@@ -11,9 +11,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -22,6 +24,7 @@ type APIError struct {
 	Method string
 	Code   int
 	Msg    string
+	body   []byte // the reply, for errors that carry data (2297's login token)
 }
 
 func (e *APIError) Error() string {
@@ -38,6 +41,10 @@ func code(err error) int {
 
 // IsExists: 2004, the name is taken (the lease is held).
 func IsExists(err error) bool { return code(err) == 2004 }
+
+// IsLoginNeeded: 1000 log in required, 2000 log in failed (a session that
+// expired or was signed out elsewhere).
+func IsLoginNeeded(err error) bool { c := code(err); return c == 1000 || c == 2000 }
 
 // IsNotFound: 2005 directory / 2009 file does not exist.
 func IsNotFound(err error) bool { c := code(err); return c == 2005 || c == 2009 }
@@ -60,10 +67,20 @@ func (f Folder) CreatedTime() time.Time {
 type Client struct {
 	base        string
 	token       string
+	session     bool // token is a password-login session ("auth"), sent in a POST body
 	HTTP        *http.Client
 	MinInterval time.Duration
 	mu          sync.Mutex
 	last        time.Time
+}
+
+// NewSession is a client for a password-login session token (SessionLogin).
+// pCloud accepts such tokens only as the "auth" parameter, so every request
+// is a POST with the token in the form body, never in the URL.
+func NewSession(base, auth string) *Client {
+	c := New(base, auth)
+	c.session = true
+	return c
 }
 
 // New: base is "https://api.pcloud.com" or "https://eapi.pcloud.com".
@@ -106,45 +123,82 @@ func (c *Client) call(ctx context.Context, method string, write bool, params url
 // do sends one paced request and decodes the "metadata" member into out. It
 // returns the server's Date header.
 func (c *Client) do(ctx context.Context, method string, write bool, params url.Values, out any) (time.Time, error) {
-	if err := c.pace(ctx); err != nil {
-		return time.Time{}, err
-	}
-	verb := http.MethodGet
-	if write {
-		verb = http.MethodPost
-	}
-	req, err := http.NewRequestWithContext(ctx, verb, c.base+"/"+method+"?"+params.Encode(), nil)
+	body, date, err := c.send(ctx, method, write, params)
 	if err != nil {
 		return time.Time{}, err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.token)
-	resp, err := c.HTTP.Do(req)
+	var md struct {
+		Metadata json.RawMessage `json:"metadata"`
+	}
+	json.Unmarshal(body, &md)
+	if len(md.Metadata) > 0 {
+		if err := json.Unmarshal(md.Metadata, out); err != nil {
+			return time.Time{}, fmt.Errorf("pcloud %s: bad metadata: %w", method, err)
+		}
+	}
+	return date, nil
+}
+
+// send makes one paced request and returns the body of a successful reply.
+func (c *Client) send(ctx context.Context, method string, write bool, params url.Values) ([]byte, time.Time, error) {
+	if err := c.pace(ctx); err != nil {
+		return nil, time.Time{}, err
+	}
+	var req *http.Request
+	var err error
+	if c.session {
+		form := url.Values{}
+		for k, v := range params {
+			form[k] = v
+		}
+		form.Set("auth", c.token)
+		req, err = http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/"+method, strings.NewReader(form.Encode()))
+		if err == nil {
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
+	} else {
+		verb := http.MethodGet
+		if write {
+			verb = http.MethodPost
+		}
+		req, err = http.NewRequestWithContext(ctx, verb, c.base+"/"+method+"?"+params.Encode(), nil)
+		if err == nil {
+			req.Header.Set("Authorization", "Bearer "+c.token)
+		}
+	}
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	return doRequest(c.HTTP, req, method)
+}
+
+// doRequest runs req and checks pCloud's "result" code.
+func doRequest(hc *http.Client, req *http.Request, method string) ([]byte, time.Time, error) {
+	resp, err := hc.Do(req)
 	if err != nil {
 		var ue *url.Error
 		if errors.As(err, &ue) {
 			err = ue.Err // drop the URL from the message; it never holds the token, but keep logs lean
 		}
-		return time.Time{}, fmt.Errorf("pcloud %s: transport: %w", method, err)
+		return nil, time.Time{}, fmt.Errorf("pcloud %s: transport: %w", method, err)
 	}
 	defer resp.Body.Close()
-	var body struct {
-		Result   int             `json:"result"`
-		Error    string          `json:"error"`
-		Metadata json.RawMessage `json:"metadata"`
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, time.Time{}, fmt.Errorf("pcloud %s: transport: %w", method, err)
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
-		return time.Time{}, fmt.Errorf("pcloud %s: bad response (HTTP %d): %w", method, resp.StatusCode, err)
+	var head struct {
+		Result int    `json:"result"`
+		Error  string `json:"error"`
 	}
-	if body.Result != 0 {
-		return time.Time{}, &APIError{Method: method, Code: body.Result, Msg: body.Error}
+	if err := json.Unmarshal(body, &head); err != nil {
+		return nil, time.Time{}, fmt.Errorf("pcloud %s: bad response (HTTP %d): %w", method, resp.StatusCode, err)
 	}
-	if len(body.Metadata) > 0 {
-		if err := json.Unmarshal(body.Metadata, out); err != nil {
-			return time.Time{}, fmt.Errorf("pcloud %s: bad metadata: %w", method, err)
-		}
+	if head.Result != 0 {
+		return nil, time.Time{}, &APIError{Method: method, Code: head.Result, Msg: head.Error, body: body}
 	}
 	date, _ := http.ParseTime(resp.Header.Get("Date"))
-	return date, nil
+	return body, date, nil
 }
 
 func id(v uint64) url.Values { return url.Values{"folderid": {strconv.FormatUint(v, 10)}} }
@@ -203,4 +257,81 @@ func (c *Client) TrashList(ctx context.Context, folder uint64) (TrashItem, error
 	var md TrashItem
 	_, err := c.do(ctx, "trash_list", false, id(folder), &md)
 	return md, err
+}
+
+// UserID returns the account id of the client's login (userinfo).
+func (c *Client) UserID(ctx context.Context) (uint64, error) {
+	body, _, err := c.send(ctx, "userinfo", false, url.Values{})
+	if err != nil {
+		return 0, err
+	}
+	var u struct {
+		UserID uint64 `json:"userid"`
+	}
+	json.Unmarshal(body, &u)
+	return u.UserID, nil
+}
+
+// Logout ends a password-login session on pCloud's side.
+func (c *Client) Logout(ctx context.Context) error {
+	_, _, err := c.send(ctx, "logout", true, url.Values{})
+	return err
+}
+
+// ErrTwoFactor: the account needs a two-factor code; pass Token to TFALogin.
+type ErrTwoFactor struct{ Token string }
+
+func (e *ErrTwoFactor) Error() string { return "pCloud asks for a two-factor code" }
+
+// Session is the result of a password login.
+type Session struct {
+	Auth   string
+	UserID uint64
+}
+
+func login(ctx context.Context, hc *http.Client, base, method string, form url.Values) (Session, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/"+method, strings.NewReader(form.Encode()))
+	if err != nil {
+		return Session{}, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	body, _, err := doRequest(hc, req, method)
+	var ae *APIError
+	if errors.As(err, &ae) && ae.Code == 2297 {
+		var r struct {
+			Token string `json:"token"`
+		}
+		json.Unmarshal(ae.body, &r)
+		if r.Token == "" {
+			return Session{}, errors.New("pCloud asked for a two-factor code but sent no login token")
+		}
+		return Session{}, &ErrTwoFactor{Token: r.Token}
+	}
+	if err != nil {
+		return Session{}, err
+	}
+	var r struct {
+		Auth   string `json:"auth"`
+		UserID uint64 `json:"userid"`
+	}
+	json.Unmarshal(body, &r)
+	if r.Auth == "" {
+		return Session{}, fmt.Errorf("pcloud %s: no session in the reply", method)
+	}
+	return Session{Auth: r.Auth, UserID: r.UserID}, nil
+}
+
+// SessionLogin signs in with email and password (POST body only) and returns
+// a session token. The password is not kept. An account with two-factor
+// sign-in returns *ErrTwoFactor; finish with TFALogin. Never retried here:
+// failed logins count against pCloud's login limit.
+func SessionLogin(ctx context.Context, base, email, password string) (Session, error) {
+	return login(ctx, &http.Client{Timeout: 60 * time.Second}, base, "userinfo",
+		url.Values{"getauth": {"1"}, "logout": {"1"}, "username": {email}, "password": {password}})
+}
+
+// TFALogin finishes a two-factor sign-in with the code from the owner's app.
+func TFALogin(ctx context.Context, base, token, code string) (Session, error) {
+	return login(ctx, &http.Client{Timeout: 60 * time.Second}, base, "tfa_login",
+		url.Values{"token": {token}, "code": {code}})
 }

@@ -21,6 +21,15 @@ type Cloud struct {
 	Drop    map[string]int // method -> number of responses to drop after applying
 	Token   string
 	Trash   map[uint64][]map[string]any // trash folder id -> its listed contents
+
+	// Password login, as observed live (2026-12-14): trash_list refuses the
+	// OAuth token (1000) and accepts only a session "auth" from userinfo.
+	UserID   uint64
+	Email    string
+	Password string
+	TFACode  string          // non-empty: the account uses two-factor sign-in
+	Sessions map[string]bool // live session tokens
+	nextSess int
 }
 
 type folder struct {
@@ -87,16 +96,67 @@ func (f *Cloud) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		json.NewEncoder(w).Encode(out)
 	}
-	if r.Header.Get("Authorization") != "Bearer "+f.Token {
+	if r.URL.Query().Get("auth") != "" || r.URL.Query().Get("password") != "" {
+		out = map[string]any{"result": 9999, "error": "test fake: secrets must not be in the URL"}
+		write()
+		return
+	}
+	r.ParseForm()
+	newSession := func() {
+		f.nextSess++
+		a := "sess-" + strconv.Itoa(f.nextSess)
+		if f.Sessions == nil {
+			f.Sessions = map[string]bool{}
+		}
+		f.Sessions[a] = true
+		out["auth"], out["userid"] = a, f.UserID
+	}
+	switch {
+	case method == "userinfo" && r.PostForm.Get("username") != "":
+		if r.PostForm.Get("username") != f.Email || r.PostForm.Get("password") != f.Password {
+			out = map[string]any{"result": 2000, "error": "Log in failed."}
+		} else if f.TFACode != "" {
+			out = map[string]any{"result": 2297, "error": "Two-factor authentication required.", "token": "tfa-token"}
+		} else {
+			newSession()
+		}
+		write()
+		return
+	case method == "tfa_login":
+		if r.PostForm.Get("token") != "tfa-token" || r.PostForm.Get("code") != f.TFACode {
+			out = map[string]any{"result": 2064, "error": "Invalid code."}
+		} else {
+			newSession()
+		}
+		write()
+		return
+	}
+	session := r.Method == http.MethodPost && f.Sessions[r.PostForm.Get("auth")]
+	if !session && r.PostForm.Get("auth") != "" {
+		out = map[string]any{"result": 2000, "error": "Log in failed."} // expired or signed out
+		write()
+		return
+	}
+	if !session && r.Header.Get("Authorization") != "Bearer "+f.Token {
 		out = map[string]any{"result": 2094, "error": "Invalid 'access_token' provided."}
 		write()
 		return
 	}
+	if method == "userinfo" {
+		out["userid"] = f.UserID
+		write()
+		return
+	}
+	if method == "logout" && session {
+		delete(f.Sessions, r.PostForm.Get("auth"))
+		write()
+		return
+	}
 	if method == "trash_list" {
-		id, _ := strconv.ParseUint(r.URL.Query().Get("folderid"), 10, 64)
+		id, _ := strconv.ParseUint(r.Form.Get("folderid"), 10, 64)
 		items, ok := f.Trash[id]
-		if r.Method != http.MethodGet {
-			out = map[string]any{"result": 9999, "error": "test fake: trash_list must be GET"}
+		if !session {
+			out = map[string]any{"result": 1000, "error": "Log in required."}
 		} else if !ok && id != 0 {
 			out = map[string]any{"result": 2005, "error": "Directory does not exist."}
 		} else {

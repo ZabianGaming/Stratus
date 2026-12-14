@@ -386,6 +386,14 @@ func (l *loginState) cancel() (any, error) {
 }
 
 // logout is explicit only: it deletes the stored login (never done on errors).
+func confirmed(raw json.RawMessage) bool {
+	var p struct {
+		Confirm bool `json:"confirm"`
+	}
+	json.Unmarshal(raw, &p)
+	return p.Confirm
+}
+
 func logout(raw json.RawMessage, rec journalRecorder, restart func()) (any, error) {
 	var p struct {
 		Confirm bool `json:"confirm"`

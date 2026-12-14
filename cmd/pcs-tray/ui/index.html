@@ -113,11 +113,18 @@ label.field { display: block; margin: 10px 0 4px; font-weight: 600; }
 #trashDlg tr.dir:hover td { background: var(--surface-2); }
 #trashDlg .tnote { padding: 14px 10px; color: var(--muted); }
 #trashDlg .tnote.err { color: var(--bad); }
+#trashDlg [hidden] { display: none !important; }
+#trashDlg .tlogin { padding: 16px; display: grid; gap: 10px; max-width: 420px; }
+#trashDlg .tlogin p { margin: 0; }
+#trashDlg .tlogin label { display: grid; gap: 4px; font-size: 14px; }
+#trashDlg .tlogin input { width: 100%; }
+#trashDlg .tlogin .err { color: var(--bad); }
 #trashDlg .actions { justify-content: space-between; align-items: center; padding: 12px 16px; margin: 12px 0 0; border-top: 1px solid var(--border); }
+#trashDlg .actions > span:last-child { margin-left: auto; }
 .pick { display: flex; gap: 8px; align-items: center; }
 .pick input { flex: 1; min-width: 0; }
 .pick .btn { flex: none; }
-input[type=text], input[type=search], select, textarea { width: 100%; padding: 7px 9px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; }
+input[type=text], input[type=search], input[type=email], input[type=password], select, textarea { width: 100%; padding: 7px 9px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; }
 textarea { min-height: 260px; font-family: Consolas, monospace; font-size: 13px; }
 .radio { display: flex; gap: 10px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); margin: 6px 0; cursor: pointer; }
 .radio:has(input:checked) { border-color: var(--accent); background: var(--accent-weak); }
@@ -276,13 +283,24 @@ table.log td.d { white-space: normal; width: 100%; color: var(--muted); }
 </dialog>
 <dialog id="trashDlg" aria-labelledby="trashDlgTitle">
   <div class="dhead"><h3 id="trashDlgTitle">pCloud trash</h3><button class="iconbtn" type="button" id="trashX" aria-label="Close">✕</button></div>
+  <form class="tlogin" id="trashLogin" hidden>
+    <p id="trashLoginWhy">pCloud shows the trash only after a sign-in with your pCloud password.</p>
+    <label>Email<input type="email" id="trashEmail" autocomplete="username" required></label>
+    <label>Password<input type="password" id="trashPw" autocomplete="current-password" required></label>
+    <label id="trashCodeRow" hidden>Two-factor code<input type="text" id="trashCode" inputmode="numeric" autocomplete="one-time-code"></label>
+    <p class="help">Your password goes only to pCloud and is not saved. Stratus keeps the resulting pCloud sign-in encrypted on this PC and uses it only to show the trash.</p>
+    <p class="err" id="trashLoginErr"></p>
+    <div><button class="btn primary" type="submit" id="trashLoginBtn">Sign in</button></div>
+  </form>
+  <div id="trashMain">
   <div class="tools"><input type="search" id="trashFilter" placeholder="Search names in this folder" aria-label="Search names in this folder">
     <select id="trashSort" aria-label="Sort by"><option value="name">Name</option><option value="modified">Last modified</option><option value="size">Size</option></select>
     <button class="btn" type="button" id="trashRefresh">Refresh</button></div>
   <div class="crumbs" id="trashCrumbs"></div>
   <div class="tsum" id="trashSum"></div>
   <div class="tlist"><table><tbody id="trashRows"></tbody></table></div>
-  <div class="actions"><span class="muted">View only. Nothing here can be restored or deleted from Stratus.</span><span><button class="btn" type="button" id="trashMore">Show more</button> <button class="btn primary" type="button" id="trashClose">Close</button></span></div>
+  </div>
+  <div class="actions"><span class="muted" id="trashNote">View only. Nothing here can be restored or deleted from Stratus.</span><span><button class="btn" type="button" id="trashForget" hidden>Sign out of trash view</button> <button class="btn" type="button" id="trashMore">Show more</button> <button class="btn" type="button" id="trashClose">Close</button></span></div>
 </dialog>
 <div id="toast"></div>
 <script>
@@ -703,6 +721,8 @@ async function trashLoad(more, refresh) {
       if (seq !== trash.seq || !$("trashDlg").open) return;
     }
     if (seq !== trash.seq) return;
+    if (r.needs_login) return trashShowLogin(r.expired);
+    trashShowLogin(false, true);
     trash.items = trash.items.concat(r.items); trash.matches = r.matches;
     $("trashSum").textContent = `${r.files.toLocaleString()} file${r.files === 1 ? "" : "s"} (${fmtBytes(r.bytes)}) and ${r.folders.toLocaleString()} folder${r.folders === 1 ? "" : "s"} here` +
       ($("trashFilter").value ? ` · ${r.matches.toLocaleString()} match` : "") + ` · showing ${trash.items.length.toLocaleString()} of ${r.matches.toLocaleString()}`;
@@ -714,6 +734,32 @@ async function trashLoad(more, refresh) {
   } catch (e) { if (seq === trash.seq) rows.innerHTML = `<tr><td class="tnote err">${esc(String(e.message || e))}</td></tr>`; }
   $("trashCrumbs").innerHTML = trash.path.map((p, i) => `<button type="button" data-d="${i}" ${i === trash.path.length - 1 ? "disabled" : ""}>${esc(p.name)}</button>`).join(" › ");
 }
+function trashShowLogin(expired, hide) {
+  $("trashLogin").hidden = !!hide; $("trashMain").hidden = !hide; $("trashForget").hidden = !hide;
+  $("trashMore").hidden = !hide; $("trashNote").hidden = !hide;
+  if (hide) return;
+  $("trashLoginWhy").textContent = expired ? "The trash sign-in has expired. Sign in again with your pCloud password."
+    : "pCloud shows the trash only after a sign-in with your pCloud password.";
+  $("trashCodeRow").hidden = true; $("trashCode").value = ""; $("trashPw").value = ""; $("trashLoginErr").textContent = "";
+  $("trashEmail").focus();
+}
+$("trashLogin").onsubmit = async e => {
+  e.preventDefault();
+  const tfa = !$("trashCodeRow").hidden, btn = $("trashLoginBtn");
+  btn.disabled = true; $("trashLoginErr").textContent = "";
+  try {
+    const r = await call("trash-login", tfa ? { code: $("trashCode").value } : { email: $("trashEmail").value, password: $("trashPw").value });
+    $("trashPw").value = "";
+    if (r.tfa) { $("trashCodeRow").hidden = false; $("trashCode").focus(); $("trashLoginErr").textContent = "Enter the code from your authenticator app."; }
+    else trashLoad();
+  } catch (err) { $("trashLoginErr").textContent = String(err.message || err); }
+  btn.disabled = false;
+};
+$("trashForget").onclick = async () => {
+  if (!await confirmBox("Sign out of the trash view?", "The pCloud sign-in used to show the trash is ended and deleted from this PC. Syncing is not affected.", "Sign out")) return;
+  try { await call("trash-logout"); toast("Signed out of the trash view."); } catch (e) { toast(String(e.message || e)); }
+  $("trashDlg").close();
+};
 $("trashRows").onclick = e => { const tr = e.target.closest("tr.dir"); if (!tr) return; const x = trash.items[+tr.dataset.i];
   trash.path.push({ id: x.id, name: x.name }); $("trashFilter").value = ""; trashLoad(); };
 $("trashCrumbs").onclick = e => { const b = e.target.closest("button[data-d]"); if (!b || b.disabled) return;
@@ -723,7 +769,7 @@ $("trashSort").onchange = () => trashLoad();
 $("trashMore").onclick = () => trashLoad(true);
 $("trashRefresh").onclick = () => trashLoad(false, true);
 $("trashClose").onclick = $("trashX").onclick = () => $("trashDlg").close();
-$("viewTrash").onclick = () => { trash.path = [{ id: 0, name: "Trash" }]; $("trashFilter").value = ""; $("trashDlg").showModal(); trashLoad(); };
+$("viewTrash").onclick = () => { trash.path = [{ id: 0, name: "Trash" }]; $("trashFilter").value = ""; trashShowLogin(false, true); $("trashDlg").showModal(); trashLoad(); };
 $("openWeb").onclick = () => act(() => window.pcsOpenWeb("https://my.pcloud.com/"));
 
 async function signIn() {

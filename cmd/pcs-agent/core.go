@@ -152,7 +152,7 @@ func core() int {
 	quitCore := func() { restartCode = exitQuit; stop() }
 	lg := &loginState{}
 	rf := &remoteFolders{}
-	tv := newTrashView()
+	tv := newTrashView(rec)
 	sizes := &remoteSizes{}
 	pipe, err := ipc.AgentPipeName()
 	if err != nil {
@@ -171,10 +171,15 @@ func core() int {
 		"settings-save": func(p json.RawMessage) (any, error) {
 			return settingsSave(p, rec, restartCore)
 		},
-		"login-start":     func(json.RawMessage) (any, error) { return lg.start(cfg, rec, restartCore) },
-		"login-status":    func(json.RawMessage) (any, error) { return lg.status() },
-		"login-cancel":    func(json.RawMessage) (any, error) { return lg.cancel() },
-		"logout":          func(p json.RawMessage) (any, error) { return logout(p, rec, restartCore) },
+		"login-start":  func(json.RawMessage) (any, error) { return lg.start(cfg, rec, restartCore) },
+		"login-status": func(json.RawMessage) (any, error) { return lg.status() },
+		"login-cancel": func(json.RawMessage) (any, error) { return lg.cancel() },
+		"logout": func(p json.RawMessage) (any, error) {
+			if confirmed(p) {
+				tv.logout(ctx) // revoke the trash session before the creds directory is cleared
+			}
+			return logout(p, rec, restartCore)
+		},
 		"approve-deletes": func(p json.RawMessage) (any, error) { return roots.approve(ctx, p) },
 		"policy-report":   func(p json.RawMessage) (any, error) { return roots.policyReport(p) },
 		"pair":            func(p json.RawMessage) (any, error) { return pm.command(p) },
@@ -185,6 +190,8 @@ func core() int {
 		"remote-size":     func(p json.RawMessage) (any, error) { return rf.size(ctx, sizes, p) },
 		"account-usage":   func(json.RawMessage) (any, error) { return rf.accountUsage(ctx, sizes) },
 		"trash-list":      func(p json.RawMessage) (any, error) { return tv.list(ctx, p) },
+		"trash-login":     func(p json.RawMessage) (any, error) { return tv.login(ctx, p) },
+		"trash-logout":    func(json.RawMessage) (any, error) { return tv.logout(ctx) },
 		"update-check": func(json.RawMessage) (any, error) {
 			up.check(ctx, true)
 			return up.status(), nil

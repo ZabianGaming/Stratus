@@ -68,18 +68,31 @@ func TestErrorStringNeverContainsToken(t *testing.T) {
 	}
 }
 
-func TestTrashListIsAReadOnlyGET(t *testing.T) {
+func TestTrashNeedsAPasswordSession(t *testing.T) {
 	f, srv := pcloudfake.New()
 	defer srv.Close()
 	f.Lock(func() {
+		f.UserID, f.Email, f.Password = 42, "me@example.com", "pw"
 		f.Trash = map[uint64][]map[string]any{0: {
 			{"name": "old.txt", "isfolder": false, "fileid": 7, "size": 759, "origparentfolderid": 12,
 				"modified": "Mon, 07 Dec 2026 10:00:00 +0000"},
 			{"name": "Photos", "isfolder": true, "folderid": 99},
 		}}
 	})
-	c := testClient(srv.URL)
-	got, err := c.TrashList(context.Background(), 0)
+	ctx := context.Background()
+	if _, err := testClient(srv.URL).TrashList(ctx, 0); !IsLoginNeeded(err) {
+		t.Fatalf("OAuth token must be refused like the live API: %v", err)
+	}
+	if _, err := SessionLogin(ctx, srv.URL, "me@example.com", "wrong"); !IsLoginNeeded(err) {
+		t.Fatalf("wrong password: %v", err)
+	}
+	s, err := SessionLogin(ctx, srv.URL, "me@example.com", "pw")
+	if err != nil || s.Auth == "" || s.UserID != 42 {
+		t.Fatalf("login: %+v %v", s, err)
+	}
+	c := NewSession(srv.URL, s.Auth)
+	c.MinInterval = 0
+	got, err := c.TrashList(ctx, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +100,37 @@ func TestTrashListIsAReadOnlyGET(t *testing.T) {
 		got.Contents[0].ModifiedTime().Day() != 7 || !got.Contents[1].IsFolder || got.Contents[1].FolderID != 99 {
 		t.Fatalf("got %+v", got)
 	}
-	if _, err := c.TrashList(context.Background(), 5); !IsNotFound(err) {
+	if _, err := c.TrashList(ctx, 5); !IsNotFound(err) {
 		t.Fatalf("missing trash folder: %v", err)
+	}
+	if id, err := c.UserID(ctx); err != nil || id != 42 {
+		t.Fatalf("userinfo: %d %v", id, err)
+	}
+	if err := c.Logout(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.TrashList(ctx, 0); err == nil {
+		t.Fatal("a signed-out session must stop working")
+	}
+}
+
+func TestTwoFactorLogin(t *testing.T) {
+	f, srv := pcloudfake.New()
+	defer srv.Close()
+	f.Lock(func() { f.UserID, f.Email, f.Password, f.TFACode = 42, "me@example.com", "pw", "123456" })
+	ctx := context.Background()
+	_, err := SessionLogin(ctx, srv.URL, "me@example.com", "pw")
+	var tf *ErrTwoFactor
+	if !errors.As(err, &tf) || tf.Token == "" {
+		t.Fatalf("want a two-factor request, got %v", err)
+	}
+	if f.Count("userinfo") != 1 {
+		t.Fatal("the password must be sent once")
+	}
+	if _, err := TFALogin(ctx, srv.URL, tf.Token, "000000"); err == nil {
+		t.Fatal("wrong code accepted")
+	}
+	if s, err := TFALogin(ctx, srv.URL, tf.Token, "123456"); err != nil || s.Auth == "" {
+		t.Fatalf("tfa: %+v %v", s, err)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,9 +12,20 @@ import (
 	"pcloudsync/internal/pcloudapi/pcloudfake"
 )
 
-func TestTrashListPagesFiltersAndCaches(t *testing.T) {
+type memSession struct{ s *trashSession }
+
+func (m *memSession) load() (trashSession, error) {
+	if m.s == nil {
+		return trashSession{}, errTrashLogin
+	}
+	return *m.s, nil
+}
+func (m *memSession) save(s trashSession) error { m.s = &s; return nil }
+func (m *memSession) remove()                   { m.s = nil }
+
+func newTestTrash(t *testing.T) (*pcloudfake.Cloud, *trashView, *memSession, []string) {
 	f, srv := pcloudfake.New()
-	defer srv.Close()
+	t.Cleanup(srv.Close)
 	var root []map[string]any
 	for i := 0; i < 450; i++ {
 		root = append(root, map[string]any{"name": fmt.Sprintf("file%03d.txt", i), "fileid": i + 1, "size": 10,
@@ -21,34 +33,50 @@ func TestTrashListPagesFiltersAndCaches(t *testing.T) {
 	}
 	root = append(root, map[string]any{"name": "Old photos", "isfolder": true, "folderid": 77})
 	f.Lock(func() {
+		f.UserID, f.Email, f.Password = 42, "me@example.com", "pw"
 		f.Trash = map[uint64][]map[string]any{0: root, 77: {{"name": "a.jpg", "fileid": 900, "size": 5}}}
 	})
-	tv := &trashView{client: func() (*pcloudapi.Client, error) {
-		c := pcloudapi.New(srv.URL, "good")
-		c.MinInterval = 0
-		return c, nil
-	}}
-	poll := func(req string) (map[string]any, error) {
-		t.Helper()
-		for i := 0; i < 200; i++ {
-			out, err := tv.list(context.Background(), json.RawMessage(req))
-			if err != nil {
-				return nil, err
-			}
-			b, _ := json.Marshal(out)
-			var m map[string]any
-			json.Unmarshal(b, &m)
-			if m["loading"] != true {
-				return m, nil
-			}
-			time.Sleep(50 * time.Millisecond)
+	mem := &memSession{}
+	var events []string
+	tv := &trashView{store: mem, rec: func(k, d string) { events = append(events, k+": "+d) },
+		account: func() (string, *pcloudapi.Client, error) {
+			c := pcloudapi.New(srv.URL, "good")
+			c.MinInterval = 0
+			return srv.URL, c, nil
+		}}
+	return f, tv, mem, events
+}
+
+func pollTrash(t *testing.T, tv *trashView, req string) (map[string]any, error) {
+	t.Helper()
+	for i := 0; i < 200; i++ {
+		out, err := tv.list(context.Background(), json.RawMessage(req))
+		if err != nil {
+			return nil, err
 		}
-		t.Fatal("trash listing never finished")
-		return nil, nil
+		b, _ := json.Marshal(out)
+		var m map[string]any
+		json.Unmarshal(b, &m)
+		if m["loading"] != true {
+			return m, nil
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("trash listing never finished")
+	return nil, nil
+}
+
+func TestTrashListPagesFiltersAndCaches(t *testing.T) {
+	f, tv, _, _ := newTestTrash(t)
+	if m, _ := pollTrash(t, tv, `{}`); m["needs_login"] != true {
+		t.Fatalf("without a session the dashboard must be asked to sign in: %v", m)
+	}
+	if _, err := tv.login(context.Background(), json.RawMessage(`{"email":"me@example.com","password":"pw"}`)); err != nil {
+		t.Fatal(err)
 	}
 	call := func(req string) map[string]any {
 		t.Helper()
-		m, err := poll(req)
+		m, err := pollTrash(t, tv, req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -63,8 +91,7 @@ func TestTrashListPagesFiltersAndCaches(t *testing.T) {
 	if top := items[0].(map[string]any); top["folder"] != true || top["id"].(float64) != 77 {
 		t.Fatalf("folders come first: %v", top)
 	}
-	last := call(`{"offset":400}`)
-	if n := len(last["items"].([]any)); n != 51 {
+	if n := len(call(`{"offset":400}`)["items"].([]any)); n != 51 {
 		t.Fatalf("last page has %d items", n)
 	}
 	if m := call(`{"filter":"FILE04"}`); m["matches"].(float64) != 10 {
@@ -73,11 +100,91 @@ func TestTrashListPagesFiltersAndCaches(t *testing.T) {
 	if n := f.Count("trash_list"); n != 1 {
 		t.Fatalf("paging and filtering must reuse one listing; trash_list called %d times", n)
 	}
-	sub := call(`{"folder":77}`)
-	if sub["files"].(float64) != 1 {
+	if sub := call(`{"folder":77}`); sub["files"].(float64) != 1 {
 		t.Fatalf("subfolder: %v", sub)
 	}
-	if _, err := poll(`{"folder":5}`); err == nil {
+	if _, err := pollTrash(t, tv, `{"folder":5}`); err == nil {
 		t.Fatal("a folder that left the trash must report an error")
+	}
+}
+
+func TestTrashLoginChecksAccountAndSignsOut(t *testing.T) {
+	ctx := context.Background()
+	f, tv, mem, _ := newTestTrash(t)
+	if _, err := tv.login(ctx, json.RawMessage(`{"email":"me@example.com","password":"bad"}`)); err == nil ||
+		!strings.Contains(err.Error(), "wrong email or password") {
+		t.Fatalf("wrong password: %v", err)
+	}
+	if _, err := tv.login(ctx, json.RawMessage(`{"email":"me@example.com","password":"pw"}`)); err == nil ||
+		!strings.Contains(err.Error(), "wait") {
+		t.Fatalf("logins must be spaced out: %v", err)
+	}
+	tv.lastTry = time.Time{}
+	if _, err := tv.login(ctx, json.RawMessage(`{"email":"me@example.com","password":"pw"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if mem.s == nil || mem.s.UserID != 42 || mem.s.Auth == "" {
+		t.Fatalf("session not stored: %+v", mem.s)
+	}
+	// Expired elsewhere: the next listing asks to sign in again and forgets it.
+	f.Lock(func() { f.Sessions = map[string]bool{} })
+	if m, err := pollTrash(t, tv, `{}`); err != nil || m["needs_login"] != true || m["expired"] != true {
+		t.Fatalf("expired session: %v %v", m, err)
+	}
+	if mem.s != nil {
+		t.Fatal("an expired session must be deleted")
+	}
+	tv.lastTry = time.Time{}
+	tv.login(ctx, json.RawMessage(`{"email":"me@example.com","password":"pw"}`))
+	if _, err := tv.logout(ctx); err != nil || mem.s != nil {
+		t.Fatalf("logout: %v %+v", err, mem.s)
+	}
+	live := -1
+	f.Lock(func() { live = len(f.Sessions) })
+	if live != 0 {
+		t.Fatal("logout must revoke the session on pCloud")
+	}
+}
+
+func TestTrashLoginRefusesAnotherAccount(t *testing.T) {
+	ctx := context.Background()
+	f, tv, mem, _ := newTestTrash(t)
+	orig := tv.account
+	f.Lock(func() { f.UserID = 99 }) // the password belongs to account 99
+	// A second fake is the synced account (42).
+	f2, srv2 := pcloudfake.New()
+	defer srv2.Close()
+	f2.Lock(func() { f2.UserID = 42 })
+	tv.account = func() (string, *pcloudapi.Client, error) {
+		b, _, _ := orig()
+		c := pcloudapi.New(srv2.URL, "good")
+		c.MinInterval = 0
+		return b, c, nil
+	}
+	if _, err := tv.login(ctx, json.RawMessage(`{"email":"me@example.com","password":"pw"}`)); err == nil ||
+		!strings.Contains(err.Error(), "different pCloud account") {
+		t.Fatalf("another account: %v", err)
+	}
+	n := -1
+	f.Lock(func() { n = len(f.Sessions) })
+	if mem.s != nil || n != 0 {
+		t.Fatalf("the other account's session must be revoked and not stored (stored=%v live=%d)", mem.s != nil, n)
+	}
+}
+
+func TestTrashTwoFactorLogin(t *testing.T) {
+	ctx := context.Background()
+	f, tv, mem, _ := newTestTrash(t)
+	f.Lock(func() { f.TFACode = "123456" })
+	out, err := tv.login(ctx, json.RawMessage(`{"email":"me@example.com","password":"pw"}`))
+	if err != nil || out.(map[string]any)["tfa"] != true {
+		t.Fatalf("want a code request: %v %v", out, err)
+	}
+	tv.lastTry = time.Time{}
+	if _, err := tv.login(ctx, json.RawMessage(`{"code":"123456"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if mem.s == nil || f.Count("userinfo") != 2 { // one password login, one account check
+		t.Fatalf("stored=%v userinfo calls=%d", mem.s != nil, f.Count("userinfo"))
 	}
 }

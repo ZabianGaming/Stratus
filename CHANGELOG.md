@@ -76,6 +76,10 @@ try it on a small or test folder first.
 - **View trash (ADR-0017).** Settings → pCloud account → **View trash** lists what is in
   your pCloud trash, even when it is too big for pCloud's website: search by name, sort, open
   deleted folders, and show more 200 at a time. View only; nothing is restored or deleted.
+  pCloud shows the trash only to a password sign-in, so the first time you enter your pCloud
+  email and password (and a two-factor code if you use one). The password is not saved; the
+  resulting sign-in is kept encrypted on this PC, only for the trash, until you choose **Sign
+  out of trash view** or sign out of Stratus.
 - Settings: Updates first, then the pCloud account, then Troubleshooting; the explanatory
   paragraphs and the Disk space card are gone (the 20 GB rule still applies).
 - **Disk space looks after itself.** Full mirrors and folder pairs stop downloading when

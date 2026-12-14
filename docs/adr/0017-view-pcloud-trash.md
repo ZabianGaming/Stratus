@@ -1,6 +1,7 @@
 # ADR-0017: View the pCloud trash (read only)
 
-Status: **Accepted 2026-12-14 (owner request); implementation on branch `syncs-list`.**
+Status: **Accepted 2026-12-14 (owner request; password sign-in chosen by the owner after the
+live finding below); implementation on branch `syncs-list`.**
 
 ## Context
 The owner's pCloud trash holds too many files for pCloud's website to show, and the official
@@ -9,41 +10,83 @@ has `trash_list` (one Trash folder with its contents; the Trash root is folder 0
 `trash_restorepath`, `trash_restore` and `trash_clear`. rclone (v1.76.1) only exposes
 `trash_clear` (`rclone cleanup`), so it cannot list the trash.
 
-## Decision
-- **EXTEND** `internal/pcloudapi` with `TrashList` (GET `trash_list`, paced like every other
-  call, token only in the Authorization header). Nothing calls restore or clear.
-- Agent method `trash-list` (allow-listed for the dashboard): fetches one Trash folder in
-  the background (the IPC reply limit is 30 s and pCloud has no paging for `trash_list`),
-  caches it for 5 minutes, and returns it in pages of at most 200 entries, filtered by name and
-  sorted by name, last modified or size. The dashboard polls while `{"loading":true}`. One
-  fetch runs at a time, at least 2 s apart, so clicking cannot turn into burst traffic.
-- Settings → pCloud account → **View trash** opens a dialog: totals for the folder, a name
-  search, sort, folders that open in place with a breadcrumb, **Show more**, and a note that
-  the view is read only. The listing shows the item's last-modified time; `trash_list` reports
-  no deletion time.
-- It uses the signed-in remote's token (`remote` in settings). The trash belongs to the whole
-  account, so this view is not limited to any sync folder.
+## Live finding (2026-12-14, owner-approved read-only calls on the real account)
+- `trash_list` refuses the OAuth token Stratus syncs with: result 1000 "Log in required",
+  whether the token is sent as a Bearer header or as `access_token` in a POST body. The same
+  token lists folders fine. rclone documents the same limit for `cleanup` (needs a username and
+  password).
+- `listfolder` with `showdeleted=1` does accept the OAuth token and marks deleted items, but
+  only those directly inside folders that still exist; it cannot be combined with
+  `recursive=1` (1101 "Invalid request"), and a deleted folder cannot be listed (2005). So it
+  cannot show the whole trash.
+- pCloud reads parameters from a POST form body (checked with `listfolder`), so a session
+  token never has to appear in a URL.
+- `userinfo` with the OAuth token returns the account id (used for the account check below).
+
+## Decision (owner choice: password sign-in)
+- **EXTEND** `internal/pcloudapi`:
+  - `SessionLogin` (`userinfo` with `getauth=1`, `logout=1`, email and password in a POST
+    body), `TFALogin` (`tfa_login`, when pCloud answers 2297 with a login token), `Logout`,
+    `UserID`, and `NewSession`, a client that sends the session as `auth` in a POST body.
+  - `TrashList` (`trash_list`, one Trash folder). Nothing calls restore or clear.
+- Agent methods (allow-listed for the dashboard):
+  - `trash-login`: the password is used for that one request and never stored or logged. The
+    password is sent once; a two-factor request is answered with `{code}` within 5 minutes.
+    Logins are at least 5 s apart and never retried (failed logins count against pCloud's
+    limit; 4000 is reported as "try again later").
+  - The new session must belong to the synced account (`userid` equal to the OAuth token's);
+    otherwise it is revoked at once and not stored.
+  - The session token is DPAPI-protected (CurrentUser) in the private `creds` directory
+    (`trash-session`), which the diagnostics bundle skips. It is used only for `trash_list`.
+  - `trash-logout` (the dialog's **Sign out of trash view**) deletes it locally first, then
+    revokes it on pCloud. Stratus's own **Sign out** revokes it too, before the creds
+    directory is cleared. A session that pCloud rejects (1000/2000) is deleted and the dialog
+    asks to sign in again.
+  - `trash-list`: fetches one Trash folder in the background (an IPC call may last 30 s;
+    pCloud has no paging), caches it for 5 minutes, and returns pages of at most 200
+    entries, filtered by name and sorted by name, last modified or size. The dashboard polls
+    while `{"loading":true}`. One fetch at a time, at least 2 s apart.
+- Settings → pCloud account → **View trash**: sign-in form when needed (email, password, and
+  a code field only when pCloud asks), then totals, name search, sort, folders that open in
+  place with a breadcrumb, **Show more**, and a note that the view is read only. Dates are
+  last-modified times; `trash_list` reports no deletion time.
+
+## Security trade-off
+A pCloud session token has full access to the account (pCloud has no read-only or trash-only
+scope) and lasts until it is signed out or expires. Mitigations: never in a URL, log, journal
+or diagnostics; encrypted to this Windows user; used for one read-only method; revocable from
+the dialog and by Stratus's Sign out; the password itself is never kept.
 
 ## Alternatives considered
 - rclone: no trash listing for pCloud.
 - Recursive `trash_list`: one call, but a whole huge trash at once; per-folder listing keeps
   memory and reply size down.
 - Restore buttons now: writes to the account; deferred until the owner asks (below).
+- `listfolder showdeleted=1` without a password: partial (see live finding); offered to the
+  owner and declined.
+- Keep the session only in memory (password every time): more prompts; offered and declined.
 
 ## Failure behavior and rollback
-- Not signed in: the button is disabled; the agent answers "sign in to pCloud first".
+- Not signed in to Stratus: the button is disabled; the agent answers "sign in to pCloud first".
+- Wrong password, wrong code, too many attempts: shown under the form; nothing is retried.
 - A pCloud error is shown in the dialog; a folder that left the trash meanwhile says so.
   Nothing is retried automatically.
 - Memory: a very large Trash folder is held only while fresh (5 minutes) and dropped after.
 - Rollback: remove the button and the method; nothing is stored.
 
 ## Testing
-- `internal/pcloudapi`: `TestTrashListIsAReadOnlyGET` (fake server; GET only, fields parsed,
-  missing folder is a not-found error).
+- The fake pCloud (`pcloudfake`) mirrors the live finding: `trash_list` refuses the OAuth
+  token, accepts only a session in a POST body, rejects secrets in URLs, and supports
+  two-factor sign-in, expiry and logout.
+- `internal/pcloudapi`: `TestTrashNeedsAPasswordSession`, `TestTwoFactorLogin` (password
+  sent once).
 - `cmd/pcs-agent`: `TestTrashListPagesFiltersAndCaches` (450 items: folders first, pages of
-  200, filtering, one `trash_list` call for all of it, subfolders, a missing folder errors).
-- Not yet run against the live account: listing the trash reads the whole account's trash,
-  outside `/pCloud Sync Test`, so the first real listing is the owner's own click.
+  200, filtering, one `trash_list` call, subfolders, missing folder),
+  `TestTrashLoginChecksAccountAndSignsOut` (wrong password, spacing, expiry, revoke on sign
+  out), `TestTrashLoginRefusesAnotherAccount`, `TestTrashTwoFactorLogin`.
+- Live: the probes above. Password sign-in itself is first exercised by the owner (Stratus
+  does not hold the password); two-factor is implemented to pCloud's documented flow and
+  unverified live.
 
 ## Open
 - Restore (`trash_restore`, optionally to a chosen folder) and showing each item's original
