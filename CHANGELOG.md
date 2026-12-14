@@ -76,8 +76,10 @@ try it on a small or test folder first.
 - **View trash (ADR-0017).** Settings → pCloud account → **View trash** lists what is in
   your pCloud trash, even when it is too big for pCloud's website: search by name, sort, open
   deleted folders, and show more 200 at a time. View only; nothing is restored or deleted.
-  pCloud shows the trash only to a password sign-in, so the first time you enter your pCloud
-  email and password (and a verification or two-factor code if pCloud asks for one). The password is not saved; the
+  pCloud shows the trash only after a fresh sign-in: **Sign in on pCloud's website** opens
+  pCloud's own sign-in page in a window (any sign-in pCloud offers works, including Sign in
+  with Apple) and closes it once you are in; signing in with your pCloud email and password
+  in the dialog also works. The password is not saved; the
   resulting sign-in is kept encrypted on this PC, only for the trash, until you choose **Sign
   out of trash view** or sign out of Stratus.
 - Settings: Updates first, then the pCloud account, then Troubleshooting; the explanatory

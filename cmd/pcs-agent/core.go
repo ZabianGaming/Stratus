@@ -192,6 +192,7 @@ func core() int {
 		"trash-list":      func(p json.RawMessage) (any, error) { return tv.list(ctx, p) },
 		"trash-login":     func(p json.RawMessage) (any, error) { return tv.login(ctx, p) },
 		"trash-logout":    func(json.RawMessage) (any, error) { return tv.logout(ctx) },
+		"trash-weblogin":  func(p json.RawMessage) (any, error) { return tv.webLogin(ctx, p) },
 		"update-check": func(json.RawMessage) (any, error) {
 			up.check(ctx, true)
 			return up.status(), nil

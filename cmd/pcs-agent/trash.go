@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -400,4 +401,59 @@ func (t *trashView) logout(ctx context.Context) (any, error) {
 func (t *trashView) signedIn() bool {
 	_, err := t.store.load()
 	return err == nil
+}
+
+var sessionShape = regexp.MustCompile(`^[A-Za-z0-9]{20,64}$`)
+
+// webLogin takes the session of a sign-in on pCloud's website (the "pcauth"
+// cookie, passed on by pcs-tray's sign-in window). It is kept only if pCloud
+// confirms it and it belongs to the synced account. Malformed values are
+// refused without contacting pCloud; attempts are spaced like password logins.
+func (t *trashView) webLogin(ctx context.Context, p json.RawMessage) (any, error) {
+	var req struct {
+		Auth string `json:"auth"`
+	}
+	if err := json.Unmarshal(p, &req); err != nil {
+		return nil, err
+	}
+	if !sessionShape.MatchString(req.Auth) {
+		return nil, errors.New("that is not a pCloud sign-in")
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.init()
+	if time.Since(t.lastTry) < trashLoginGap {
+		return nil, errors.New("wait a few seconds before trying again")
+	}
+	t.lastTry = time.Now()
+	base, oauth, err := t.account()
+	if err != nil {
+		return nil, err
+	}
+	lctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	sess := pcloudapi.NewSession(base, req.Auth)
+	sess.MinInterval = 0
+	got, err := sess.UserID(lctx)
+	if err != nil {
+		if pcloudapi.IsLoginNeeded(err) {
+			return nil, errors.New("pCloud did not accept that sign-in")
+		}
+		return nil, err
+	}
+	want, err := oauth.UserID(lctx)
+	if err != nil {
+		return nil, err
+	}
+	if want == 0 || got != want {
+		// Not the synced account. Leave that website session alone (it is the
+		// owner's, not ours to end); just do not keep it.
+		return nil, errors.New("that is a different pCloud account from the one Stratus syncs; sign in with the same account")
+	}
+	if err := t.store.save(trashSession{Base: base, Auth: req.Auth, UserID: got}); err != nil {
+		return nil, err
+	}
+	t.cache, t.failed, t.tfa = map[uint64]cachedTrash{}, map[uint64]error{}, nil
+	t.rec("trash-login", "signed in on pCloud's website to view the trash")
+	return map[string]any{"ok": true}, nil
 }

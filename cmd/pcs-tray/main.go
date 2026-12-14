@@ -5,6 +5,7 @@
 //
 //	pcs-tray              tray icon (started at sign-in)
 //	pcs-tray window [tab] dashboard window (started by the tray; own process)
+//	pcs-tray weblogin     pCloud website sign-in for the trash view (own process)
 package main
 
 import (
@@ -20,8 +21,11 @@ func main() {
 		}
 		os.Exit(runWindow(tab))
 	}
+	if len(os.Args) == 2 && os.Args[1] == "weblogin" {
+		os.Exit(runWebLogin())
+	}
 	if len(os.Args) >= 2 {
-		fmt.Fprintln(os.Stderr, "usage: pcs-tray [window [tab]]")
+		fmt.Fprintln(os.Stderr, "usage: pcs-tray [window [tab] | weblogin]")
 		os.Exit(2)
 	}
 	os.Exit(runTray())

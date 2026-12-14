@@ -58,6 +58,29 @@ has `trash_list` (one Trash folder with its contents; the Trash root is folder 0
   place with a breadcrumb, **Show more**, and a note that the view is read only. Dates are
   last-modified times; `trash_list` reports no deletion time.
 
+## Website sign-in (owner request, 2026-12-14)
+The owner has no access to the account's email, so pCloud's verification code (1022) cannot
+be answered; on pCloud's website the owner passes that step with Sign in with Apple, which
+pCloud's API offers no equivalent for. So the trash dialog's main option is **Sign in on
+pCloud's website** (the password form stays as a fallback):
+- `pcs-tray weblogin` is its own process and window with a fresh, separate WebView2 profile
+  (`webview-login`, deleted at start and after closing), showing https://my.pcloud.com/. It
+  has one binding, `pcsWebAuth`, and none of the dashboard's.
+- pCloud's website keeps its session in the `pcauth` cookie, set by its own script (seen in
+  its public `common.js`: `setcookie("pcauth", e.userinfo.auth, 365)`, and
+  `userinfo {auth: rcookie("pcauth")}`), so a script on pcloud.com pages can read it. The
+  window's script checks for it once a second on pcloud.com pages only and passes it on.
+- Only values shaped like a session token (20–64 letters and digits) are passed on, at most
+  3 per window. The agent's `trash-weblogin` checks the shape again, asks pCloud whose session
+  it is (`userinfo` with `auth` in a POST body), and keeps it only for the synced account. A
+  session of another account is not kept and not ended (it is the owner's website session).
+- Then the window deletes the website's copy of the cookie and closes; the dialog notices the
+  stored sign-in and loads the trash.
+- Unofficial: this relies on how pCloud's website stores its sign-in. If pCloud changes it,
+  the window simply never closes by itself; syncing is unaffected.
+- Checked: the window loads pCloud's sign-in page with the Apple option (no sign-in done).
+  The sign-in itself is first exercised by the owner.
+
 ## Security trade-off
 A pCloud session token has full access to the account (pCloud has no read-only or trash-only
 scope) and lasts until it is signed out or expires. Mitigations: never in a URL, log, journal
@@ -90,7 +113,10 @@ the dialog and by Stratus's Sign out; the password itself is never kept.
 - `cmd/pcs-agent`: `TestTrashListPagesFiltersAndCaches` (450 items: folders first, pages of
   200, filtering, one `trash_list` call, subfolders, missing folder),
   `TestTrashLoginChecksAccountAndSignsOut` (wrong password, spacing, expiry, revoke on sign
-  out), `TestTrashLoginRefusesAnotherAccount`, `TestTrashTwoFactorLogin`.
+  out), `TestTrashLoginRefusesAnotherAccount`, `TestTrashTwoFactorLogin`,
+  `TestTrashVerificationCodeLogin`, `TestTrashWebLogin` (malformed values never reach
+  pCloud, unknown session refused, website session kept and lists),
+  `TestTrashWebLoginRefusesAnotherAccount`; `cmd/pcs-tray`: `TestWebAuthShape`.
 - Live: the probes above. Password sign-in itself is first exercised by the owner (Stratus
   does not hold the password); two-factor is implemented to pCloud's documented flow and
   unverified live.

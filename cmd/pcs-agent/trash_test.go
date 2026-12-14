@@ -205,3 +205,53 @@ func TestTrashVerificationCodeLogin(t *testing.T) {
 		t.Fatal("session not stored")
 	}
 }
+
+func TestTrashWebLogin(t *testing.T) {
+	ctx := context.Background()
+	f, tv, mem, _ := newTestTrash(t)
+	// Malformed values never reach pCloud.
+	if _, err := tv.webLogin(ctx, json.RawMessage(`{"auth":"x y"}`)); err == nil || f.Count("userinfo") != 0 {
+		t.Fatalf("malformed: %v (userinfo calls %d)", err, f.Count("userinfo"))
+	}
+	// A well-formed value pCloud does not know is refused and not stored.
+	if _, err := tv.webLogin(ctx, json.RawMessage(`{"auth":"AAAAAAAAAAAAAAAAAAAAAAAAAAAA"}`)); err == nil || mem.s != nil {
+		t.Fatalf("unknown session: %v stored=%v", err, mem.s != nil)
+	}
+	tv.lastTry = time.Time{}
+	// A website session of the synced account is kept.
+	f.Lock(func() { f.Sessions = map[string]bool{"WebSession0123456789abcdef": true} })
+	if _, err := tv.webLogin(ctx, json.RawMessage(`{"auth":"WebSession0123456789abcdef"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if mem.s == nil || mem.s.Auth != "WebSession0123456789abcdef" || mem.s.UserID != 42 {
+		t.Fatalf("stored %+v", mem.s)
+	}
+	if m, err := pollTrash(t, tv, `{}`); err != nil || m["files"].(float64) != 450 {
+		t.Fatalf("listing with the website session: %v %v", m, err)
+	}
+}
+
+func TestTrashWebLoginRefusesAnotherAccount(t *testing.T) {
+	ctx := context.Background()
+	f, tv, mem, _ := newTestTrash(t)
+	f.Lock(func() { f.UserID = 99; f.Sessions = map[string]bool{"OtherAccount0123456789ab": true} })
+	f2, srv2 := pcloudfake.New()
+	defer srv2.Close()
+	f2.Lock(func() { f2.UserID = 42 })
+	orig := tv.account
+	tv.account = func() (string, *pcloudapi.Client, error) {
+		b, _, _ := orig()
+		c := pcloudapi.New(srv2.URL, "good")
+		c.MinInterval = 0
+		return b, c, nil
+	}
+	if _, err := tv.webLogin(ctx, json.RawMessage(`{"auth":"OtherAccount0123456789ab"}`)); err == nil ||
+		!strings.Contains(err.Error(), "different pCloud account") || mem.s != nil {
+		t.Fatalf("another account: %v stored=%v", err, mem.s != nil)
+	}
+	live := false
+	f.Lock(func() { live = f.Sessions["OtherAccount0123456789ab"] })
+	if !live {
+		t.Fatal("the other account's website session must not be ended by Stratus")
+	}
+}

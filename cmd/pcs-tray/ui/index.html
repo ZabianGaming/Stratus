@@ -119,6 +119,7 @@ label.field { display: block; margin: 10px 0 4px; font-weight: 600; }
 #trashDlg .tlogin label { display: grid; gap: 4px; font-size: 14px; }
 #trashDlg .tlogin input { width: 100%; }
 #trashDlg .tlogin .err { color: var(--bad); }
+#trashDlg .tlogin .tor { margin: 8px 0 0; padding-top: 12px; border-top: 1px solid var(--border); font-size: 14px; }
 #trashDlg .actions { justify-content: space-between; align-items: center; padding: 12px 16px; margin: 12px 0 0; border-top: 1px solid var(--border); }
 #trashDlg .actions > span:last-child { margin-left: auto; }
 .pick { display: flex; gap: 8px; align-items: center; }
@@ -284,14 +285,17 @@ table.log td.d { white-space: normal; width: 100%; color: var(--muted); }
 <dialog id="trashDlg" aria-labelledby="trashDlgTitle">
   <div class="dhead"><h3 id="trashDlgTitle">pCloud trash</h3><button class="iconbtn" type="button" id="trashX" aria-label="Close">✕</button></div>
   <form class="tlogin" id="trashLogin" hidden>
-    <p id="trashLoginWhy">pCloud shows the trash only after a sign-in with your pCloud password.</p>
+    <p id="trashLoginWhy">pCloud shows the trash only after you sign in to pCloud again.</p>
+    <div><button class="btn primary" type="button" id="trashWeb">Sign in on pCloud's website</button></div>
+    <p class="help" id="trashWebHelp">Opens pCloud's sign-in page in a window. Every way pCloud offers works there, including Sign in with Apple. The window closes by itself once you are in.</p>
+    <h4 class="tor">Or sign in with your pCloud password</h4>
     <label>Email<input type="email" id="trashEmail" autocomplete="username" required></label>
     <label>Password<input type="password" id="trashPw" autocomplete="current-password" required></label>
     <label id="trashVerifyRow" hidden>Verification code<input type="text" id="trashVerify" autocomplete="one-time-code"></label>
     <label id="trashCodeRow" hidden>Two-factor code<input type="text" id="trashCode" inputmode="numeric" autocomplete="one-time-code"></label>
     <p class="help">Your password goes only to pCloud and is not saved. Stratus keeps the resulting pCloud sign-in encrypted on this PC and uses it only to show the trash.</p>
     <p class="err" id="trashLoginErr"></p>
-    <div><button class="btn primary" type="submit" id="trashLoginBtn">Sign in</button></div>
+    <div><button class="btn" type="submit" id="trashLoginBtn">Sign in</button></div>
   </form>
   <div id="trashMain">
   <div class="tools"><input type="search" id="trashFilter" placeholder="Search names in this folder" aria-label="Search names in this folder">
@@ -739,10 +743,11 @@ function trashShowLogin(expired, hide) {
   $("trashLogin").hidden = !!hide; $("trashMain").hidden = !hide; $("trashForget").hidden = !hide;
   $("trashMore").hidden = !hide; $("trashNote").hidden = !hide;
   if (hide) return;
-  $("trashLoginWhy").textContent = expired ? "The trash sign-in has expired. Sign in again with your pCloud password."
-    : "pCloud shows the trash only after a sign-in with your pCloud password.";
+  $("trashLoginWhy").textContent = expired ? "The trash sign-in has expired. Sign in to pCloud again."
+    : "pCloud shows the trash only after you sign in to pCloud again.";
+  $("trashWeb").hidden = $("trashWebHelp").hidden = typeof window.pcsWebLogin !== "function";
   $("trashCodeRow").hidden = $("trashVerifyRow").hidden = true; $("trashCode").value = $("trashVerify").value = ""; $("trashPw").value = ""; $("trashLoginErr").textContent = "";
-  $("trashEmail").focus();
+  ($("trashWeb").hidden ? $("trashEmail") : $("trashWeb")).focus();
 }
 $("trashLogin").onsubmit = async e => {
   e.preventDefault();
@@ -761,6 +766,17 @@ $("trashLogin").onsubmit = async e => {
     else trashLoad();
   } catch (err) { $("trashLoginErr").textContent = String(err.message || err); }
   btn.disabled = false;
+};
+// Website sign-in: pcs-tray opens pCloud's site in its own window and hands the
+// session to the agent; this dialog waits for the agent to have it.
+$("trashWeb").onclick = async () => {
+  try { await window.pcsWebLogin(); } catch (e) { $("trashLoginErr").textContent = String(e.message || e); return; }
+  $("trashLoginErr").textContent = "Finish signing in in the pCloud window. This updates by itself.";
+  const seq = trash.seq = (trash.seq || 0) + 1;
+  for (let i = 0; i < 600 && seq === trash.seq && $("trashDlg").open && !$("trashLogin").hidden; i++) {
+    await new Promise(ok => setTimeout(ok, 2000));
+    try { const r = await call("trash-list", { folder: 0 }); if (!r.needs_login) { trashLoad(); return; } } catch { }
+  }
 };
 $("trashForget").onclick = async () => {
   if (!await confirmBox("Sign out of the trash view?", "The pCloud sign-in used to show the trash is ended and deleted from this PC. Syncing is not affected.", "Sign out")) return;
