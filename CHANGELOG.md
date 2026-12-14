@@ -75,7 +75,7 @@ try it on a small or test folder first.
   one line per event.
 - **View trash (ADR-0017).** Settings → pCloud account → **View trash** lists what is in
   your pCloud trash, even when it is too big for pCloud's website: search by name, sort, open
-  deleted folders, and load more as you scroll. View only; nothing is restored or deleted.
+  deleted folders, and show more 200 at a time. View only; nothing is restored or deleted.
 - Settings: Updates first, then the pCloud account, then Troubleshooting; the explanatory
   paragraphs and the Disk space card are gone (the 20 GB rule still applies).
 - **Disk space looks after itself.** Full mirrors and folder pairs stop downloading when
