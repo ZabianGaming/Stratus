@@ -65,7 +65,9 @@ try it on a small or test folder first.
 - **Quit Stratus (ADR-0015).** The tray's Quit now stops syncing and closes Stratus, instead
   of closing only the icon. Stratus starts again at the next sign-in or when you open it.
 - **pCloud folder dialog.** Choose… opens a "Choose pCloud folder" dialog with a folder tree
-  and **Create New Folder**, instead of a list inside the wizard.
+  and **Create New Folder**, instead of a list inside the wizard. The required marker-file
+  checkbox is gone: saving the new Cloud Files folder creates the marker, and the Review step
+  says so.
 - **First syncs start by themselves.** A new full mirror or folder pair compares both sides
   and starts its first sync on its own when that can only add files. If anything needs a
   decision (the same file differs on this PC and in pCloud, a file can't be read, or a

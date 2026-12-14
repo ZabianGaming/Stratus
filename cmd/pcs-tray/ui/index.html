@@ -556,7 +556,7 @@ async function signIn() {
 // Setup wizard. It only edits settings; a first sync with anything to decide waits for approval (ADR-0015).
 const wiz = {
   step: 0, inv: null, current: {}, choice: null,
-  reset() { this.step = 0; this.choice = { mode: "", folder: "", letter: "L", cloud: "", mark: false, folderAuto: true }; },
+  reset() { this.step = 0; this.choice = { mode: "", folder: "", letter: "L", cloud: "", folderAuto: true }; },
   // e.g. D:\pCloud Photos for /Photos; never a folder another sync already uses.
   defaultFolder() {
     const leaf = this.choice.cloud ? this.choice.cloud.split("/").pop() : "";
@@ -609,14 +609,12 @@ const wiz = {
       body.innerHTML = `<h3>Location</h3>
         <label class="field" for="wizCloud">Folder in pCloud</label><p class="help">Only this folder and what's inside it syncs. Start with a test folder before choosing your whole account.</p>
         <div class="pick"><input type="text" id="wizCloud" value="${esc(cloudLabel)}" readonly><button class="btn" id="wizCloudBrowse" type="button">Choose…</button></div>
-        ${this.choice.mode === "mirror" ? "" : `<label class="radio"><input type="checkbox" id="wizMark" ${this.choice.mark ? "checked" : ""}><span><b>Create the marker file <span class="mono">.pcs-root</span> in this pCloud folder</b><span class="muted">An empty file that proves this is the right folder before anything syncs. If the folder ever goes missing or is swapped, syncing stops instead of deleting. Required.</span></span></label>`}
         <label class="field" for="wizFolder">Folder on this PC</label><p class="help">A new, empty folder is safest. Never use the official app's P: drive or your existing backup folder.</p>
         <div class="pick"><input type="text" id="wizFolder" value="${esc(this.choice.folder)}"><button class="btn" id="wizBrowse" type="button">Browse…</button></div>
         <label class="field" for="wizLetter">Drive letter (optional)</label><p class="help">A shortcut: the same folder also appears in This PC as its own drive, like <span class="mono">${esc(this.choice.letter || "L")}:</span>. Nothing extra is downloaded or stored, and removing the letter never touches your files. P is reserved for the official app.</p>
         <select id="wizLetter"><option value="" ${this.choice.letter ? "" : "selected"}>No drive letter</option>${free.map(l => `<option value="${l}" ${l === this.choice.letter ? "selected" : ""}>${l}:</option>`).join("")}</select>`;
       $("wizFolder").oninput = e => { this.choice.folder = e.target.value; this.choice.folderAuto = false; }; $("wizLetter").onchange = e => this.choice.letter = e.target.value;
       $("wizBrowse").disabled = typeof window.pcsPickFolder !== "function";
-      if ($("wizMark")) $("wizMark").onchange = e => this.choice.mark = e.target.checked;
       $("wizCloudBrowse").onclick = async () => {
         const path = await cloudPicker(this.choice.cloud);
         if (path === null) return;
@@ -634,7 +632,7 @@ const wiz = {
       const next = this.build(); const chk = await call("settings-check", next);
       body.innerHTML = `<h3>Review</h3><p>${this.choice.mode === "mirror" ? `Full mirror of ${this.choice.cloud ? `<span class="mono">/${esc(this.choice.cloud)}</span>` : "your whole pCloud account"} in <span class="mono">${esc(this.choice.folder)}</span>, ${this.choice.letter ? `drive ${esc(this.choice.letter)}:` : "no drive letter"}.` : `${this.choice.mode === "hybrid" ? "Hybrid" : "On-demand"} copy of ${this.choice.cloud ? `<span class="mono">/${esc(this.choice.cloud)}</span>` : "your whole pCloud account"} in <span class="mono">${esc(this.choice.folder)}</span>, ${this.choice.letter ? `drive ${esc(this.choice.letter)}:` : "no drive letter"}.`}</p>
         <p>${this.current?.lease_root_id === undefined ? `This also creates a small hidden folder <span class="mono">/.pcs</span> at the top of your pCloud account so your PCs take turns writing to pCloud. It holds no files.` : `Your PCs take turns writing to pCloud using the existing hidden <span class="mono">/.pcs</span> folder.`}</p>
-        <p class="help">Your other syncs keep running. After saving, ${this.choice.mode === "mirror" ? "Stratus compares both sides and starts the first sync by itself. If anything needs a decision, it waits for you on the Syncs page." : `the marker file is created in pCloud and the folder appears in Explorer within a minute.`}</p>
+        <p class="help">Your other syncs keep running. After saving, ${this.choice.mode === "mirror" ? "Stratus compares both sides and starts the first sync by itself. If anything needs a decision, it waits for you on the Syncs page." : `Stratus adds an empty marker file, <span class="mono">.pcs-root</span>, to the pCloud folder and the folder appears in Explorer within a minute. The marker lets Stratus tell this is the right folder: if the folder in pCloud ever goes missing or is replaced, syncing stops instead of deleting anything.`}</p>
         ${chk.ok ? `<p class="s-ok">Ready to add.</p>` : `<p class="err">This sync can't be added yet:</p><ul class="reasons err">${checkProblems(chk).map(m => `<li>${esc(m)}</li>`).join("")}</ul>`}`;
       this.lastCheck = chk;
     }
@@ -660,7 +658,6 @@ const wiz = {
 };
 $("wizBack").onclick = () => { if (wiz.step > 0) { wiz.step--; wiz.render(); } };
 $("wizNext").onclick = async () => {
-  if (wiz.step === 2 && wiz.choice.mode !== "mirror" && !wiz.choice.mark) { toast("Tick the marker file box: the folder will not sync without it."); return; }
   if (wiz.step < 3) { wiz.step++; return wiz.render(); }
   if (!wiz.lastCheck?.ok) { toast("Fix the problems listed above first."); return; }
   act(async () => {

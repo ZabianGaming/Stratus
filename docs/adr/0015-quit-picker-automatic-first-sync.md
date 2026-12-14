@@ -39,6 +39,10 @@ Owner feedback from the first hands-on check of ADR-0014 (2026-12-13):
   agent method `remote-mkdir {parent, name, confirm}`. It only creates a new folder: an
   existing folder of the same name (ignoring case), the agent's own names (`.pcs`,
   `.pcs-*`) and names Windows can't use are refused. It writes nothing else.
+- The wizard no longer has a "Create the marker file" checkbox for Cloud Files folders: it
+  was required, so it only added a click. Saving the new folder (after the Review step, which
+  explains the marker) is the confirmation for `remote-mark`, which still needs
+  `{"confirm":true}` and only ever creates the empty `.pcs-root`.
 
 ### Automatic first sync (folder pairs and the full mirror)
 - A pair that has **never synced on this PC** previews by itself (read-only `rclone
