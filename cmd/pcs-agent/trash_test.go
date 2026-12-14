@@ -34,8 +34,16 @@ func newTestTrash(t *testing.T) (*pcloudfake.Cloud, *trashView, *memSession, []s
 	root = append(root, map[string]any{"name": "Old photos", "isfolder": true, "folderid": 77})
 	f.Lock(func() {
 		f.UserID, f.Email, f.Password = 42, "me@example.com", "pw"
-		f.Trash = map[uint64][]map[string]any{0: root, 77: {{"name": "a.jpg", "fileid": 900, "size": 5}}}
+		// The Trash root is too big for pCloud to list (live finding), so
+		// deleted items are found where they were: in live folders.
+		f.Trash = map[uint64][]map[string]any{77: {{"name": "a.jpg", "fileid": 900, "size": 5}}}
+		f.Deleted = map[uint64][]map[string]any{0: root}
 	})
+	setup := pcloudapi.New(srv.URL, "good")
+	setup.MinInterval = 0
+	if _, err := setup.CreateFolder(context.Background(), 0, "Documents"); err != nil {
+		t.Fatal(err)
+	}
 	mem := &memSession{}
 	var events []string
 	tv := &trashView{store: mem, rec: func(k, d string) { events = append(events, k+": "+d) },
@@ -84,24 +92,31 @@ func TestTrashListPagesFiltersAndCaches(t *testing.T) {
 	}
 	first := call(`{}`)
 	items := first["items"].([]any)
-	if len(items) != trashPageMax || first["matches"].(float64) != 451 || first["files"].(float64) != 450 ||
-		first["folders"].(float64) != 1 || first["bytes"].(float64) != 4500 {
+	if len(items) != trashPageMax || first["matches"].(float64) != 452 || first["files"].(float64) != 450 ||
+		first["folders"].(float64) != 1 || first["live"].(float64) != 1 || first["bytes"].(float64) != 4500 {
 		t.Fatalf("first page: %d items, %v", len(items), first)
 	}
-	if top := items[0].(map[string]any); top["folder"] != true || top["id"].(float64) != 77 {
-		t.Fatalf("folders come first: %v", top)
+	if top := items[0].(map[string]any); top["folder"] != true || top["deleted"] != true || top["id"].(float64) != 77 {
+		t.Fatalf("deleted folders come first: %v", top)
 	}
-	if n := len(call(`{"offset":400}`)["items"].([]any)); n != 51 {
+	lastPage := call(`{"offset":400}`)["items"].([]any)
+	if n := len(lastPage); n != 52 {
 		t.Fatalf("last page has %d items", n)
+	}
+	if live := lastPage[51].(map[string]any); live["name"] != "Documents" || live["deleted"] != false || live["folder"] != true {
+		t.Fatalf("live folders come last, to look further: %v", live)
 	}
 	if m := call(`{"filter":"FILE04"}`); m["matches"].(float64) != 10 {
 		t.Fatalf("filter: %v", m["matches"])
 	}
-	if n := f.Count("trash_list"); n != 1 {
-		t.Fatalf("paging and filtering must reuse one listing; trash_list called %d times", n)
+	if n := f.Count("listfolder"); n != 1 {
+		t.Fatalf("paging and filtering must reuse one listing; listfolder called %d times", n)
 	}
-	if sub := call(`{"folder":77}`); sub["files"].(float64) != 1 {
-		t.Fatalf("subfolder: %v", sub)
+	if f.Count("trash_list") != 0 {
+		t.Fatal("the Trash root must not be listed (too big for pCloud)")
+	}
+	if sub := call(`{"folder":77,"trash":true}`); sub["files"].(float64) != 1 {
+		t.Fatalf("deleted folder: %v", sub)
 	}
 	if _, err := pollTrash(t, tv, `{"folder":5}`); err == nil {
 		t.Fatal("a folder that left the trash must report an error")

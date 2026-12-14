@@ -74,8 +74,10 @@ try it on a small or test folder first.
   troubleshooting) sits at the bottom of the menu; Add sync has three steps; Activity uses
   one line per event.
 - **View trash (ADR-0017).** Settings → pCloud account → **View trash** lists what is in
-  your pCloud trash, even when it is too big for pCloud's website: search by name, sort, open
-  deleted folders, and show more 200 at a time. View only; nothing is restored or deleted.
+  your pCloud trash, even when it is too big for pCloud's website: browse your pCloud folders
+  and see what was deleted from each (pCloud cannot list a very large trash in one go), open
+  deleted folders, search by name, sort, and show more 200 at a time. View only; nothing is
+  restored or deleted.
   pCloud shows the trash only after a fresh sign-in: **Sign in on pCloud's website** opens
   pCloud's own sign-in page in a window (any sign-in pCloud offers works, including Sign in
   with Apple) and closes it once you are in; signing in with your pCloud email and password

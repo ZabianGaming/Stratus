@@ -24,15 +24,21 @@ import (
 // it is used for nothing but trash_list. Signing out (here or of Stratus)
 // revokes it on pCloud and deletes it.
 //
-// trash_list has no paging, so each Trash folder is fetched whole in the
-// background (an IPC call may last 30 s at most), cached for a few minutes
-// and handed out a page at a time. One fetch at a time, at most one every
-// trashMinGap; logins at most one every trashLoginGap, never retried.
+// The view browses by location. pCloud cannot list a very large Trash root
+// (live 2026-12-14: trash_list on folder 0 fails after 2 minutes with 5000,
+// also with nofiles=1; its website uses the same call), so the view starts at
+// the pCloud root and lists each live folder with showdeleted=1: its live
+// subfolders (to look further) and the deleted items that were directly in
+// it. Deleted folders open through trash_list, which works per folder.
+// Neither call pages, so each folder is fetched whole in the background (an
+// IPC call may last 30 s at most), cached for a few minutes and handed out a
+// page at a time. One fetch at a time, at most one every trashMinGap; logins
+// at most one every trashLoginGap, never retried.
 type trashView struct {
 	mu       sync.Mutex
-	cache    map[uint64]cachedTrash
-	fetching map[uint64]bool
-	failed   map[uint64]error
+	cache    map[trashKey]cachedTrash
+	fetching map[trashKey]bool
+	failed   map[trashKey]error
 	last     time.Time
 	tfa      *pendingTFA
 	lastTry  time.Time
@@ -40,6 +46,13 @@ type trashView struct {
 	// account returns the API base and an OAuth client for the synced account.
 	account func() (string, *pcloudapi.Client, error)
 	store   sessionStore
+}
+
+// trashKey names a folder: a live folder (listed with its deleted items) or a
+// deleted folder inside the Trash.
+type trashKey struct {
+	Trash bool
+	ID    uint64
 }
 
 type pendingTFA struct {
@@ -55,7 +68,8 @@ type cachedTrash struct {
 type trashEntry struct {
 	Name     string    `json:"name"`
 	Folder   bool      `json:"folder"`
-	ID       uint64    `json:"id,omitempty"` // Trash folder id, for opening it
+	Deleted  bool      `json:"deleted"`
+	ID       uint64    `json:"id,omitempty"` // folder id, for opening it
 	Size     uint64    `json:"size,omitempty"`
 	Modified time.Time `json:"modified,omitempty"`
 }
@@ -152,13 +166,14 @@ func (d dpapiSession) remove() {
 
 func (t *trashView) init() {
 	if t.cache == nil {
-		t.cache, t.fetching, t.failed = map[uint64]cachedTrash{}, map[uint64]bool{}, map[uint64]error{}
+		t.cache, t.fetching, t.failed = map[trashKey]cachedTrash{}, map[trashKey]bool{}, map[trashKey]error{}
 	}
 }
 
 func (t *trashView) list(ctx context.Context, p json.RawMessage) (any, error) {
 	var req struct {
 		Folder  uint64 `json:"folder"`
+		Trash   bool   `json:"trash"` // folder is a deleted folder (opened through the Trash)
 		Filter  string `json:"filter"`
 		Sort    string `json:"sort"` // name (default), size, modified
 		Offset  int    `json:"offset"`
@@ -176,46 +191,51 @@ func (t *trashView) list(ctx context.Context, p json.RawMessage) (any, error) {
 	if req.Offset < 0 {
 		req.Offset = 0
 	}
+	key := trashKey{Trash: req.Trash, ID: req.Folder}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.init()
 	needsLogin := map[string]any{"needs_login": true}
-	if err, ok := t.failed[req.Folder]; ok && !req.Refresh {
-		delete(t.failed, req.Folder)
+	if err, ok := t.failed[key]; ok && !req.Refresh {
+		delete(t.failed, key)
 		if errors.Is(err, errTrashLogin) {
 			needsLogin["expired"] = true
 			return needsLogin, nil
 		}
 		return nil, err
 	}
-	for id, old := range t.cache { // a big trash listing is large; keep it only while it is fresh
+	for k, old := range t.cache { // keep listings only while they are fresh
 		if time.Since(old.at) > trashCacheTTL {
-			delete(t.cache, id)
+			delete(t.cache, k)
 		}
 	}
-	c, ok := t.cache[req.Folder]
+	c, ok := t.cache[key]
 	stale := !ok || time.Since(c.at) > trashCacheTTL || (req.Refresh && time.Since(c.at) > trashMinGap)
-	if t.fetching[req.Folder] || stale {
-		if !t.fetching[req.Folder] && len(t.fetching) == 0 {
+	if t.fetching[key] || stale {
+		if !t.fetching[key] && len(t.fetching) == 0 {
 			ts, err := t.store.load()
 			if err != nil {
 				return needsLogin, nil
 			}
 			api := pcloudapi.NewSession(ts.Base, ts.Auth)
-			delete(t.failed, req.Folder)
-			t.fetching[req.Folder] = true
-			go t.fetch(ctx, api, req.Folder)
+			api.HTTP.Timeout = 3 * time.Minute
+			delete(t.failed, key)
+			t.fetching[key] = true
+			go t.fetch(ctx, api, key)
 		}
 		return map[string]any{"folder": req.Folder, "loading": true}, nil
 	}
-	var files, folders int
+	var files, folders, live int
 	var bytes uint64
 	match := make([]pcloudapi.TrashItem, 0, len(c.items))
 	f := strings.ToLower(strings.TrimSpace(req.Filter))
 	for _, it := range c.items {
-		if it.IsFolder {
+		switch {
+		case !it.IsDeleted:
+			live++
+		case it.IsFolder:
 			folders++
-		} else {
+		default:
 			files++
 			bytes += it.Size
 		}
@@ -225,6 +245,9 @@ func (t *trashView) list(ctx context.Context, p json.RawMessage) (any, error) {
 	}
 	sort.SliceStable(match, func(i, j int) bool {
 		a, b := match[i], match[j]
+		if a.IsDeleted != b.IsDeleted {
+			return a.IsDeleted // deleted items first; live folders are for looking further
+		}
 		if a.IsFolder != b.IsFolder {
 			return a.IsFolder
 		}
@@ -243,17 +266,17 @@ func (t *trashView) list(ctx context.Context, p json.RawMessage) (any, error) {
 	page := []trashEntry{}
 	for i := req.Offset; i < len(match) && len(page) < req.Limit; i++ {
 		it := match[i]
-		e := trashEntry{Name: it.Name, Folder: it.IsFolder, Size: it.Size, Modified: it.ModifiedTime()}
+		e := trashEntry{Name: it.Name, Folder: it.IsFolder, Deleted: it.IsDeleted, Size: it.Size, Modified: it.ModifiedTime()}
 		if it.IsFolder {
 			e.ID, e.Size = it.FolderID, 0
 		}
 		page = append(page, e)
 	}
-	return map[string]any{"folder": req.Folder, "items": page, "offset": req.Offset, "matches": len(match),
-		"files": files, "folders": folders, "bytes": bytes, "fetched": c.at}, nil
+	return map[string]any{"folder": req.Folder, "trash": req.Trash, "items": page, "offset": req.Offset,
+		"matches": len(match), "files": files, "folders": folders, "live": live, "bytes": bytes, "fetched": c.at}, nil
 }
 
-func (t *trashView) fetch(ctx context.Context, api *pcloudapi.Client, folder uint64) {
+func (t *trashView) fetch(ctx context.Context, api *pcloudapi.Client, key trashKey) {
 	t.mu.Lock()
 	wait := trashMinGap - time.Since(t.last)
 	t.mu.Unlock()
@@ -261,24 +284,43 @@ func (t *trashView) fetch(ctx context.Context, api *pcloudapi.Client, folder uin
 		time.Sleep(wait)
 	}
 	cctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
-	md, err := api.TrashList(cctx, folder)
+	var md pcloudapi.TrashItem
+	var err error
+	if key.Trash {
+		md, err = api.TrashList(cctx, key.ID)
+		for i := range md.Contents {
+			md.Contents[i].IsDeleted = true // everything inside a deleted folder is deleted
+		}
+	} else {
+		md, err = api.ListWithDeleted(cctx, key.ID)
+		kept := md.Contents[:0]
+		for _, it := range md.Contents {
+			if it.IsDeleted || it.IsFolder { // live files are not trash
+				kept = append(kept, it)
+			}
+		}
+		md.Contents = kept
+	}
 	cancel()
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.last = time.Now()
-	delete(t.fetching, folder)
+	delete(t.fetching, key)
+	var ae *pcloudapi.APIError
 	switch {
 	case err == nil:
-		t.cache[folder] = cachedTrash{at: time.Now(), items: md.Contents}
+		t.cache[key] = cachedTrash{at: time.Now(), items: md.Contents}
 	case pcloudapi.IsLoginNeeded(err): // expired or signed out elsewhere
 		t.store.remove()
-		t.cache = map[uint64]cachedTrash{}
-		t.failed[folder] = errTrashLogin
+		t.cache = map[trashKey]cachedTrash{}
+		t.failed[key] = errTrashLogin
 		t.rec("trash-login-expired", "the pCloud trash sign-in expired; sign in again to view the trash")
 	case pcloudapi.IsNotFound(err):
-		t.failed[folder] = errors.New("that folder is no longer in the trash")
+		t.failed[key] = errors.New("that folder no longer exists")
+	case errors.As(err, &ae) && ae.Code == 5000, errors.Is(err, context.DeadlineExceeded), strings.Contains(err.Error(), "Timeout"):
+		t.failed[key] = errors.New("pCloud could not list this folder (it may be too large); try again later or open a folder inside it")
 	default:
-		t.failed[folder] = err
+		t.failed[key] = err
 	}
 }
 
@@ -356,7 +398,7 @@ func (t *trashView) login(ctx context.Context, p json.RawMessage) (any, error) {
 		sess.Logout(lctx)
 		return nil, err
 	}
-	t.cache, t.failed = map[uint64]cachedTrash{}, map[uint64]error{}
+	t.cache, t.failed = map[trashKey]cachedTrash{}, map[trashKey]error{}
 	t.rec("trash-login", "signed in to view the pCloud trash")
 	return map[string]any{"ok": true}, nil
 }
@@ -383,7 +425,7 @@ func (t *trashView) logout(ctx context.Context) (any, error) {
 	t.mu.Lock()
 	ts, err := t.store.load()
 	t.store.remove()
-	t.cache, t.failed, t.tfa = map[uint64]cachedTrash{}, map[uint64]error{}, nil
+	t.cache, t.failed, t.tfa = map[trashKey]cachedTrash{}, map[trashKey]error{}, nil
 	t.mu.Unlock()
 	if err == nil {
 		lctx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -453,7 +495,7 @@ func (t *trashView) webLogin(ctx context.Context, p json.RawMessage) (any, error
 	if err := t.store.save(trashSession{Base: base, Auth: req.Auth, UserID: got}); err != nil {
 		return nil, err
 	}
-	t.cache, t.failed, t.tfa = map[uint64]cachedTrash{}, map[uint64]error{}, nil
+	t.cache, t.failed, t.tfa = map[trashKey]cachedTrash{}, map[trashKey]error{}, nil
 	t.rec("trash-login", "signed in on pCloud's website to view the trash")
 	return map[string]any{"ok": true}, nil
 }

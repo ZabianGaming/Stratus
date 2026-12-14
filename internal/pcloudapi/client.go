@@ -242,6 +242,7 @@ type TrashItem struct {
 	Size       uint64      `json:"size"`
 	Modified   string      `json:"modified"`
 	OrigParent uint64      `json:"origparentfolderid"`
+	IsDeleted  bool        `json:"isdeleted"`
 	Contents   []TrashItem `json:"contents"`
 }
 
@@ -249,6 +250,16 @@ type TrashItem struct {
 func (t TrashItem) ModifiedTime() time.Time {
 	v, _ := time.Parse(time.RFC1123Z, t.Modified)
 	return v
+}
+
+// ListWithDeleted lists a live folder one level deep including the deleted
+// items that were directly inside it (listfolder showdeleted=1). Read only.
+func (c *Client) ListWithDeleted(ctx context.Context, folder uint64) (TrashItem, error) {
+	p := id(folder)
+	p.Set("showdeleted", "1")
+	var md TrashItem
+	_, err := c.do(ctx, "listfolder", false, p, &md)
+	return md, err
 }
 
 // TrashList lists one folder of the Trash (0 is its root), one level deep.

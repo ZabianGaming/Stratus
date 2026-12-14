@@ -110,6 +110,8 @@ label.field { display: block; margin: 10px 0 4px; font-weight: 600; }
 #trashDlg td.n { overflow-wrap: anywhere; }
 #trashDlg td.s, #trashDlg td.m { white-space: nowrap; color: var(--muted); text-align: right; width: 1%; }
 #trashDlg tr.dir td.n { cursor: pointer; color: var(--accent); }
+#trashDlg tr.live td.n { color: var(--muted); }
+#trashDlg .gone { display: inline-block; margin-left: 8px; padding: 0 6px; border-radius: 4px; font-size: 12px; color: var(--bad); border: 1px solid currentColor; }
 #trashDlg tr.dir:hover td { background: var(--surface-2); }
 #trashDlg .tnote { padding: 14px 10px; color: var(--muted); }
 #trashDlg .tnote.err { color: var(--bad); }
@@ -303,6 +305,7 @@ table.log td.d { white-space: normal; width: 100%; color: var(--muted); }
     <button class="btn" type="button" id="trashRefresh">Refresh</button></div>
   <div class="crumbs" id="trashCrumbs"></div>
   <div class="tsum" id="trashSum"></div>
+  <div class="tsum">Your trash is too large for pCloud to list in one go, so deleted items are shown in the folder they were deleted from. Open folders to look further.</div>
   <div class="tlist"><table><tbody id="trashRows"></tbody></table></div>
   </div>
   <div class="actions"><span class="muted" id="trashNote">View only. Nothing here can be restored or deleted from Stratus.</span><span><button class="btn" type="button" id="trashForget" hidden>Sign out of trash view</button> <button class="btn" type="button" id="trashMore">Show more</button> <button class="btn" type="button" id="trashClose">Close</button></span></div>
@@ -712,14 +715,15 @@ $("mkDiag").onclick = () => act(async () => { const r = await call("diagnostics"
 $("signOut").onclick = async () => { if (await confirmBox("Sign out of pCloud?", "The stored login is deleted and syncing stops on this PC. No files are deleted.", "Sign out")) act(() => call("logout", { confirm: true }), "Signed out."); };
 // Read-only view of the pCloud trash (ADR-0017). The agent fetches each
 // trash folder once and pages it; folders open in place.
-const trash = { path: [{ id: 0, name: "Trash" }], items: [], matches: 0 };
+const trashRoot = () => [{ id: 0, trash: false, name: "pCloud" }];
+const trash = { path: trashRoot(), items: [], matches: 0 };
 async function trashLoad(more, refresh) {
   const cur = trash.path[trash.path.length - 1], rows = $("trashRows");
   if (!more) { trash.items = []; rows.innerHTML = `<tr><td class="tnote">Loading… a large trash can take a minute.</td></tr>`; }
   $("trashMore").disabled = true;
   const seq = trash.seq = (trash.seq || 0) + 1;
   try {
-    const req = { folder: cur.id, filter: $("trashFilter").value, sort: $("trashSort").value, offset: trash.items.length, refresh: !!refresh };
+    const req = { folder: cur.id, trash: cur.trash, filter: $("trashFilter").value, sort: $("trashSort").value, offset: trash.items.length, refresh: !!refresh };
     let r = await call("trash-list", req);
     for (req.refresh = false; r.loading; r = await call("trash-list", req)) {
       await new Promise(ok => setTimeout(ok, 1500));
@@ -729,12 +733,13 @@ async function trashLoad(more, refresh) {
     if (r.needs_login) return trashShowLogin(r.expired);
     trashShowLogin(false, true);
     trash.items = trash.items.concat(r.items); trash.matches = r.matches;
-    $("trashSum").textContent = `${r.files.toLocaleString()} file${r.files === 1 ? "" : "s"} (${fmtBytes(r.bytes)}) and ${r.folders.toLocaleString()} folder${r.folders === 1 ? "" : "s"} here` +
+    $("trashSum").textContent = `Deleted here: ${r.files.toLocaleString()} file${r.files === 1 ? "" : "s"} (${fmtBytes(r.bytes)}), ${r.folders.toLocaleString()} folder${r.folders === 1 ? "" : "s"}` +
+      (r.live ? ` · ${r.live.toLocaleString()} folder${r.live === 1 ? "" : "s"} to look in` : "") +
       ($("trashFilter").value ? ` · ${r.matches.toLocaleString()} match` : "") + ` · showing ${trash.items.length.toLocaleString()} of ${r.matches.toLocaleString()}`;
-    rows.innerHTML = trash.items.length ? trash.items.map((x, i) => `<tr class="${x.folder ? "dir" : ""}" data-i="${i}">
-      <td class="n">${x.folder ? "📁 " : ""}${esc(x.name)}</td><td class="s">${x.folder ? "" : fmtBytes(x.size)}</td>
+    rows.innerHTML = trash.items.length ? trash.items.map((x, i) => `<tr class="${x.folder ? "dir" : ""} ${x.deleted ? "" : "live"}" data-i="${i}">
+      <td class="n">${x.folder ? "📁 " : ""}${esc(x.name)}${x.deleted ? `<span class="gone">deleted</span>` : ""}</td><td class="s">${x.folder ? "" : fmtBytes(x.size)}</td>
       <td class="m">${esc(fmtShort(x.modified))}</td></tr>`).join("")
-      : `<tr><td class="tnote">${$("trashFilter").value ? "No names match." : "Empty."}</td></tr>`;
+      : `<tr><td class="tnote">${$("trashFilter").value ? "No names match." : cur.trash ? "Empty." : "Nothing deleted here, and no folders to look in."}</td></tr>`;
     $("trashMore").disabled = trash.items.length >= trash.matches;
   } catch (e) { if (seq === trash.seq) rows.innerHTML = `<tr><td class="tnote err">${esc(String(e.message || e))}</td></tr>`; }
   $("trashCrumbs").innerHTML = trash.path.map((p, i) => `<button type="button" data-d="${i}" ${i === trash.path.length - 1 ? "disabled" : ""}>${esc(p.name)}</button>`).join(" › ");
@@ -784,7 +789,8 @@ $("trashForget").onclick = async () => {
   $("trashDlg").close();
 };
 $("trashRows").onclick = e => { const tr = e.target.closest("tr.dir"); if (!tr) return; const x = trash.items[+tr.dataset.i];
-  trash.path.push({ id: x.id, name: x.name }); $("trashFilter").value = ""; trashLoad(); };
+  trash.path.push({ id: x.id, trash: cur0().trash || x.deleted, name: x.name }); $("trashFilter").value = ""; trashLoad(); };
+function cur0() { return trash.path[trash.path.length - 1]; }
 $("trashCrumbs").onclick = e => { const b = e.target.closest("button[data-d]"); if (!b || b.disabled) return;
   trash.path.length = +b.dataset.d + 1; $("trashFilter").value = ""; trashLoad(); };
 $("trashFilter").oninput = () => { clearTimeout(trash.t); trash.t = setTimeout(() => trashLoad(), 300); };
@@ -792,7 +798,7 @@ $("trashSort").onchange = () => trashLoad();
 $("trashMore").onclick = () => trashLoad(true);
 $("trashRefresh").onclick = () => trashLoad(false, true);
 $("trashClose").onclick = $("trashX").onclick = () => $("trashDlg").close();
-$("viewTrash").onclick = () => { trash.path = [{ id: 0, name: "Trash" }]; $("trashFilter").value = ""; trashShowLogin(false, true); $("trashDlg").showModal(); trashLoad(); };
+$("viewTrash").onclick = () => { trash.path = trashRoot(); $("trashFilter").value = ""; trashShowLogin(false, true); $("trashDlg").showModal(); trashLoad(); };
 $("openWeb").onclick = () => act(() => window.pcsOpenWeb("https://my.pcloud.com/"));
 
 async function signIn() {

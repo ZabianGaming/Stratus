@@ -21,6 +21,9 @@ type Cloud struct {
 	Drop    map[string]int // method -> number of responses to drop after applying
 	Token   string
 	Trash   map[uint64][]map[string]any // trash folder id -> its listed contents
+	// Deleted lists the deleted items listfolder shows in a live folder with
+	// showdeleted=1 (live: the trash root itself can be too big to list).
+	Deleted map[uint64][]map[string]any
 
 	// Password login, as observed live (2026-12-14): trash_list refuses the
 	// OAuth token (1000) and accepts only a session "auth" from userinfo.
@@ -177,8 +180,8 @@ func (f *Cloud) serve(w http.ResponseWriter, r *http.Request) {
 		write()
 		return
 	}
-	id, _ := strconv.ParseUint(r.URL.Query().Get("folderid"), 10, 64)
-	name := r.URL.Query().Get("name")
+	id, _ := strconv.ParseUint(r.Form.Get("folderid"), 10, 64)
+	name := r.Form.Get("name")
 	cur, ok := f.folders[id]
 	if !ok {
 		out = map[string]any{"result": 2005, "error": "Directory does not exist."}
@@ -200,11 +203,20 @@ func (f *Cloud) serve(w http.ResponseWriter, r *http.Request) {
 		f.folders[c.id] = c
 		out["metadata"] = f.meta(c, false)
 	case "listfolder":
-		out["metadata"] = f.meta(cur, true)
+		md := f.meta(cur, true)
+		if r.Form.Get("showdeleted") == "1" {
+			contents, _ := md["contents"].([]any)
+			for _, d := range f.Deleted[id] {
+				d["isdeleted"] = true
+				contents = append(contents, d)
+			}
+			md["contents"] = contents
+		}
+		out["metadata"] = md
 	case "deletefolderrecursive":
 		f.deleteTree(id)
 	case "renamefolder":
-		cur.name = r.URL.Query().Get("toname")
+		cur.name = r.Form.Get("toname")
 		out["metadata"] = f.meta(cur, false)
 	default:
 		out = map[string]any{"result": 9998, "error": "test fake: unsupported " + method}

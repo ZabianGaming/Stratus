@@ -49,7 +49,7 @@ has `trash_list` (one Trash folder with its contents; the Trash root is folder 0
     revokes it on pCloud. Stratus's own **Sign out** revokes it too, before the creds
     directory is cleared. A session that pCloud rejects (1000/2000) is deleted and the dialog
     asks to sign in again.
-  - `trash-list`: fetches one Trash folder in the background (an IPC call may last 30 s;
+  - `trash-list` (superseded by "Browse by location" below for where it starts): fetches one folder in the background (an IPC call may last 30 s;
     pCloud has no paging), caches it for 5 minutes, and returns pages of at most 200
     entries, filtered by name and sorted by name, last modified or size. The dashboard polls
     while `{"loading":true}`. One fetch at a time, at least 2 s apart.
@@ -80,6 +80,23 @@ pCloud's website** (the password form stays as a fallback):
   the window simply never closes by itself; syncing is unaffected.
 - Checked: the window loads pCloud's sign-in page with the Apple option (no sign-in done).
   The sign-in itself is first exercised by the owner.
+
+## Browse by location (live finding after the first website sign-in, 2026-12-14)
+- The website sign-in worked and the session was accepted.
+- `trash_list` on the Trash root then failed: pCloud answered after 2 minutes with 5000
+  "Internal error. Try again later." (also with `nofiles=1`). The owner's trash is too large
+  for pCloud to list; pCloud's website uses the same call (seen in its `common.js`), which is
+  why the website cannot show it either. The 60 s client timeout surfaced first.
+- With the session, `listfolder showdeleted=1` on a live folder answers in about 0.2 s, and
+  `trash_list` on a single deleted folder in about 1 s (top level: 5 deleted files and 24
+  deleted folders; 3 of those folders hold 11 items, the rest are empty).
+- So the view starts at the pCloud root and browses by location: each live folder shows the
+  deleted items that were directly in it (tagged "deleted"), then its live subfolders to look
+  further; deleted folders open through `trash_list`. Live files are not shown. A folder
+  pCloud cannot list (5000 or a timeout; session client timeout 3 min) shows "pCloud could
+  not list this folder (it may be too large)".
+- Not covered: a single list of everything deleted. Finding every deleted item would mean
+  visiting every folder of the account (one call each); left for later if wanted.
 
 ## Security trade-off
 A pCloud session token has full access to the account (pCloud has no read-only or trash-only
