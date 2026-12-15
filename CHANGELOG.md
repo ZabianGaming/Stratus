@@ -33,6 +33,13 @@ try it on a small or test folder first.
 - Remaining checks before wider use: a 7-day soak and a timing test on a large real library.
 
 ## Unreleased
+- **Several full mirrors (ADR-0018).** Add sync offers Full mirror again after the first one,
+  so separate pCloud folders (for example one per person) can each have a complete copy on
+  this PC. Two syncs of the same files are still refused, also a folder and a folder inside
+  it, in either order; the message names the sync in the way and how to fix it. Each new
+  mirror is named after its pCloud folder (`mirror-photos`); an existing `mirror` is
+  unchanged. The space check also counts other mirrors on the same drive that are still
+  downloading.
 - Stratus logo: the tray icon is the Stratus cloud (grey when offline, not set up or
   stopped; a green, amber or red badge for syncing, recovering and needs attention), and the
   dashboard header, window, taskbar, Start menu entry, Apps & features and Setup use it too.

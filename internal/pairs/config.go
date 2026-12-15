@@ -102,6 +102,17 @@ func remoteContains(a, b string) bool {
 	return ap == "" || bp == ap || strings.HasPrefix(bp, ap+"/")
 }
 
+// remoteOverlapMsg explains a pCloud overlap and its fix: two syncs of the
+// same files (one folder inside the other) are never allowed (ADR-0018).
+func remoteOverlapMsg(remote string, other Pair) string {
+	shown := func(r string) string {
+		_, p, _ := strings.Cut(r, ":")
+		return "/" + strings.Trim(strings.ReplaceAll(p, `\`, "/"), "/")
+	}
+	return fmt.Sprintf("the pCloud folder %s overlaps the sync %q (%s), so the same files would sync twice; stop %q on the Syncs page first (nothing is deleted)",
+		shown(remote), other.Name, shown(other.Remote), other.Name)
+}
+
 // RemoteOverlaps reports whether two remote scopes are the same or nested.
 func RemoteOverlaps(a, b string) bool { return remoteContains(a, b) || remoteContains(b, a) }
 
@@ -153,8 +164,8 @@ func Validate(pairs []Pair, roots []RootScope) map[string]string {
 				add(b.Name, fmt.Sprintf("local folder overlaps pair %q", a.Name))
 			}
 			if remoteContains(a.Remote, b.Remote) || remoteContains(b.Remote, a.Remote) {
-				add(b.Name, fmt.Sprintf("remote %s overlaps pair %q", b.Remote, a.Name))
-				add(a.Name, fmt.Sprintf("remote %s overlaps pair %q", a.Remote, b.Name))
+				add(b.Name, remoteOverlapMsg(b.Remote, a))
+				add(a.Name, remoteOverlapMsg(a.Remote, b))
 			}
 		}
 	}

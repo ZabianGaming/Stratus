@@ -537,7 +537,10 @@ const SVG = {
 // Which boxes are expanded, per viewer.
 const expanded = new Set((() => { try { return JSON.parse(store.get("pcs-open") || "[]"); } catch { return []; } })());
 const policies = {}; // root name -> last folder-policy report, kept across refreshes
-const kindLabel = (k, x) => k === "root" ? (x.mode === "hybrid" ? "Cloud Files · hybrid" : "Cloud Files · on demand") : x.name === "mirror" ? "Full mirror" : "Folder pair · " + x.mode;
+// A full mirror is a two-way folder pair; a PC may have several, as long as
+// none overlaps another sync (ADR-0018).
+const isMirror = p => p.mode === "two-way";
+const kindLabel = (k, x) => k === "root" ? (x.mode === "hybrid" ? "Cloud Files · hybrid" : "Cloud Files · on demand") : isMirror(x) ? "Full mirror" : "Folder pair · " + x.mode;
 const dl = rows => `<dl>${rows.filter(Boolean).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join("")}</dl>`;
 const spaceLine = x => x.used ? `${fmtBytes(x.used.bytes)} in ${x.used.files.toLocaleString()} file(s)` : "measuring…";
 const driveLine = x => x.drive_total ? `${fmtBytes(x.drive_free)} free of ${fmtBytes(x.drive_total)}` : "";
@@ -588,9 +591,10 @@ function syncBox(k, x) {
 }
 function renderSyncs() {
   const roots = status?.roots || [], pairs = status?.pairs || [];
-  // The full mirror first, then everything else by folder.
+  // Full mirrors first, then everything else by folder.
+  const first = ([k, x]) => k === "pair" && isMirror(x) ? 1 : 0;
   const items = [...pairs.map(p => ["pair", p]), ...roots.map(r => ["root", r])]
-    .sort((a, b) => (b[1].name === "mirror" && b[0] === "pair") - (a[1].name === "mirror" && a[0] === "pair") || a[1].local.localeCompare(b[1].local));
+    .sort((a, b) => first(b) - first(a) || a[1].local.localeCompare(b[1].local));
   $("syncHead").hidden = !items.length;
   $("syncsList").innerHTML = items.length ? items.map(([k, x]) => syncBox(k, x)).join("")
     : `<div class="card muted">${status ? "Nothing syncs on this PC yet. Use Add sync to choose a folder." : "Stratus is not running."}</div>`;
@@ -912,14 +916,17 @@ const wiz = {
     let f = base, i = 2; while (used.has(f.toLowerCase())) f = base + " " + i++;
     return f;
   },
-  hasMirror() { return (this.current?.pairs || []).some(p => p.name === "mirror"); },
-  // A unique name for a new Cloud Files folder, from its local folder name.
-  rootName() {
-    const base = (this.choice.folder.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "cloud").replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase() || "cloud";
+  hasMirror() { return (this.current?.pairs || []).some(isMirror); },
+  uniqueName(base) {
     const used = new Set([...(this.current?.roots || []), ...(this.current?.pairs || [])].map(x => (x.name || "").toLowerCase()));
     let n = base, i = 2; while (used.has(n)) n = base + "-" + i++;
     return n;
   },
+  slug(s, dflt) { return (s || "").replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase() || dflt; },
+  // A unique name for a new Cloud Files folder, from its local folder name.
+  rootName() { return this.uniqueName(this.slug(this.choice.folder.replace(/[\\/]+$/, "").split(/[\\/]/).pop(), "cloud")); },
+  // A new full mirror is named after its pCloud folder ("mirror-photos"); the whole account is "mirror".
+  mirrorName() { const leaf = this.choice.cloud ? this.choice.cloud.split("/").pop() : ""; return this.uniqueName(leaf ? "mirror-" + this.slug(leaf, "folder") : "mirror"); },
   async render() {
     document.querySelectorAll("#wizSteps span").forEach((s, i) => s.classList.toggle("on", i === this.step));
     $("wizBack").disabled = this.step === 0;
@@ -930,11 +937,8 @@ const wiz = {
       try { this.inv = await call("inventory"); this.current = await call("settings-get") || {}; } catch (e) { body.innerHTML = `<p class="err">${esc(e.message || e)}</p>`; return; }
       if (!this.choice.mode) this.choice.mode = this.hasMirror() ? "hybrid" : "mirror";
       const opt = (v, t, d) => `<label class="radio"><input type="radio" name="mode" value="${v}" ${this.choice.mode === v ? "checked" : ""}><span><b>${t}</b><span class="muted">${d}</span></span></label>`;
-      const mirror = this.hasMirror();
-      if (mirror && this.choice.mode === "mirror") this.choice.mode = "hybrid";
       body.innerHTML = `<h3>How should this PC keep the folder?</h3>` +
-        (mirror ? `<label class="radio"><input type="radio" name="mode" value="mirror" disabled><span><b>Full mirror</b><span class="muted">This PC already has a full mirror. Stop it on the Syncs page to choose another.</span></span></label>`
-          : opt("mirror", "Full mirror", "Every file is stored on this PC as an ordinary file and works like a local drive, even when Stratus is not running. Needs as much space as the pCloud folder holds.")) +
+        opt("mirror", "Full mirror", "Every file is stored on this PC as an ordinary file and works like a local drive, even when Stratus is not running. Needs as much space as the pCloud folder holds.") +
         opt("hybrid", "Hybrid", "All files are visible; folders you choose are kept on this PC, the rest download when opened.") +
         opt("ondemand", "On demand", "All files are visible and download when opened. Uses the least disk space.") +
         `<p class="help">Each sync needs its own folder in pCloud: two syncs can't share files, and a sync of your whole pCloud account can't sit next to any other sync.</p>`;
@@ -983,28 +987,50 @@ const wiz = {
   // A full mirror must fit, with the low-space margin to spare (ADR-0016).
   // Measuring a large pCloud folder takes a while, so the agent works in the
   // background and this asks again every few seconds while Review is open.
+  //
+  // Other full mirrors on the same drive that have not finished a sync yet
+  // still need space too (ADR-0018): what they hold in pCloud, less what is
+  // already on this PC. Mirrors that finished are already in the free space.
   async checkFit(cloud, folder) {
     const el = $("wizFit"); if (!el || this.step !== 2 || this.choice.cloud !== cloud) return;
+    const live = () => this.step === 2 && this.choice.cloud === cloud && $("wizFit");
     const drive = (folder || "").slice(0, 1).toUpperCase();
     const d = (this.inv?.drives || []).find(x => x.letter === drive);
     const margin = (status?.min_free_gb ?? 20) * 2 ** 30;
-    let r;
-    try { r = await call("remote-size", { path: cloud }); } catch (e) { r = { state: "failed", error: String(e.message || e) }; }
-    if (this.step !== 2 || this.choice.cloud !== cloud || !$("wizFit")) return;
     const what = cloud ? `/${esc(cloud)}` : "Your pCloud account";
-    if (r.state === "measuring") {
-      el.innerHTML = `<p class="muted">Checking how much space ${what} needs… This can take a few minutes for a large folder.</p>`;
-      this.fit = "measuring"; setTimeout(() => this.checkFit(cloud, folder), 3000); return;
+    const measure = async (path, label) => {
+      for (;;) {
+        let r;
+        try { r = await call("remote-size", { path }); } catch (e) { r = { state: "failed", error: String(e.message || e) }; }
+        if (!live()) return null;
+        if (r.state !== "measuring") return r;
+        el.innerHTML = `<p class="muted">Checking how much space ${label} needs… This can take a few minutes for a large folder.</p>`;
+        this.fit = "measuring";
+        await new Promise(ok => setTimeout(ok, 3000));
+        if (!live()) return null;
+      }
+    };
+    this.fit = "measuring";
+    const r = await measure(cloud, what);
+    if (!r) return;
+    const unknown = err => { this.fit = "unknown";
+      el.innerHTML = `<div class="banner">Stratus could not check whether this mirror fits${err ? ` (${esc(err)})` : ""}. It still stops downloading if ${esc(drive)}: drops below ${fmtBytes(margin)} free.</div>`; };
+    if (r.state === "failed" || !d) return unknown(r.error);
+    const others = (status?.pairs || []).filter(p => isMirror(p) && p.last_outcome !== "ok" && (p.local || "").slice(0, 1).toUpperCase() === drive);
+    let pending = 0;
+    for (const p of others) {
+      const path = (p.remote || "").replace(/^[^:]*:/, "");
+      const o = await measure(path, `the mirror of ${path ? "/" + esc(path) : "your pCloud account"} that is still downloading`);
+      if (!o) return;
+      if (o.state === "failed") return unknown(o.error);
+      pending += Math.max(0, o.bytes - (p.used?.bytes || 0));
     }
-    if (r.state === "failed" || !d) {
-      this.fit = "unknown";
-      el.innerHTML = `<div class="banner">Stratus could not check whether this mirror fits${r.error ? ` (${esc(r.error)})` : ""}. It still stops downloading if ${esc(drive)}: drops below ${fmtBytes(margin)} free.</div>`; return;
-    }
-    const need = r.bytes + margin;
+    const need = r.bytes + pending + margin;
+    const also = pending ? `, other mirrors still downloading to ${esc(drive)}: need ${fmtBytes(pending)} more,` : "";
     this.fit = d.free_bytes >= need ? "ok" : "no";
     el.innerHTML = this.fit === "ok"
-      ? `<p class="s-ok">Fits: ${what} holds ${fmtBytes(r.bytes)}, and ${esc(drive)}: has ${fmtBytes(d.free_bytes)} free.</p>`
-      : `<div class="banner bad"><b>This mirror does not fit.</b> ${what} holds ${fmtBytes(r.bytes)}, and ${esc(drive)}: has ${fmtBytes(d.free_bytes)} free. Stratus keeps ${fmtBytes(margin)} free, so it needs ${fmtBytes(need - d.free_bytes)} more. Choose a smaller pCloud folder, another drive, or Hybrid.</div>`;
+      ? `<p class="s-ok">Fits: ${what} holds ${fmtBytes(r.bytes)}${also} and ${esc(drive)}: has ${fmtBytes(d.free_bytes)} free.</p>`
+      : `<div class="banner bad"><b>This mirror does not fit.</b> ${what} holds ${fmtBytes(r.bytes)}${also} and ${esc(drive)}: has ${fmtBytes(d.free_bytes)} free. Stratus keeps ${fmtBytes(margin)} free, so it needs ${fmtBytes(need - d.free_bytes)} more. Choose a smaller pCloud folder, another drive, or Hybrid.</div>`;
   },
   // Adds the new sync to the current settings; existing syncs are never replaced (ADR-0014).
   build() {
@@ -1012,7 +1038,7 @@ const wiz = {
     s.remote = s.remote || "pcs";
     if (this.choice.mode === "mirror") {
       s.pairs = s.pairs || [];
-      s.pairs.push({ name: "mirror", local: this.choice.folder, remote: s.remote + ":" + this.choice.cloud, mode: "two-way", letter: this.choice.letter });
+      s.pairs.push({ name: this.mirrorName(), local: this.choice.folder, remote: s.remote + ":" + this.choice.cloud, mode: "two-way", letter: this.choice.letter });
     } else {
       s.roots = s.roots || [];
       const root = { name: this.rootName(), remote: s.remote + ":" + this.choice.cloud, local: this.choice.folder, letter: this.choice.letter };

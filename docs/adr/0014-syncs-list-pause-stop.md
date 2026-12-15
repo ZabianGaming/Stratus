@@ -21,7 +21,8 @@ problems followed (owner report, 2026-12-13):
 ### Syncs are a list
 - The wizard **adds** a sync. Names are unique and generated from the local folder name for
   Cloud Files folders; the full mirror keeps the name `mirror`.
-- **At most one full mirror** (the `mirror` pair). Any number of Cloud Files folders (roots)
+- **At most one full mirror** (the `mirror` pair). *Superseded by ADR-0018: any number of
+  non-overlapping full mirrors.* Any number of Cloud Files folders (roots)
   and folder pairs.
 - **No two syncs may overlap**, on this PC or in pCloud (ADR-0004), now also enforced between
   Cloud Files roots in pCloud (previously only their local folders were compared). A full

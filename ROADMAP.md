@@ -123,7 +123,9 @@ and upload/download speed limits.
 Later: optionally hold changes from pCloud in a paused Cloud Files folder too (fork change),
 and a timed pause ("for 1 hour").
 
-## Next: several full mirrors (ADR-0018, proposed)
+## Several full mirrors (ADR-0018)
+**Built on branch `multi-mirror` (2026-12-14).** Open: the owner's wizard check and a
+sandbox run.
 Allow more than one full mirror per PC (for example `/Drew` and `/Wife`), keeping the
 no-overlap rule: a mirror of a folder and of a folder inside it is still refused, in either
 order. Unique names per mirror, one sync kind on the Syncs page, disk-space fit counts every

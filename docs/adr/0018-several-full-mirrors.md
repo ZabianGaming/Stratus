@@ -1,6 +1,7 @@
 # ADR-0018: Several full mirrors on one PC
 
-Status: **Proposed 2026-12-14 (owner request); next step for the tool, not implemented yet.**
+Status: **Accepted 2026-12-14 (owner request); implemented on branch `multi-mirror`.** Supersedes
+ADR-0014's "at most one full mirror".
 
 ## Context
 ADR-0014 allows **at most one full mirror** per PC (the pair named `mirror`). The owner keeps
@@ -36,8 +37,28 @@ and the other way round; `TestValidatePairs` covers a nested remote (`Documents`
   rather than run together; automatic first sync only after a clean preview (ADR-0015); never
   `--force` on its own; deletion thresholds pause for review; drive letter optional per mirror.
 
-## Testing (planned)
-- Unit: several mirror pairs validate; sibling mirrors accepted; nested and identical
+## Implementation (2026-12-14)
+- No agent change was needed: the agent never treated the name `mirror` specially; the
+  limit lived only in the wizard (`hasMirror` disabled Full mirror).
+- Wizard (`cmd/pcs-tray/ui/index.html`): Full mirror always offered; new mirrors are named
+  `mirror-<pCloud folder>` (unique against every sync; the whole account is `mirror`).
+- Syncs page: every two-way pair shows as **Full mirror** and sorts first; one-way pairs stay
+  "Folder pair · mode".
+- Overlap message (`pairs.remoteOverlapMsg`): "the pCloud folder /Drew overlaps the sync
+  "mirror-stuff1" (/Drew/stuff1), so the same files would sync twice; stop "mirror-stuff1"
+  on the Syncs page first (nothing is deleted)".
+- Fit check: adds, for each other two-way pair on the same drive whose last run was not `ok`
+  (first sync not finished), its pCloud size less what it already holds on this PC. Mirrors
+  that finished are already reflected in the drive's free space.
+
+## Testing
+- Done: `internal/pairs/TestValidateSeveralMirrors` (siblings accepted; child after parent,
+  parent after children, parent first, same folder twice, nested local folder all refused;
+  the legacy `mirror` name validates) and `cmd/pcs-agent/TestAgentRunsSeveralMirrors` (real
+  rclone on a local fixture: two sibling mirrors, one named `mirror`, converge without
+  crossing; `settings-check` refuses a third of their parent).
+- Open: owner hands-on check of the wizard; a sandbox run in `/pCloud Sync Test`.
+- Planned originally: unit: several mirror pairs validate; sibling mirrors accepted; nested and identical
   remotes refused in both orders (parent added after child, and child after parent); local
   folders nested or aliased refused; the legacy `mirror` name loads unchanged.
 - UI: the wizard offers Full mirror again after one exists and shows the overlap refusal.

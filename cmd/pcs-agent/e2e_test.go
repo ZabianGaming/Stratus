@@ -475,6 +475,81 @@ func TestAgentRunsFolderPair(t *testing.T) {
 	})
 }
 
+// TestAgentRunsSeveralMirrors: two full mirrors of sibling pCloud folders
+// sync side by side; a third of their parent is refused, before and after
+// saving (ADR-0018).
+func TestAgentRunsSeveralMirrors(t *testing.T) {
+	rcl, _ := filepath.Abs("../../.poc-fixtures/bin/rclone.exe")
+	if _, err := os.Stat(rcl); err != nil {
+		t.Skip("rclone not available")
+	}
+	_, srv := pcloudfake.New()
+	defer srv.Close()
+	e := newEnv(t)
+	e.run("creds", "init")
+	cloud := filepath.Join(t.TempDir(), "cloud")
+	for _, who := range []string{"Drew", "Wife"} {
+		os.MkdirAll(filepath.Join(cloud, who), 0o755)
+		os.WriteFile(filepath.Join(cloud, who, who+"-cloud.txt"), []byte(who), 0o600)
+	}
+	src := filepath.Join(t.TempDir(), "plain.conf")
+	os.WriteFile(src, []byte("[pcs]\ntype = pcloud\nhostname = api.pcloud.com\ntoken = {\"access_token\":\"good\"}\n\n[fx]\ntype = alias\nremote = "+cloud+"\n"), 0o600)
+	if out, err := e.run("creds", "import", src); err != nil {
+		t.Fatalf("import: %v %s", err, out)
+	}
+	locals := map[string]string{}
+	var ps []map[string]any
+	for _, who := range []string{"Drew", "Wife"} {
+		l := filepath.Join(t.TempDir(), who)
+		os.MkdirAll(l, 0o755)
+		os.WriteFile(filepath.Join(l, who+"-local.txt"), []byte(who), 0o600)
+		locals[who] = l
+		name := "mirror-" + strings.ToLower(who)
+		if who == "Drew" {
+			name = "mirror" // the name older versions gave their one mirror
+		}
+		ps = append(ps, map[string]any{"name": name, "local": l, "remote": "fx:" + who, "mode": "two-way", "interval": int64(time.Hour)})
+	}
+	settings := map[string]any{"remote": "fx", "lease_remote": "pcs", "rclone": rcl, "engine": "none",
+		"lease_root_id": 0, "lease_api_url": srv.URL, "pairs": ps}
+	set, _ := json.Marshal(settings)
+	os.WriteFile(filepath.Join(e.home, "settings.json"), set, 0o600)
+	keeper := e.cmd("run")
+	if err := keeper.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { keeper.Process.Kill(); keeper.Wait() }()
+
+	waitFor(t, 90*time.Second, "both mirrors merged", func() bool {
+		for who, l := range locals {
+			if _, err := os.Stat(filepath.Join(cloud, who, who+"-local.txt")); err != nil {
+				return false
+			}
+			if _, err := os.Stat(filepath.Join(l, who+"-cloud.txt")); err != nil {
+				return false
+			}
+		}
+		return true
+	})
+	// Nothing crossed between the two mirrors.
+	if _, err := os.Stat(filepath.Join(locals["Drew"], "Wife-cloud.txt")); err == nil {
+		t.Fatal("a file of one mirror reached the other")
+	}
+	// A mirror of their parent (the whole fixture) is refused by the check the
+	// wizard runs before saving.
+	parent := filepath.Join(t.TempDir(), "All")
+	os.MkdirAll(parent, 0o755)
+	settings["pairs"] = append(ps, map[string]any{"name": "mirror-all", "local": parent, "remote": "fx:", "mode": "two-way"})
+	chk, err := e.call("settings-check", settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	errs, _ := chk["pairs"].(map[string]any)
+	if chk["ok"] == true || !strings.Contains(fmt.Sprint(errs["mirror-all"]), "same files would sync twice") {
+		t.Fatalf("parent mirror not refused: %v", chk)
+	}
+}
+
 func tail(s string, n int) string {
 	if len(s) > n {
 		return s[len(s)-n:]
