@@ -55,6 +55,9 @@
   `.poc-fixtures/p3-matrix`.
 - E2E tests set `PCS_HOME`, which also suffixes the pipe and mutex names, so they never
   collide with a real agent.
+- One copy at a time: `go test ./cmd/pcs-launch ./internal/single ./internal/agentpath`
+  (another folder on the same data is reported, this copy or any installed version of it is
+  not, an older unrecorded copy is not; locks are seen without being taken).
 - Installer: `go test ./internal/install` (verified payload, tampered/unlisted files refused,
   update keeps previous and prunes, failed update switches back and discards the broken
   version, rollback, uninstall keeps user data). Real binaries, isolated root and agent home:

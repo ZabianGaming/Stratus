@@ -8,6 +8,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"pcloudsync/internal/agentpath"
 	"pcloudsync/internal/jobobj"
 	"pcloudsync/internal/single"
 	"pcloudsync/internal/supervisor"
@@ -25,6 +26,7 @@ func keeper() int {
 		return 3
 	}
 	defer release()
+	agentpath.RecordRunning("keeper")
 	if _, err := jobobj.JoinNew(); err != nil {
 		fmt.Fprintln(os.Stderr, "pcs-agent: job object:", err)
 		return 1

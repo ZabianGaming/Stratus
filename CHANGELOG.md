@@ -33,6 +33,11 @@ try it on a small or test folder first.
 - Remaining checks before wider use: a 7-day soak and a timing test on a large real library.
 
 ## Unreleased
+- **One copy of Stratus at a time.** Opening Stratus while another copy (an installed
+  version, or a development build in another folder) is already running on the same data
+  now says which folder that copy runs from and stops, instead of opening a dashboard
+  attached to the other copy. Copies on separate data (`PCS_HOME`) are unaffected. A copy
+  older than this check records nothing, so it is not detected.
 - Stratus logo: the tray icon is the Stratus cloud (grey when offline, not set up or
   stopped; a green, amber or red badge for syncing, recovering and needs attention), and the
   dashboard header, window, taskbar, Start menu entry, Apps & features and Setup use it too.

@@ -87,6 +87,16 @@ trouble anyway, `Stratus.exe rollback` returns to the previous version; settings
 history are compatible across adjacent versions by policy (any change that is not gets a
 migration and a note in the release).
 
+## Amendment (2026-12-15): one copy at a time
+`Stratus.exe` refuses to start when another copy of Stratus is already running on the same
+data from another folder (an installed version next to a development build). The keeper and
+tray record their program path in the home (`running-keeper.txt`, `running-tray.txt`) right
+after taking their single-instance lock; the launcher checks the locks (`single.Held`) and
+compares the recorded paths with its own folder (any version under the install root counts
+as the same copy). Copies on separate data (`PCS_HOME`) have their own locks and are not
+affected. A copy older than this check records nothing and is not reported (the launch goes
+ahead, as before). Rollback: remove the check in `cmd/pcs-launch/guard.go`.
+
 ## Alternatives
 - Inno Setup / WiX / MSIX: mature, but a second code path next to the updater; MSIX
   needs code signing. Rejected for now.

@@ -25,6 +25,7 @@ func runTray() int {
 		return 0 // already running
 	}
 	defer release()
+	agentpath.RecordRunning("tray")
 	systray.Run(onReady, func() {})
 	return 0
 }

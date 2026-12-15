@@ -38,3 +38,29 @@ func Pipe() (string, error) {
 	}
 	return p + Suffix(), nil
 }
+
+// RecordRunning notes, in the home, the program now holding the lock for kind
+// ("keeper" or "tray"): Stratus.exe uses it to tell whether the Stratus already
+// running on this data is the same copy as itself (an installed version, or a
+// development build in another folder). Called right after taking the lock, so
+// the file always names the current holder. Best effort.
+func RecordRunning(kind string) {
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	h := Home()
+	if os.MkdirAll(h, 0o700) != nil {
+		return
+	}
+	os.WriteFile(filepath.Join(h, "running-"+kind+".txt"), []byte(exe), 0o600)
+}
+
+// Running returns the program recorded by RecordRunning for kind, or "".
+func Running(kind string) string {
+	b, err := os.ReadFile(filepath.Join(Home(), "running-"+kind+".txt"))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
+}
