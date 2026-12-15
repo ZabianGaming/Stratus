@@ -34,10 +34,8 @@ func lowSpaceRig(t *testing.T, files int) (*pairManager, chan pairs.Op, string, 
 	helper := filepath.Join(dir, "pw.cmd")
 	os.WriteFile(helper, []byte("@echo off\r\necho Space-Pass\r\n"), 0o600)
 	free := &atomic.Uint64{}
-	old := freeSpace
-	freeSpace = func(string) (uint64, uint64, error) { return free.Load(), 1 << 40, nil }
-	t.Cleanup(func() { freeSpace = old })
 	m := newTestPairs(t)
+	m.freeBytes = func(string) (uint64, uint64, error) { return free.Load(), 1 << 40, nil }
 	m.minFree, m.spaceTick = 20<<30, 5*time.Millisecond
 	r := &pairs.Runner{Pair: pairs.Pair{Name: "docs", Local: local, Remote: "fx:", Mode: pairs.TwoWay, SingleWriter: true},
 		Rclone: rcl, Config: conf, PasswordCommand: []string{helper}, WorkDir: filepath.Join(dir, "w"), LogDir: dir}
