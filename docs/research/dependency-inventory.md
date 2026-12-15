@@ -5,9 +5,9 @@ Binaries live outside Git (see `.gitignore`). Go module hashes are pinned in `go
 ## Agent (Phase 1, linked into `pcs-agent.exe`)
 | Module | Version | License | Use |
 |---|---|---|---|
-| golang.org/x/sys | v0.49.0 | BSD-3-Clause | DPAPI, ACLs, job objects, MoveFileEx, mutex |
-| golang.org/x/crypto | v0.58.0 | BSD-3-Clause | `nacl/secretbox` for the rclone config format (advisory GO-2026-5932 affects only the unused `openpgp` package) |
-| github.com/Microsoft/go-winio | v0.6.2 | MIT | named pipes |
+| golang.org/x/sys | v0.51.0 | BSD-3-Clause | DPAPI, ACLs, job objects, MoveFileEx, mutex |
+| golang.org/x/crypto | v0.61.0 | BSD-3-Clause | `nacl/secretbox` for the rclone config format (v0.61.0 clears advisory GO-2026-5932, which affected only the unused `openpgp` package) |
+| github.com/Microsoft/go-winio | v0.6.4 | MIT | named pipes |
 | go.etcd.io/bbolt | v1.5.1 | MIT | state store (ADR-0011) |
 | fyne.io/systray | v1.12.2 | Apache-2.0 | tray icon (pcs-tray) |
 | github.com/jchv/go-webview2 | v0.0.0-20260205173254-56598839c808 | MIT | dashboard window |

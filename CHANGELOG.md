@@ -33,6 +33,9 @@ try it on a small or test folder first.
 - Remaining checks before wider use: a 7-day soak and a timing test on a large real library.
 
 ## Unreleased
+- **Dependencies:** golang.org/x/sys 0.51.0, golang.org/x/crypto 0.61.0 (clears the
+  govulncheck notice GO-2026-5932, which did not affect Stratus), go-winio 0.6.4 (with
+  golang.org/x/sync 0.23.0). Replaces Dependabot PRs #5, #6 and #7.
 - **One copy of Stratus at a time.** Opening Stratus while another copy (an installed
   version, or a development build in another folder) is already running on the same data
   now says which folder that copy runs from and stops, instead of opening a dashboard
