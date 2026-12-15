@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -124,8 +125,8 @@ func TestNetDriveEnableRefusesADuplicateAndSavesOtherwise(t *testing.T) {
 	os.WriteFile(filepath.Join(h, "settings.json"), []byte(`{"remote":"pcs","engine":"none","pairs":[]}`), 0o600)
 	pc := &fakePC{winfsp: true, inUse: map[string]bool{}, boot: time.Hour, official: true}
 	pc.install(t)
-	restarted := 0
-	nd := &netDrive{rr: newMountRunner(), rec: journalRecorder{}, restart: func() { restarted++ }}
+	var restarted atomic.Int32 // settingsSave restarts from its own goroutine
+	nd := &netDrive{rr: newMountRunner(), rec: journalRecorder{}, restart: func() { restarted.Add(1) }}
 	cfg := loadSettings()
 	out, err := nd.enable(cfg, json.RawMessage(`{}`))
 	if err != nil || !strings.Contains(out.(map[string]any)["held"].(string), "pCloud app is running") {
@@ -142,8 +143,8 @@ func TestNetDriveEnableRefusesADuplicateAndSavesOtherwise(t *testing.T) {
 	b, _ := os.ReadFile(filepath.Join(h, "settings.json"))
 	var saved settings
 	json.Unmarshal(b, &saved)
-	if len(saved.Mounts) != 1 || saved.Mounts[0].Letter != "P" || saved.Mounts[0].Remote != "pcs:" || restarted != 1 {
-		t.Fatalf("saved %s restarted=%d", b, restarted)
+	if len(saved.Mounts) != 1 || saved.Mounts[0].Letter != "P" || saved.Mounts[0].Remote != "pcs:" || restarted.Load() != 1 {
+		t.Fatalf("saved %s restarted=%d", b, restarted.Load())
 	}
 	// Turning it off needs the confirmation, then removes it.
 	cfg = loadSettings()
