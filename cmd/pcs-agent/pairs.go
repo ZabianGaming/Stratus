@@ -38,14 +38,19 @@ type pairManager struct {
 
 	minFree   uint64        // free space a downloading pair keeps on its drive (ADR-0016)
 	spaceTick time.Duration // how often a running download re-checks free space
+	// freeBytes reads a drive's free space; nil = winfs.FreeBytes. Tests set it
+	// before the loop starts (a field, not a global, so no test races a loop
+	// still running after it ends).
+	freeBytes func(string) (free, total uint64, err error)
 }
-
-// freeSpace is replaced by tests.
-var freeSpace = winfs.FreeBytes
 
 // lowSpace reports whether local's drive is below the low-space limit.
 func (m *pairManager) lowSpace(local string) (bool, uint64) {
-	free, _, err := freeSpace(local)
+	read := m.freeBytes
+	if read == nil {
+		read = winfs.FreeBytes
+	}
+	free, _, err := read(local)
 	if err != nil {
 		return false, 0 // unknown: the run itself fails cleanly on a full disk
 	}
