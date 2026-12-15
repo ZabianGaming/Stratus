@@ -33,6 +33,9 @@ try it on a small or test folder first.
 - Remaining checks before wider use: a 7-day soak and a timing test on a large real library.
 
 ## Unreleased
+- **Checks:** `scripts/check.sh` now runs the tests under the race detector, as CI does,
+  when a C compiler is present (WinLibs gcc from winget); without one it says so and runs
+  them plainly. Two test-only data races that had kept CI red are fixed.
 - **Network Drive (ADR-0019).** A new Network Drive page turns on your whole pCloud as a
   drive in This PC, on P: like the pCloud app (or a letter you choose). Stratus never mounts
   a second pCloud drive: while the pCloud app runs or another pCloud drive is mounted, it

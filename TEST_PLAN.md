@@ -44,7 +44,9 @@
   unscoped remote), `PCS_LIVE_TASK=1` (registers and removes `PcloudSync AgentTest`).
 - rclone-backed tests use `.poc-fixtures/bin/rclone.exe` or `PCS_RCLONE`, and skip if
   it is absent.
-- The race detector needs cgo; CI runs `go test -race`.
+- Tests run under the race detector (`go test -race`, cgo) in CI and in `check.sh`. Locally
+  that needs gcc: `winget install BrechtSanders.WinLibs.POSIX.UCRT`; `check.sh` finds it
+  on PATH or in the winget package folder, and warns and runs without `-race` if absent.
 - Fork suite: `bash fork/build.sh test`. Real-CFAPI agent tests (`internal/ondemand`,
   `internal/policy`, `cmd/pcs-agent` e2e) need `.tools/out/pcs-rclone.exe` and skip without it.
 - Live engine check (sandbox only): `python -u poc/live/p2_ondemand_live.py`.
