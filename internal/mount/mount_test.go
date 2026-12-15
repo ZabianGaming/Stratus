@@ -28,10 +28,18 @@ func TestCommandIsCloudOnlyVFSMount(t *testing.T) {
 }
 
 func TestValidateRejectsUnsafeLetters(t *testing.T) {
-	for _, l := range []string{"", "P", "p", "C", "1"} {
+	for _, l := range []string{"", "C", "c", "A", "1", "PP"} {
 		if err := (Mount{Name: "m", Remote: "pcs:", Letter: l}).Validate(); err == nil {
 			t.Errorf("letter %q accepted", l)
 		}
+	}
+}
+
+func TestValidateAllowsP(t *testing.T) {
+	// The agent decides about P at start (ADR-0019): only with no pCloud app or
+	// other pCloud drive present.
+	if err := (Mount{Name: "pcloud", Remote: "pcs:", Letter: "p"}).Validate(); err != nil {
+		t.Fatal(err)
 	}
 }
 

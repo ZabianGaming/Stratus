@@ -23,8 +23,14 @@ type Mount struct {
 	CacheMaxSize string `json:"cache_max_size,omitempty"` // rclone size suffix, default 10G
 }
 
-// Validate refuses letters that must never be taken: P (official client) and
-// C (system). Availability is checked at start.
+// VolumeName labels Stratus's own network drive, so its detection of other
+// pCloud drives (ADR-0019) can tell it apart.
+const VolumeName = "pCloud (Stratus)"
+
+// Validate refuses names, remotes and letters that cannot work. P is allowed
+// (the official app's default): the agent takes it only when the official app
+// is not running and no other pCloud drive is mounted (ADR-0019). Letters A–C
+// are never taken; availability is checked at start.
 func (m Mount) Validate() error {
 	l := strings.ToUpper(m.Letter)
 	switch {
@@ -32,8 +38,6 @@ func (m Mount) Validate() error {
 		return errors.New("mount: name and remote are required")
 	case len(l) != 1 || l[0] < 'D' || l[0] > 'Z':
 		return fmt.Errorf("mount: invalid drive letter %q", m.Letter)
-	case l == "P":
-		return errors.New("mount: drive letter P is reserved for the official pCloud client")
 	}
 	return nil
 }
@@ -58,7 +62,7 @@ func (w *Worker) Command(ctx context.Context) *exec.Cmd {
 	return w.proc.Command(ctx, "mount", w.Remote, strings.ToUpper(w.Letter)+":",
 		"--vfs-cache-mode", "full", "--cache-dir", w.CacheDir, "--vfs-cache-max-size", size,
 		"--dir-cache-time", "5m", "--poll-interval", "1m", "--exclude", "*.partial",
-		"--volname", "pCloud (cloud only)",
+		"--volname", VolumeName,
 		"--log-file", filepath.Join(w.LogDir, "mount-"+w.Name+".log"), "--log-level", "INFO",
 		"--log-file-max-size", "10M", "--log-file-max-backups", "3")
 }
@@ -67,4 +71,19 @@ func (w *Worker) Command(ctx context.Context) *exec.Cmd {
 func (w *Worker) Health(ctx context.Context) error {
 	var out map[string]any
 	return w.proc.Call(ctx, "vfs/stats", nil, &out)
+}
+
+// Pending is the number of files the drive still has to upload (written
+// through the drive but not yet in pCloud). Turning the drive off waits for 0.
+func (w *Worker) Pending(ctx context.Context) (int, error) {
+	var out struct {
+		DiskCache struct {
+			InProgress int `json:"uploadsInProgress"`
+			Queued     int `json:"uploadsQueued"`
+		} `json:"diskCache"`
+	}
+	if err := w.proc.Call(ctx, "vfs/stats", nil, &out); err != nil {
+		return 0, err
+	}
+	return out.DiskCache.InProgress + out.DiskCache.Queued, nil
 }

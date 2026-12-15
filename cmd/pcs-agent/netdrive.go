@@ -1,0 +1,305 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
+
+	"pcloudsync/internal/mount"
+)
+
+// Network drive (ADR-0019): the whole pCloud account as a drive letter
+// (official rclone mount over WinFsp), managed from the dashboard's Network
+// Drive page. It uses P: by default, like the official pCloud app, and it
+// never mounts a second copy of pCloud next to another one:
+//
+//   - while the official pCloud app (pCloud.exe) runs, the drive is held;
+//   - while any other drive is labelled as a pCloud drive, it is held;
+//   - a letter in use is never taken.
+//
+// A held drive starts only when the owner chooses Try again. P: itself is
+// never inspected (it is the official app's drive); "in use" is all Stratus
+// looks at.
+
+const netDriveName = "pcloud"
+
+type pcDrive struct {
+	Letter string `json:"letter"`
+	Label  string `json:"label"`
+}
+
+// Probes of this PC, replaceable in tests.
+var (
+	officialAppRunning = func() bool { return processRunning("pCloud.exe") }
+	otherPCloudDrives  = scanPCloudDrives
+	letterInUse        = func(l string) bool {
+		mask, err := windows.GetLogicalDrives()
+		return err == nil && mask&(1<<(strings.ToUpper(l)[0]-'A')) != 0
+	}
+	winfspInstalled = func() bool {
+		for _, k := range []string{`SOFTWARE\WOW6432Node\WinFsp`, `SOFTWARE\WinFsp`} {
+			key, err := registry.OpenKey(registry.LOCAL_MACHINE, k, registry.QUERY_VALUE)
+			if err != nil {
+				continue
+			}
+			dir, _, err := key.GetStringValue("InstallDir")
+			key.Close()
+			if err == nil {
+				if _, err := os.Stat(filepath.Join(dir, "bin", "winfsp-x64.dll")); err == nil {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	sinceBoot = windows.DurationSinceBoot
+)
+
+// netDriveBootGrace: right after Windows starts, the official app may not be
+// running yet. The drive waits until this long after boot before deciding,
+// so it does not take P: from the official app at sign-in.
+const netDriveBootGrace = 3 * time.Minute
+
+// scanPCloudDrives lists drives whose label says pCloud, other than Stratus's
+// own drive. P: is not inspected. Each label read is bounded: a disconnected
+// network drive can hang the call.
+func scanPCloudDrives() []pcDrive {
+	mask, err := windows.GetLogicalDrives()
+	if err != nil {
+		return nil
+	}
+	var out []pcDrive
+	for i := 3; i < 26; i++ {
+		l := string(rune('A' + i))
+		if mask&(1<<i) == 0 || l == "P" {
+			continue
+		}
+		root, _ := windows.UTF16PtrFromString(l + `:\`)
+		switch windows.GetDriveType(root) {
+		case windows.DRIVE_FIXED, windows.DRIVE_REMOVABLE, windows.DRIVE_REMOTE, windows.DRIVE_RAMDISK:
+		default:
+			continue
+		}
+		got := make(chan string, 1)
+		go func() {
+			label := make([]uint16, 261)
+			if windows.GetVolumeInformation(root, &label[0], uint32(len(label)), nil, nil, nil, nil, 0) == nil {
+				got <- windows.UTF16ToString(label)
+			} else {
+				got <- ""
+			}
+		}()
+		var label string
+		select {
+		case label = <-got:
+		case <-time.After(2 * time.Second):
+		}
+		if strings.Contains(strings.ToLower(label), "pcloud") && label != mount.VolumeName {
+			out = append(out, pcDrive{Letter: l, Label: label})
+		}
+	}
+	return out
+}
+
+// netDriveHold says why the network drive must not be mounted on letter now,
+// or "" when it may. own is true when Stratus's drive already holds letter.
+func netDriveHold(letter string, own bool) string {
+	l := strings.ToUpper(letter)
+	if !winfspInstalled() {
+		return "WinFsp is not installed. The network drive needs it (free, from winfsp.dev); install it, then choose Try again."
+	}
+	if officialAppRunning() {
+		return "The pCloud app is running on this PC and manages its own pCloud drive. Stratus does not mount a second copy of pCloud; quit the pCloud app first (its tray icon → Exit), then choose Try again."
+	}
+	if ds := otherPCloudDrives(); len(ds) > 0 {
+		return fmt.Sprintf("pCloud is already mounted on this PC as %s: (%q). Stratus does not mount a second copy of pCloud; disconnect that drive first, then choose Try again.", ds[0].Letter, ds[0].Label)
+	}
+	if !own && letterInUse(l) {
+		if l == "P" {
+			return "Drive letter P: is in use on this PC (it is usually the pCloud app's drive). Choose another letter."
+		}
+		return fmt.Sprintf("Drive letter %s: is in use on this PC. Choose another letter.", l)
+	}
+	return ""
+}
+
+// netDriveWarning is shown while Stratus's drive is mounted and another
+// pCloud drive or the pCloud app appeared later (for example started after
+// Stratus at sign-in). The drive is not turned off by itself: files written
+// to it may still be uploading.
+func netDriveWarning() string {
+	warnMu.Lock()
+	defer warnMu.Unlock()
+	if time.Since(warnAt) < 10*time.Second { // the dashboard asks every few seconds
+		return warnLast
+	}
+	warnAt, warnLast = time.Now(), netDriveWarningNow()
+	return warnLast
+}
+
+var (
+	warnMu   sync.Mutex
+	warnAt   time.Time
+	warnLast string
+)
+
+func netDriveWarningNow() string {
+	if officialAppRunning() {
+		return "The pCloud app started while Stratus's network drive is mounted. Two pCloud drives on one PC can save conflicting copies of the same file: quit the pCloud app, or turn this drive off."
+	}
+	if ds := otherPCloudDrives(); len(ds) > 0 {
+		return fmt.Sprintf("Another pCloud drive (%s:) is mounted next to Stratus's network drive. Two pCloud drives on one PC can save conflicting copies of the same file: disconnect one of them.", ds[0].Letter)
+	}
+	return ""
+}
+
+type netDrive struct {
+	rr      *rootRunner
+	rec     journalRecorder
+	restart func()
+}
+
+func (n *netDrive) status(cfg settings) (any, error) {
+	out := map[string]any{"winfsp": winfspInstalled(), "official_running": officialAppRunning(),
+		"pcloud_drives": orEmpty(otherPCloudDrives()), "enabled": false}
+	var free []string
+	for i := 3; i < 26; i++ {
+		if l := string(rune('A' + i)); !letterInUse(l) {
+			free = append(free, l)
+		}
+	}
+	out["free_letters"] = free
+	for _, s := range n.rr.mountStatus(cfg) {
+		if s.Name != netDriveName {
+			continue
+		}
+		out["enabled"], out["mount"] = true, s
+		if w := n.rr.mountWorker(netDriveName); w != nil && s.State == "running" {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			if p, err := w.Pending(ctx); err == nil {
+				out["pending"] = p
+			}
+			cancel()
+		}
+	}
+	if out["enabled"] == false {
+		out["hold"] = netDriveHold("P", false) // what turning it on with P: would meet
+	}
+	return out, nil
+}
+
+func orEmpty(d []pcDrive) []pcDrive {
+	if d == nil {
+		return []pcDrive{}
+	}
+	return d
+}
+
+// enable adds the network drive to the settings (the core restarts to apply).
+// Refused, with the reason, whenever it would duplicate a pCloud drive.
+func (n *netDrive) enable(cfg settings, raw json.RawMessage) (any, error) {
+	var req struct {
+		Letter string `json:"letter"`
+	}
+	if err := json.Unmarshal(raw, &req); err != nil {
+		return nil, err
+	}
+	l := strings.ToUpper(strings.TrimSpace(req.Letter))
+	if l == "" {
+		l = "P"
+	}
+	m := mount.Mount{Name: netDriveName, Remote: cfg.Remote + ":", Letter: l}
+	if err := m.Validate(); err != nil {
+		return nil, err
+	}
+	for _, x := range cfg.Mounts {
+		if x.Name == netDriveName {
+			return nil, errors.New("the network drive is already on")
+		}
+	}
+	if why := netDriveHold(l, false); why != "" {
+		return map[string]any{"held": why}, nil
+	}
+	if err := n.saveMounts(append(append([]mount.Mount{}, cfg.Mounts...), m)); err != nil {
+		return nil, err
+	}
+	n.rec.Record("netdrive-on", netDriveName, l+":")
+	return map[string]any{"saved": true}, nil
+}
+
+// disable removes the network drive. Files written to the drive that have not
+// reached pCloud yet would stay behind in its cache, so it waits for them.
+func (n *netDrive) disable(cfg settings, raw json.RawMessage) (any, error) {
+	if !confirmed(raw) {
+		return nil, errors.New("turning the network drive off must be confirmed")
+	}
+	var keep []mount.Mount
+	found := false
+	for _, x := range cfg.Mounts {
+		if x.Name == netDriveName {
+			found = true
+			continue
+		}
+		keep = append(keep, x)
+	}
+	if !found {
+		return nil, errors.New("the network drive is not on")
+	}
+	if w := n.rr.mountWorker(netDriveName); w != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		p, err := w.Pending(ctx)
+		cancel()
+		running := false
+		for _, s := range n.rr.mountStatus(cfg) {
+			running = running || (s.Name == netDriveName && s.State == "running")
+		}
+		switch {
+		case running && err != nil:
+			return nil, errors.New("Stratus could not check whether files are still uploading from the drive; try again in a minute")
+		case p > 0:
+			return nil, fmt.Errorf("%d file%s written to the drive %s still uploading to pCloud; try again when %s done", p, plural(p), map[bool]string{true: "is", false: "are"}[p == 1], map[bool]string{true: "it is", false: "they are"}[p == 1])
+		}
+	}
+	if keep == nil {
+		keep = []mount.Mount{}
+	}
+	if err := n.saveMounts(keep); err != nil {
+		return nil, err
+	}
+	n.rec.Record("netdrive-off", netDriveName, "")
+	return map[string]any{"saved": true}, nil
+}
+
+// retry starts a held network drive if nothing holds it any more.
+func (n *netDrive) retry() (any, error) {
+	if why := n.rr.retryMount(netDriveName); why != "" {
+		return map[string]any{"held": why}, nil
+	}
+	return map[string]any{"started": true}, nil
+}
+
+// saveMounts rewrites only "mounts" in settings.json and applies it through
+// the same checked path as the dashboard's settings-save.
+func (n *netDrive) saveMounts(ms []mount.Mount) error {
+	b, err := os.ReadFile(filepath.Join(home(), "settings.json"))
+	if err != nil {
+		return errors.New("set up Stratus first (sign in and add a sync)")
+	}
+	var cur map[string]any
+	if err := json.Unmarshal(b, &cur); err != nil {
+		return fmt.Errorf("settings.json is unreadable: %w", err)
+	}
+	cur["mounts"] = ms
+	raw, _ := json.Marshal(cur)
+	_, err = settingsSave(raw, n.rec, n.restart)
+	return err
+}

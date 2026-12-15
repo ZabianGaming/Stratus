@@ -33,6 +33,12 @@ try it on a small or test folder first.
 - Remaining checks before wider use: a 7-day soak and a timing test on a large real library.
 
 ## Unreleased
+- **Network Drive (ADR-0019).** A new Network Drive page turns on your whole pCloud as a
+  drive in This PC, on P: like the pCloud app (or a letter you choose). Stratus never mounts
+  a second pCloud drive: while the pCloud app runs or another pCloud drive is mounted, it
+  holds off and tells you why; **Try again** mounts it once nothing is in the way. Turning
+  it off waits until files written to it have uploaded. Needs WinFsp (linked from the page).
+- Add sync no longer picks a drive letter for you; the help explains when one is useful.
 - **Several full mirrors (ADR-0018).** Add sync offers Full mirror again after the first one,
   so separate pCloud folders (for example one per person) can each have a complete copy on
   this PC. Two syncs of the same files are still refused, also a folder and a folder inside

@@ -23,7 +23,9 @@ Each device runs **one storage mode for its main namespace**:
 | **On-demand** | the same CFAPI engine, nothing pinned, bounded cache (ADR-0007) | Placeholders, plus clean cached files that get evicted | Low-disk devices |
 | Cloud-only drive (optional) | `rclone mount` + WinFsp | Nothing durable. VFS cache only. | Occasional access |
 
-- **Stable path:** a per-device drive letter (default **`L:`**, configurable; never `P:`)
+- **Stable path:** a per-device drive letter (default **`L:`**, configurable; never `P:`;
+  *ADR-0019: syncs default to no letter, and the network drive may use P: when no other pCloud
+  drive is present*)
   points at the mode's root folder. The agent recreates it at logon and refuses to
   start if the letter is taken.
   - Full mirror: a plain folder can be aliased directly.

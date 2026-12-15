@@ -33,6 +33,9 @@ type rootRunner struct {
 	letters map[string]string
 	mounts  map[string]*mount.Worker
 	mErrs   map[string]string
+	mHeld   map[string]string   // network drives held (ADR-0019): name -> reason
+	mStart  func(m mount.Mount) // starts one mount (set by startMounts)
+	mCfg    map[string]mount.Mount
 	owner   *pauseBook      // roots the owner paused (ADR-0014)
 	names   map[string]bool // configured roots
 }
@@ -89,7 +92,7 @@ func validateRoots(roots []ondemand.Root) map[string]string {
 func startRoots(ctx context.Context, cfg settings, sup *supervisor.Supervisor, rec journalRecorder, book *letterBook, owner *pauseBook) *rootRunner {
 	rr := &rootRunner{sup: sup, rec: rec, workers: map[string]*ondemand.Worker{}, errs: validateRoots(cfg.Roots),
 		letters: map[string]string{}, mounts: map[string]*mount.Worker{}, mErrs: map[string]string{}, owner: owner,
-		names: map[string]bool{}}
+		names: map[string]bool{}, mHeld: map[string]string{}, mCfg: map[string]mount.Mount{}}
 	for _, r := range cfg.Roots {
 		rr.names[r.Name] = true
 	}
@@ -152,11 +155,24 @@ func startRoots(ctx context.Context, cfg settings, sup *supervisor.Supervisor, r
 }
 
 // startMounts runs the optional cloud-only drives. A mount letter must be
-// free and not used by a root; P and C are never taken.
+// free and not used by a root; A–C are never taken. The network drive
+// (ADR-0019) is also held while the official pCloud app runs or another
+// pCloud drive is mounted, and decides only after the boot grace period.
 func (rr *rootRunner) startMounts(ctx context.Context, cfg settings, conf, exe string) {
 	used := map[string]bool{}
 	for _, r := range cfg.Roots {
 		used[strings.ToUpper(r.Letter)] = true
+	}
+	rr.mStart = func(m mount.Mount) {
+		l := strings.ToUpper(m.Letter)
+		w := &mount.Worker{Mount: m, Bin: cfg.Rclone, Config: conf, CacheDir: filepath.Join(home(), "vfs", m.Name),
+			LogDir: filepath.Join(home(), "logs"), PasswordCommand: []string{exe, "credhelper"}}
+		rr.mu.Lock()
+		rr.mounts[m.Name] = w
+		delete(rr.mHeld, m.Name)
+		rr.mu.Unlock()
+		go rr.sup.Run(ctx, supervisor.Spec{Name: "mount-" + m.Name, Command: w.Command, Health: w.Health})
+		rr.rec.Record("mount-start", m.Name, l)
 	}
 	for _, m := range cfg.Mounts {
 		err := m.Validate()
@@ -164,44 +180,115 @@ func (rr *rootRunner) startMounts(ctx context.Context, cfg settings, conf, exe s
 		if err == nil && used[l] {
 			err = fmt.Errorf("drive letter %s already used", l)
 		}
-		if err == nil {
-			if _, serr := os.Stat(l + `:\`); serr == nil {
-				err = fmt.Errorf("drive letter %s is in use", l)
-			}
-		}
 		if err != nil {
 			rr.mErrs[m.Name] = err.Error()
 			rr.rec.Record("mount-refused", m.Name, err.Error())
 			continue
 		}
 		used[l] = true
-		w := &mount.Worker{Mount: m, Bin: cfg.Rclone, Config: conf, CacheDir: filepath.Join(home(), "vfs", m.Name),
-			LogDir: filepath.Join(home(), "logs"), PasswordCommand: []string{exe, "credhelper"}}
-		rr.mounts[m.Name] = w
-		go rr.sup.Run(ctx, supervisor.Spec{Name: "mount-" + m.Name, Command: w.Command, Health: w.Health})
-		rr.rec.Record("mount-start", m.Name, l)
+		rr.mCfg[m.Name] = m
+		if m.Name == netDriveName {
+			m := m
+			decide := func() {
+				if why := netDriveHold(l, false); why != "" {
+					rr.mu.Lock()
+					rr.mHeld[m.Name] = why
+					rr.mu.Unlock()
+					rr.rec.Record("mount-held", m.Name, why)
+					return
+				}
+				rr.mStart(m)
+			}
+			if wait := netDriveBootGrace - sinceBoot(); wait > 0 {
+				rr.mu.Lock()
+				rr.mHeld[m.Name] = "waiting"
+				rr.mu.Unlock()
+				go func() {
+					select {
+					case <-ctx.Done():
+					case <-time.After(wait):
+						decide()
+					}
+				}()
+				continue
+			}
+			decide()
+			continue
+		}
+		if _, serr := os.Stat(l + `:\`); serr == nil {
+			rr.mErrs[m.Name] = fmt.Sprintf("drive letter %s is in use", l)
+			rr.rec.Record("mount-refused", m.Name, rr.mErrs[m.Name])
+			continue
+		}
+		rr.mStart(m)
 	}
 }
 
+// retryMount starts a held network drive when nothing holds it any more;
+// otherwise it returns the reason.
+func (rr *rootRunner) retryMount(name string) string {
+	rr.mu.Lock()
+	why, held := rr.mHeld[name]
+	m, ok := rr.mCfg[name]
+	start := rr.mStart
+	rr.mu.Unlock()
+	switch {
+	case !ok:
+		return "the network drive is not on"
+	case !held:
+		return "" // already running
+	case why == "waiting":
+		return "Stratus waits a few minutes after Windows starts, so the pCloud app can start first; it decides by itself shortly."
+	}
+	if why = netDriveHold(m.Letter, false); why != "" {
+		rr.mu.Lock()
+		rr.mHeld[name] = why
+		rr.mu.Unlock()
+		return why
+	}
+	start(m)
+	return ""
+}
+
+func (rr *rootRunner) mountWorker(name string) *mount.Worker {
+	rr.mu.Lock()
+	defer rr.mu.Unlock()
+	return rr.mounts[name]
+}
+
 type mountStatus struct {
-	Name   string `json:"name"`
-	Letter string `json:"letter"`
-	State  string `json:"state"`
-	PID    int    `json:"pid,omitempty"`
-	Error  string `json:"error,omitempty"`
+	Name    string `json:"name"`
+	Letter  string `json:"letter"`
+	State   string `json:"state"` // running, starting, ..., held, waiting, refused
+	PID     int    `json:"pid,omitempty"`
+	Error   string `json:"error,omitempty"`
+	Held    string `json:"held,omitempty"`    // why the network drive is not mounted
+	Warning string `json:"warning,omitempty"` // another pCloud drive appeared while mounted
 }
 
 func (rr *rootRunner) mountStatus(cfg settings) []mountStatus {
 	sup := rr.sup.Status()
 	var out []mountStatus
 	for _, m := range cfg.Mounts {
+		rr.mu.Lock()
 		s := mountStatus{Name: m.Name, Letter: strings.ToUpper(m.Letter), Error: rr.mErrs[m.Name], State: "refused"}
-		if _, ok := rr.mounts[m.Name]; ok {
+		_, running := rr.mounts[m.Name]
+		why, held := rr.mHeld[m.Name]
+		rr.mu.Unlock()
+		switch {
+		case running:
 			ws := sup["mount-"+m.Name]
 			s.State, s.PID = string(ws.State), ws.PID
 			if s.State == "" {
 				s.State = "starting"
 			}
+			if m.Name == netDriveName {
+				s.Warning = netDriveWarning()
+			}
+		case held && why == "waiting":
+			s.State = "waiting"
+		case held:
+			s.State, s.Held = "held", why
 		}
 		out = append(out, s)
 	}

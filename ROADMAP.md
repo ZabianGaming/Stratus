@@ -58,7 +58,13 @@ stable path, cache safety, adoption proof, optional mount. Open: fork Linux-code
   low-disk behavior.
 - P2-6 Adoption proof (H07) on a 50 GB fixture: existing local files become in-sync
   placeholders with no download (bytes transferred measured).
-- P2-7 Optional cloud-only mount mode (WinFsp), separate drive letter.
+- P2-7 Optional cloud-only mount mode (WinFsp), separate drive letter. *Network Drive page
+  (ADR-0019, branch `network-drive`): P: by default, held while the pCloud app or another
+  pCloud drive is present.*
+
+## Network Drive page (ADR-0019)
+**Built on branch `network-drive` (2026-12-15), on top of `multi-mirror`.** Open: the owner's
+check of the page and a real mount of P: (with the pCloud app quit).
 
 ## Phase 3 — Sync (gate: five-device safety, H05)
 **Done 2026-12-11** (`docs/test-results/2026-12-11-phase3.md`): folder pairs in five modes,

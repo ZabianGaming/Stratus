@@ -22,6 +22,7 @@
 | Explorer | Notification churn and scroll stability (Process Monitor/ETW) | Bench PC |
 | Security | Secret redaction scan of logs and process command lines, pipe ACLs, rc auth, config ACLs | CI + local |
 | Soak | 7 days, then a 30-day pilot; leaks, recovery counts | Pilot PC |
+| Network drive (ADR-0019) | `cmd/pcs-agent/TestNetDrive*` (held while the pCloud app runs, another pCloud drive is mounted, the letter is in use or WinFsp is missing; Try again; boot wait; enable/disable saves only when allowed); `internal/mount` (P allowed, real WinFsp mount); owner: page check and a real P: mount with the pCloud app quit | CI + owner |
 | Several full mirrors (ADR-0018) | `internal/pairs/TestValidateSeveralMirrors` (siblings allowed; nested or identical pCloud folders refused in either order; nested local folders refused; legacy `mirror` name); `cmd/pcs-agent/TestAgentRunsSeveralMirrors` (two mirrors converge on a fixture, parent refused by `settings-check`); wizard and sandbox run by the owner | CI + owner |
 | Syncs list (ADR-0014) | Letter record and cleanup, pause persistence and enforcement, gate pause, Stop for pairs and roots, removal retry, overlap and duplicate names; real-CFAPI detach (`internal/ondemand/TestStoppedRootDetachKeepsDownloadsAndRemovesPlaceholders`) | CI + local |
 | Disk space (ADR-0016) | Low space holds and stops downloading pairs, resumes when free (`cmd/pcs-agent/lowspace_test.go`); free space of a not-yet-created folder; used bytes skip cloud-only placeholders (real CFAPI); `rclone size` excludes `/.pcs` | CI + local |

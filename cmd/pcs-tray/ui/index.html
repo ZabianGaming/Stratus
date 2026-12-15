@@ -213,6 +213,7 @@ table.log td.d { white-space: normal; width: 100%; color: var(--muted); }
   <nav id="nav">
     <button data-page="overview" class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12l9-8 9 8M5 10v10h14V10"/></svg><span class="label">Overview</span></button>
     <button data-page="syncs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19.5 10 4 4 0 0 1 18 18z"/><path d="M10 13h6M13 10l3 3-3 3"/></svg><span class="label">Syncs</span><span class="badge" id="badgeSyncs" hidden></span></button>
+    <button data-page="netdrive"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="10" rx="2"/><path d="M12 14v4M7 20h10M7 9h.01"/></svg><span class="label">Network Drive</span><span class="badge" id="badgeNetdrive" hidden></span></button>
     <button data-page="conflicts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3h8v6l-4 3-4-3zM8 21h8v-6l-4-3-4 3z"/></svg><span class="label">Conflicts</span><span class="badge" id="badgeConflicts" hidden></span></button>
     <button data-page="activity"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span class="label">Activity</span></button>
     <span class="navfill"></span>
@@ -236,7 +237,12 @@ table.log td.d { white-space: normal; width: 100%; color: var(--muted); }
       <button class="btn primary" id="addSync">Add sync</button></div>
     <div class="synchead" id="syncHead"><span>Folder on this PC</span><span>pCloud folder</span><span>Status</span><span></span><span></span></div>
     <div id="syncsList"></div>
-    <div id="mountsList"></div>
+  </section>
+
+  <section class="page" id="page-netdrive">
+    <h2>Network Drive</h2>
+    <p class="sub">Your whole pCloud account as a drive in This PC, like the pCloud app's P: drive. Files download when you open them; nothing is kept as a full copy on this PC.</p>
+    <div class="card" id="ndCard"><p class="muted">Loading…</p></div>
   </section>
 
   <section class="page" id="page-conflicts">
@@ -434,6 +440,7 @@ function show(page) {
   if (page === "activity") loadActivity();
   if (page === "setup") wiz.render();
   if (page === "overview") loadMachine();
+  if (page === "netdrive") loadNetDrive();
 }
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => show(b.dataset.page));
 
@@ -456,8 +463,64 @@ let autoCheck = justUpdated;
 async function refresh() {
   try { status = await call("status"); } catch (e) { status = null; }
   renderHeader(); renderOverview(); renderSyncs(); renderSettings(); renderUpdate();
+  if ($("page-netdrive").classList.contains("active")) loadNetDrive();
+  else { const m = (status?.mounts || []).find(x => x.name === "pcloud"); setBadge("badgeNetdrive", m && (m.held || m.warning) ? 1 : 0); }
   // Opened by the tray right after an update: confirm with a fresh check once the agent answers.
   if (autoCheck && status) { autoCheck = false; $("checkUpdate").click(); }
+}
+// Network Drive (ADR-0019): the whole account as a drive letter. Stratus never
+// mounts a second pCloud drive: while the pCloud app runs or another pCloud
+// drive is mounted, turning it on is refused and a configured drive is held.
+const nd = { data: null, letter: "" };
+async function loadNetDrive() {
+  try { nd.data = await call("netdrive-status"); } catch (e) { $("ndCard").innerHTML = `<p class="err">${esc(e.message || e)}</p>`; return; }
+  renderNetDrive();
+}
+function renderNetDrive() {
+  const d = nd.data, el = $("ndCard"); if (!d) return;
+  const m = d.mount;
+  setBadge("badgeNetdrive", m && (m.held || m.warning) ? 1 : 0);
+  const winfsp = d.winfsp ? "" : `<button class="btn" type="button" id="ndWinfsp">Get WinFsp</button>`;
+  if (!d.enabled) {
+    const free = d.free_letters || [];
+    if (!nd.letter || !free.includes(nd.letter)) nd.letter = free.includes("P") ? "P" : (free[0] || "");
+    const blocked = !d.winfsp || d.official_running || (d.pcloud_drives || []).length > 0;
+    const why = blocked ? d.hold : "";
+    el.innerHTML = `<h3>Network drive is off</h3>
+      ${why ? `<div class="banner bad"><b>Stratus will not mount pCloud right now.</b> ${esc(why)}</div>` : ""}
+      <label class="field" for="ndLetter">Drive letter</label>
+      <p class="help">P: is the pCloud app's usual letter. Stratus uses it only when it is free.</p>
+      <select id="ndLetter">${free.map(l => `<option value="${l}" ${l === nd.letter ? "selected" : ""}>${l}:</option>`).join("")}</select>
+      <p class="help">Works while Stratus runs. Files you open are kept in a cache on this PC (up to 10 GB) and changes upload within seconds. Needs WinFsp, a free driver for drives like this one.</p>
+      <div class="actions"><button class="btn primary" type="button" id="ndOn" ${blocked || !nd.letter ? "disabled" : ""}>Turn on network drive</button>${winfsp}
+        <button class="btn" type="button" id="ndCheck">Check again</button></div>`;
+    $("ndLetter").onchange = e => nd.letter = e.target.value;
+    $("ndOn").onclick = () => act(async () => {
+      const r = await call("netdrive-enable", { letter: nd.letter });
+      if (r.held) throw new Error(r.held);
+    }, `Network drive turned on as ${nd.letter}:. Stratus is applying the change.`);
+  } else {
+    const label = { running: "Mounted", starting: "Starting…", held: "Not mounted", waiting: "Waiting", refused: "Not mounted", backoff: "Restarting", degraded: "Keeps failing" }[m.state] || m.state;
+    const pending = d.pending ? `${d.pending} file${d.pending === 1 ? "" : "s"} uploading to pCloud` : (m.state === "running" ? "Everything is uploaded" : "");
+    el.innerHTML = `<h3>Network drive ${esc(m.letter)}:</h3>
+      ${m.held ? `<div class="banner bad"><b>Stratus did not mount pCloud, to avoid a second pCloud drive.</b> ${esc(m.held)}</div>` : ""}
+      ${m.state === "waiting" ? `<div class="banner">Windows started a moment ago. Stratus waits a few minutes so the pCloud app can start first; if it does not, the drive is mounted then.</div>` : ""}
+      ${m.warning ? `<div class="banner bad"><b>Two pCloud drives.</b> ${esc(m.warning)}</div>` : ""}
+      ${m.error ? `<p class="err">${esc(m.error)}</p>` : ""}
+      <table class="kv"><tbody><tr><td class="muted">State</td><td class="${itemState(m.state)}">${esc(label)}</td></tr>
+        ${pending ? `<tr><td class="muted">Uploads</td><td>${esc(pending)}</td></tr>` : ""}</tbody></table>
+      <div class="actions" style="margin-top:10px">${m.state === "running" ? `<button class="btn" type="button" data-open="${esc(m.letter)}:\\">Open ${esc(m.letter)}:</button>` : ""}
+        ${m.held ? `<button class="btn primary" type="button" id="ndRetry">Try again</button>` : ""}${winfsp}
+        <button class="btn danger" type="button" id="ndOff">Turn off</button></div>`;
+    const r = $("ndRetry");
+    if (r) r.onclick = async () => { try { const x = await call("netdrive-retry"); toast(x.held ? x.held : "Mounting the network drive."); } catch (e) { toast(String(e.message || e)); } loadNetDrive(); };
+    $("ndOff").onclick = async () => {
+      if (!await confirmBox(`Turn off network drive ${m.letter}:?`, "The drive disappears from This PC. Nothing is deleted from pCloud. If files written to the drive are still uploading, Stratus asks you to wait.", "Turn off")) return;
+      act(() => call("netdrive-disable", { confirm: true }), "Network drive turned off. Stratus is applying the change.");
+    };
+  }
+  const w = $("ndWinfsp"); if (w) w.onclick = () => act(() => window.pcsOpenWeb("https://winfsp.dev/rel/"));
+  const c = $("ndCheck"); if (c) c.onclick = () => loadNetDrive();
 }
 function renderHeader() {
   if (!status) { $("stateText").textContent = hasBridge ? "Agent not running" : "Preview (no agent)"; $("stateDot").style.background = "var(--idle)"; return; }
@@ -598,9 +661,6 @@ function renderSyncs() {
   $("syncHead").hidden = !items.length;
   $("syncsList").innerHTML = items.length ? items.map(([k, x]) => syncBox(k, x)).join("")
     : `<div class="card muted">${status ? "Nothing syncs on this PC yet. Use Add sync to choose a folder." : "Stratus is not running."}</div>`;
-  const mounts = status?.mounts || [];
-  $("mountsList").innerHTML = mounts.length ? `<div class="card"><h3>Cloud-only drives</h3><table><thead><tr><th>Name</th><th>Drive</th><th>State</th><th></th></tr></thead><tbody>` +
-    mounts.map(m => `<tr><td>${esc(m.name)}</td><td>${esc(m.letter)}:</td><td class="${itemState(m.state)}">${esc(m.state)}${m.error ? `<div class="err">${esc(m.error)}</div>` : ""}</td><td><button class="btn" data-open="${esc(m.letter)}:\\">Open</button></td></tr>`).join("") + `</tbody></table></div>` : "";
 }
 $("syncsList").addEventListener("click", ev => {
   if (ev.target.closest("button:not(.sexp), a, input, .sdetail")) return;
@@ -907,7 +967,7 @@ async function signIn() {
 // Setup wizard. It only edits settings; a first sync with anything to decide waits for approval (ADR-0015).
 const wiz = {
   step: 0, inv: null, current: {}, choice: null,
-  reset() { this.step = 0; this.choice = { mode: "", folder: "", letter: "L", cloud: "", folderAuto: true }; },
+  reset() { this.step = 0; this.choice = { mode: "", folder: "", letter: "", cloud: "", folderAuto: true }; },
   // e.g. D:\pCloud Photos for /Photos; never a folder another sync already uses.
   defaultFolder() {
     const leaf = this.choice.cloud ? this.choice.cloud.split("/").pop() : "";
@@ -945,7 +1005,7 @@ const wiz = {
       body.querySelectorAll("input[name=mode]").forEach(r => r.onchange = () => this.choice.mode = r.value);
     } else if (this.step === 1) {
       const free = this.inv?.free_letters || [];
-      if (this.choice.letter && !free.includes(this.choice.letter)) this.choice.letter = free.includes("L") ? "L" : (free[0] || "");
+      if (this.choice.letter && !free.includes(this.choice.letter)) this.choice.letter = "";
       const big = (this.inv?.drives || []).filter(x => x.type === "fixed" && x.letter !== "P").sort((a, b) => b.free_bytes - a.free_bytes)[0];
       this.drive = big ? big.letter + ":\\" : "D:\\";
       if (this.choice.folderAuto || !this.choice.folder) this.choice.folder = this.defaultFolder();
@@ -955,7 +1015,7 @@ const wiz = {
         <div class="pick"><input type="text" id="wizCloud" value="${esc(cloudLabel)}" readonly><button class="btn" id="wizCloudBrowse" type="button">Choose…</button></div>
         <label class="field" for="wizFolder">Folder on this PC</label><p class="help">A new, empty folder is safest. Never use the official app's P: drive or your existing backup folder.</p>
         <div class="pick"><input type="text" id="wizFolder" value="${esc(this.choice.folder)}"><button class="btn" id="wizBrowse" type="button">Browse…</button></div>
-        <label class="field" for="wizLetter">Drive letter (optional)</label><p class="help">A shortcut: the same folder also appears in This PC as its own drive, like <span class="mono">${esc(this.choice.letter || "L")}:</span>. Nothing extra is downloaded or stored, and removing the letter never touches your files. P is reserved for the official app.</p>
+        <label class="field" for="wizLetter">Drive letter (optional)</label><p class="help">Most syncs don't need one. Choose a letter if apps or your other PCs should find these files at the same path (like <span class="mono">L:\\Photos</span>) wherever the folder lives. It's the same folder, not a copy, and removing the letter never touches your files. P is left for pCloud drives.</p>
         <select id="wizLetter"><option value="" ${this.choice.letter ? "" : "selected"}>No drive letter</option>${free.map(l => `<option value="${l}" ${l === this.choice.letter ? "selected" : ""}>${l}:</option>`).join("")}</select>`;
       $("wizFolder").oninput = e => { this.choice.folder = e.target.value; this.choice.folderAuto = false; }; $("wizLetter").onchange = e => this.choice.letter = e.target.value;
       $("wizBrowse").disabled = typeof window.pcsPickFolder !== "function";

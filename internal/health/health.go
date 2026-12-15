@@ -112,7 +112,7 @@ func kindName(k string) string {
 	case "pair":
 		return "Folder pair"
 	case "mount":
-		return "Cloud drive"
+		return "Network drive"
 	}
 	return "Sync root"
 }

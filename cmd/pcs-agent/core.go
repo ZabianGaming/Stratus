@@ -153,6 +153,7 @@ func core() int {
 	lg := &loginState{}
 	rf := &remoteFolders{}
 	tv := newTrashView(rec)
+	nd := &netDrive{rr: roots, rec: rec, restart: restartCore}
 	sizes := &remoteSizes{}
 	pipe, err := ipc.AgentPipeName()
 	if err != nil {
@@ -196,6 +197,10 @@ func core() int {
 		"trash-clear":        func(p json.RawMessage) (any, error) { return tv.clear(ctx, p) },
 		"trash-clear-status": func(json.RawMessage) (any, error) { return tv.clearStatus() },
 		"trash-clear-cancel": func(json.RawMessage) (any, error) { return tv.cancelClear() },
+		"netdrive-status":    func(json.RawMessage) (any, error) { return nd.status(cfg) },
+		"netdrive-enable":    func(p json.RawMessage) (any, error) { return nd.enable(cfg, p) },
+		"netdrive-disable":   func(p json.RawMessage) (any, error) { return nd.disable(cfg, p) },
+		"netdrive-retry":     func(json.RawMessage) (any, error) { return nd.retry() },
 		"update-check": func(json.RawMessage) (any, error) {
 			up.check(ctx, true)
 			return up.status(), nil
