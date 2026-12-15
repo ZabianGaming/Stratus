@@ -146,6 +146,9 @@ func run(args []string) int {
 			return fail("Missing " + p + ".\nReinstall Stratus (or run scripts/build-app.sh in the development tree).")
 		}
 	}
+	if dir := otherCopy(filepath.Dir(self)); dir != "" {
+		return fail(otherCopyMessage(dir))
+	}
 	// Order matters little: the tray shows "agent not running" until the keeper is up.
 	if err := start(agent, "run"); err != nil {
 		return fail("Could not start the sync agent: " + err.Error())

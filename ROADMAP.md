@@ -111,6 +111,8 @@ check; release workflow; pinned and verified dependencies; weekly dependency can
 upgrade/rollback history continuity; Dependabot; offline backup signing key; failed-handover
 watchdog. Release path: `v0.1.0-rc1` (pre-release, installed once by the owner) → `v0.1.0`,
 which rc1 must pick up through the real GitHub update path. Open: the small-folder pilot.
+Added 2026-12-15: the launcher refuses a second copy of Stratus from another folder on the
+same data (ADR-0013 amendment).
 
 ## Syncs list, Pause/Resume, Stop (ADR-0014)
 **Built on branch `syncs-list` (2026-12-13).** One Syncs page; Add sync adds; one full mirror

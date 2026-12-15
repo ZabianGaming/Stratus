@@ -35,3 +35,22 @@ func Acquire(name string) (func(), error) {
 	}
 	return func() { windows.CloseHandle(h) }, nil
 }
+
+// Held reports whether some process holds the lock Acquire(name) would take,
+// without taking it.
+func Held(name string) bool {
+	sid, err := winfs.CurrentUserSID()
+	if err != nil {
+		return false
+	}
+	p, err := windows.UTF16PtrFromString(`Local\` + name + "-" + sid)
+	if err != nil {
+		return false
+	}
+	h, err := windows.OpenMutex(windows.SYNCHRONIZE, false, p)
+	if err != nil {
+		return false
+	}
+	windows.CloseHandle(h)
+	return true
+}
