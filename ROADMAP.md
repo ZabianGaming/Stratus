@@ -126,8 +126,15 @@ tree and Create New Folder; first syncs start by themselves after a preview with
 decide. Dashboard cleanup and disk-space guard (issue #2, ADR-0016).
 Trash view with permanent delete of trash items (ADR-0017); restore waits for an owner
 decision. Later: clean up the trash sign-in into one clear flow.
-Future settings (ADR-0016): free-space limit, a cache (maximum size, Clear cache, location)
-and upload/download speed limits.
+Future settings (ADR-0016): free-space limit and upload/download speed limits (issue #9).
+
+## Cache settings and Cloud Files cleanup (ADR-0022)
+**Built on branch `cache` (2026-12-16).** Settings → Cache: the Network Drive's cache size,
+location and Clear cache; one limit for downloaded Cloud Files files, freed automatically
+(oldest last access first) on downloads, start, low space and daily. Fork P-11 (download
+counter). Open: the owner's look at the page, a real P: with a small limit, and a real
+Cloud Files folder over its limit (watch that the 15-minute engine pass does not refresh
+last-access times).
 Later: optionally hold changes from pCloud in a paused Cloud Files folder too (fork change),
 and a timed pause ("for 1 hour").
 

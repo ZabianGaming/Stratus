@@ -70,6 +70,13 @@ try it on a small or test folder first.
 - Remaining checks before wider use: a 7-day soak and a timing test on a large real library.
 
 ## Unreleased
+- **Cache settings (ADR-0022).** Settings has a new Cache section. **Network Drive:**
+  choose the cache size (2 GB by default) and its folder, see how much is used, and Clear
+  cache; files stay until the space is needed. **Cloud Files folders:** downloaded files
+  now stay under one size limit (2 GB by default): when it is nearly full, Stratus frees the
+  files used longest ago (they stay in pCloud and download again when opened). Files marked
+  Always keep, open files and files waiting to upload are never freed. Stratus checks only
+  when something was downloaded, at start, when disk space runs low and once a day.
 - Docs: the first live run of the change-feed checks passed on v0.2.0 (an idle hour with
   no runs; a file deleted in pCloud reached the PC within seconds).
 

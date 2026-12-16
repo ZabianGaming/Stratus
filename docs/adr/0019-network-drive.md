@@ -3,6 +3,9 @@
 Status: **Accepted 2026-12-15 (owner request); implemented on branch `network-drive`.**
 Amends ADR-0002 (P: was never taken) and ADR-0014's wizard default (letter `L:`).
 
+> **Amended by ADR-0022 (2026-12-16):** the drive's cache size (default 2048 MB, no age
+> limit) and its folder are user settings under Settings → Cache.
+
 ## Context
 Owner requests (2026-12-15):
 1. A sync's drive letter is rarely needed. It helps only when a path must stay the same
