@@ -163,14 +163,22 @@ details.tech summary { font-size: 15px; }
 .meter > span { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
 .meter.warn > span { background: var(--warn); } .meter.bad > span { background: var(--bad); }
 .drive { margin-bottom: 10px; }
+/* A box that opens downward (Syncs list, Settings → Cache): .sync + .sexp + .sdetail. */
+.shead { display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 16px; }
+.shead h3 { margin: 0; font-size: 15px; }
+.shead .ssum { margin-left: auto; color: var(--muted); font-size: 13px; text-align: right; }
+.qbtn { width: 22px; height: 22px; display: inline-grid; place-items: center; padding: 0; border: 1px solid var(--border); border-radius: 50%; background: var(--surface); color: var(--muted); font: 600 12px/1 inherit; cursor: pointer; vertical-align: middle; }
+.qbtn:hover, .qbtn[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+.qhelp { margin: 4px 0 8px; padding: 8px 10px; border-radius: var(--radius); background: var(--surface-2); font-size: 13px; }
 .cachepart { padding: 12px 0; border-top: 1px solid var(--border); }
-.cachepart:first-of-type { border-top: 0; padding-top: 4px; }
-.cachepart h4 { margin: 0 0 6px; }
-.cacherow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; }
+.cachepart:first-child { border-top: 0; padding-top: 2px; }
+.cachepart h4 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; }
+.cacherow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 8px 0; }
 .cacherow label { min-width: 72px; font-weight: 600; }
-.cacherow input[type=number] { width: 110px; }
-.cacherow select { width: auto; }
-.cacherow .path { flex: 1; min-width: 200px; }
+.cacherow input.num { width: 165px; }
+.cacherow input.num:focus, .cacherow select:focus { outline: none; border-color: var(--accent); }
+.cacherow select { width: auto; min-width: 150px; }
+.cacherow .path { flex: 1; min-width: 200px; padding: 7px 9px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); font-family: Consolas, monospace; font-size: 13px; overflow-wrap: anywhere; }
 p.warn { color: var(--warn); }
 .drive .top { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
 .drive .top b { font-weight: 600; }
@@ -292,10 +300,7 @@ table.log td.d { white-space: normal; width: 100%; color: var(--muted); }
     <div class="card"><h3>Updates</h3>
       <div id="updateInfo"></div>
       <div class="actions"><button class="btn icon" id="checkUpdate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg>Check now</button></div></div>
-    <div class="card"><h3>Cache</h3>
-      <p class="help">Files you open stay on this PC so they open quickly next time. When a cache is full, the files used longest ago are removed from this PC; they stay in pCloud and download again when opened.</p>
-      <div class="cachepart" id="ndCache"><p class="muted">Loading…</p></div>
-      <div class="cachepart" id="cfCache"></div></div>
+    <div id="cacheBox"></div>
     <details class="card tech"><summary>Troubleshooting</summary>
       <h4>Diagnostics bundle</h4>
       <p class="help">Collects logs, recent events, status and settings into a zip. Login tokens, passwords, email addresses and your Windows user name are removed.</p>
@@ -676,16 +681,13 @@ function syncBox(k, x) {
     detail.push(`<div class="actions"><button class="btn" data-open="${esc(x.local)}">Open folder</button>
       ${x.state === "refused" || needsInit ? "" : `<button class="btn" data-pair="${esc(x.name)}" data-op="run" ${x.paused || x.state === "running" ? "disabled" : ""}>Sync now</button>`}</div>`);
   }
-  return `<div class="sync${open ? " open" : ""}" data-key="${esc(key)}">
-    <div class="srow">
+  return expBox(key, open => `<div class="srow">
       <div class="spath">${SVG.folder}<span title="${esc(x.local)}">${esc(x.local)}</span></div>
       <div class="spath">${SVG.cloud}<span title="${esc(cloudPath(x.remote))}">${esc(cloudPath(x.remote))}</span></div>
       ${chip(st)}
       ${syncActions(k, x.name, x.paused)}
-      <button class="sexp" type="button" aria-label="${open ? "Hide details" : "Show details"}" aria-expanded="${open}">${SVG.chevron}</button>
-    </div>
-    ${notes.length ? `<div class="snote">${notes.join("")}</div>` : ""}
-    <div class="sdetail">${detail.join("")}</div></div>`;
+      ${expChevron(open)}
+    </div>`, detail.join(""), notes.length ? `<div class="snote">${notes.join("")}</div>` : "");
 }
 function renderSyncs() {
   const roots = status?.roots || [], pairs = status?.pairs || [];
@@ -697,14 +699,31 @@ function renderSyncs() {
   $("syncsList").innerHTML = items.length ? items.map(([k, x]) => syncBox(k, x)).join("")
     : `<div class="card muted">${status ? "Nothing syncs on this PC yet. Use Add sync to choose a folder." : "Stratus is not running."}</div>`;
 }
-$("syncsList").addEventListener("click", ev => {
-  if (ev.target.closest("button:not(.sexp), a, input, .sdetail")) return;
-  const box = ev.target.closest(".sync"); if (!box) return;
-  const key = box.dataset.key, open = !expanded.has(key);
-  open ? expanded.add(key) : expanded.delete(key);
-  store.set("pcs-open", JSON.stringify([...expanded]));
-  box.classList.toggle("open", open);
-  const b = box.querySelector(".sexp"); b.setAttribute("aria-expanded", open); b.setAttribute("aria-label", open ? "Hide details" : "Show details");
+// Boxes that open downward share one system: expBox draws one, wireExpand
+// opens and closes the boxes in a container, and the open ones are remembered.
+const expChevron = open => `<button class="sexp" type="button" aria-label="${open ? "Hide details" : "Show details"}" aria-expanded="${open}">${SVG.chevron}</button>`;
+function expBox(key, head, detail, notes = "") {
+  const open = expanded.has(key);
+  return `<div class="sync${open ? " open" : ""}" data-key="${esc(key)}">${head(open)}${notes}<div class="sdetail">${detail}</div></div>`;
+}
+function wireExpand(el) {
+  el.addEventListener("click", ev => {
+    if (ev.target.closest("button:not(.sexp), a, input, select, .sdetail, .qhelp")) return;
+    const box = ev.target.closest(".sync"); if (!box) return;
+    const key = box.dataset.key, open = !expanded.has(key);
+    open ? expanded.add(key) : expanded.delete(key);
+    store.set("pcs-open", JSON.stringify([...expanded]));
+    box.classList.toggle("open", open);
+    const b = box.querySelector(".sexp"); b.setAttribute("aria-expanded", open); b.setAttribute("aria-label", open ? "Hide details" : "Show details");
+  });
+}
+wireExpand($("syncsList"));
+wireExpand($("cacheBox"));
+// "?" buttons show or hide the help text named by data-help.
+document.body.addEventListener("click", ev => {
+  const q = ev.target.closest(".qbtn"); if (!q) return;
+  const h = $(q.dataset.help); if (!h) return;
+  h.hidden = !h.hidden; q.setAttribute("aria-expanded", !h.hidden);
 });
 $("addSync").onclick = () => { wiz.reset(); show("setup"); };
 $("wizCancel").onclick = () => { wiz.reset(); show("syncs"); };
@@ -827,55 +846,59 @@ async function loadCache(force) {
   try { cache.st = await call("cache-status"); cache.err = ""; } catch (e) { cache.err = String(e.message || e); }
   renderCache();
 }
+const fmtMB = n => Number(n).toLocaleString();
+const readMB = v => parseInt(String(v).replace(/[^\d]/g, ""), 10);
 function sizeRow(id, limit) {
-  const mb = Math.round(limit / MB);
-  return `<div class="cacherow"><label for="${id}">Size</label><input type="number" id="${id}" min="256" step="256" value="${mb}"> MB
+  return `<div class="cacherow"><label for="${id}">Size</label><input type="text" inputmode="numeric" class="num" id="${id}" value="${fmtMB(Math.round(limit / MB))}"> MB
     <select id="${id}Preset" aria-label="Preset sizes"><option value="">Presets…</option>${cachePresets.map(g => `<option value="${g * 1024}">${g} GB</option>`).join("")}</select>
-    <button class="btn" id="${id}Save" disabled>Save</button></div>`;
+    <button class="btn primary" id="${id}Save" disabled>Save</button></div>`;
 }
 function wireSize(id, key, restarts) {
-  const input = $(id), save = $(id + "Save"), start = input.value;
-  input.oninput = () => { save.disabled = input.value === start; };
-  $(id + "Preset").onchange = e => { if (e.target.value) { input.value = e.target.value; e.target.value = ""; save.disabled = input.value === start; } };
+  const input = $(id), save = $(id + "Save"), start = readMB(input.value);
+  const changed = () => { save.disabled = readMB(input.value) === start; };
+  input.oninput = changed;
+  input.onblur = () => { const v = readMB(input.value); if (v > 0) input.value = fmtMB(v); };
+  $(id + "Preset").onchange = e => { if (e.target.value) { input.value = fmtMB(e.target.value); e.target.value = ""; changed(); } };
   save.onclick = async () => {
-    const mb = parseInt(input.value, 10);
+    const mb = readMB(input.value);
     if (!(mb >= 256)) return toast("The cache size must be at least 256 MB.");
     if (restarts && !(await confirmBox("Change the network drive's cache?", "The network drive restarts briefly. Close files open on P: first.", "Change"))) return;
     saveCache({ [key]: mb });
   };
 }
-async function saveCache(change) {
-  try {
-    const r = await call("cache-save", change);
-    toast(r?.deferred ? "Saved. It applies once files on the network drive finish uploading." : "Cache settings saved.");
-  } catch (e) { toast(String(e.message || e)); }
-  loadCache(true);
-}
+const qbtn = (helpId, label) => `<button class="qbtn" type="button" data-help="${helpId}" aria-label="${esc(label)}" aria-expanded="false">?</button>`;
 function renderCache() {
-  const st = cache.st;
-  if (!st) { $("ndCache").innerHTML = `<p class="muted">${cache.err ? esc(cache.err) : status ? "Loading…" : "Stratus is not running."}</p>`; $("cfCache").innerHTML = ""; return; }
-  const nd = st.netdrive, cf = st.cloudfiles;
-  $("ndCache").innerHTML = `<h4>Network Drive</h4>
-    ${nd.enabled ? "" : `<p class="help">The network drive is off. Turn it on on the Network Drive page; these settings apply then.</p>`}
-    ${sizeRow("ndSize", nd.limit)}
-    <div class="cacherow"><label>Location</label><span class="path mono">${esc(nd.dir || nd.default_dir)}${nd.dir ? "" : ` <span class="muted">(default)</span>`}</span>
-      <button class="btn" id="ndChoose">Choose…</button>${nd.dir ? `<button class="btn" id="ndReset">Reset to default</button>` : ""}</div>
-    <p class="help">Choose a folder on a drive of this PC, outside your syncs. Moving the cache empties it.</p>
-    ${nd.warning ? `<p class="warn">${esc(nd.warning)}</p>` : ""}
-    ${nd.pending_change ? `<p class="muted">Waiting for files on the network drive to finish uploading, then the change applies.</p>` : ""}
-    <div class="drive"><div class="top"><span>${fmtBytes(nd.used)} used of ${fmtBytes(nd.limit)}</span></div>${meter(nd.used, nd.limit)}</div>
-    <div class="actions"><button class="btn" id="ndClear">Clear cache</button></div>`;
-  const last = cf.last || {}, folders = cf.folders || 0;
+  const box = $("cacheBox");
+  // Do not redraw while the owner is typing or choosing in it.
+  if (box.contains(document.activeElement) && document.activeElement.matches("input, select")) return;
+  const st = cache.st, helpOpen = id => $(id) && !$(id).hidden;
+  const keepCache = helpOpen("cacheHelp"), keepCF = helpOpen("cfHelp");
+  const nd = st?.netdrive, cf = st?.cloudfiles, last = cf?.last || {};
+  const head = open => `<div class="shead"><h3>Cache</h3>${qbtn("cacheHelp", "About the cache")}
+      <span class="ssum">${st ? `Network Drive ${fmtBytes(nd.used)} of ${fmtBytes(nd.limit)} · Cloud Files ${fmtBytes(last.downloaded || 0)} of ${fmtBytes(cf.limit)}`
+        : esc(cache.err || (status ? "Loading…" : "Stratus is not running."))}</span>${expChevron(open)}</div>
+    <p class="qhelp" id="cacheHelp" style="margin:0 16px 12px"${keepCache ? "" : " hidden"}>Files you open stay on this PC so they open quickly next time. When a cache is full, the files used longest ago are removed from this PC; they stay in pCloud and download again when opened.</p>`;
+  if (!st) { box.innerHTML = expBox("settings:cache", head, ""); return; }
   const lastLine = last.freed > 0 ? `Last cleanup: freed ${fmtBytes(last.freed)}, ${fmtShort(last.at)}.` : "";
-  $("cfCache").innerHTML = `<h4>Cloud Files folders</h4>
-    <p class="help">One limit for the downloaded files of all Cloud Files folders. Files marked "Always keep on this PC" are never removed and do not count.</p>
-    ${folders ? "" : `<p class="help">You have no Cloud Files folders yet; the limit applies once you add one.</p>`}
-    ${sizeRow("cfSize", cf.limit)}
-    <div class="drive"><div class="top"><span>${fmtBytes(last.downloaded || 0)} downloaded of ${fmtBytes(cf.limit)}</span>
-      <span class="muted">${fmtBytes(last.pinned || 0)} always kept</span></div>${meter(last.downloaded || 0, cf.limit)}</div>
-    ${last.approximate ? `<p class="help">Windows does not record when files were last opened on this PC, so the order of removal is approximate.</p>` : ""}
-    ${lastLine ? `<p class="muted">${esc(lastLine)}</p>` : ""}
-    <div class="actions"><button class="btn" id="cfClear">Clear cache</button></div>`;
+  const detail = `<div class="cachepart">
+      ${sizeRow("ndSize", nd.limit)}
+      <div class="cacherow"><label>Location</label><span class="path">${esc(nd.dir || nd.default_dir)}${nd.dir ? "" : ` <span class="muted">(default)</span>`}</span>
+        <button class="btn" id="ndChoose">Choose…</button>${nd.dir ? `<button class="btn" id="ndReset">Reset to default</button>` : ""}</div>
+      <p class="help">Choose a folder on a drive of this PC, outside your syncs. Moving the cache empties it.</p>
+      ${nd.warning ? `<p class="warn">${esc(nd.warning)}</p>` : ""}
+      ${nd.pending_change ? `<p class="muted">Waiting for files on the network drive to finish uploading, then the change applies.</p>` : ""}
+      <div class="drive"><div class="top"><span>${fmtBytes(nd.used)} used of ${fmtBytes(nd.limit)}</span></div>${meter(nd.used, nd.limit)}</div>
+      <div class="actions"><button class="btn" id="ndClear">Clear cache</button></div></div>
+    <div class="cachepart">
+      <h4>Cloud Files folders ${qbtn("cfHelp", "About the Cloud Files cache")}</h4>
+      <p class="qhelp" id="cfHelp"${keepCF ? "" : " hidden"}>One limit for the downloaded files of all Cloud Files folders. Files marked "Always keep on this PC" are never removed and do not count.${cf.folders ? "" : " You have no Cloud Files folders yet; the limit applies once you add one."}</p>
+      ${sizeRow("cfSize", cf.limit)}
+      <div class="drive"><div class="top"><span>${fmtBytes(last.downloaded || 0)} downloaded of ${fmtBytes(cf.limit)}</span>
+        <span class="muted">${fmtBytes(last.pinned || 0)} always kept</span></div>${meter(last.downloaded || 0, cf.limit)}</div>
+      ${last.approximate ? `<p class="help">Windows does not record when files were last opened on this PC, so the order of removal is approximate.</p>` : ""}
+      ${lastLine ? `<p class="muted">${esc(lastLine)}</p>` : ""}
+      <div class="actions"><button class="btn" id="cfClear">Clear cache</button></div></div>`;
+  box.innerHTML = expBox("settings:cache", head, detail);
   wireSize("ndSize", "netdrive_max_mb", nd.enabled);
   wireSize("cfSize", "cloudfiles_max_mb", false);
   $("ndChoose").disabled = typeof window.pcsPickFolder !== "function";

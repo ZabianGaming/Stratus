@@ -77,6 +77,8 @@ try it on a small or test folder first.
   files used longest ago (they stay in pCloud and download again when opened). Files marked
   Always keep, open files and files waiting to upload are never freed. Stratus checks only
   when something was downloaded, at start, when disk space runs low and once a day.
+  The section opens and closes like a sync on the Syncs page; "?" buttons show the
+  explanations.
 - Docs: the first live run of the change-feed checks passed on v0.2.0 (an idle hour with
   no runs; a file deleted in pCloud reached the PC within seconds).
 
