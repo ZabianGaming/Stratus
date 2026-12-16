@@ -36,8 +36,11 @@ type rootRunner struct {
 	mHeld   map[string]string   // network drives held (ADR-0019): name -> reason
 	mStart  func(m mount.Mount) // starts one mount (set by startMounts)
 	mCfg    map[string]mount.Mount
-	owner   *pauseBook      // roots the owner paused (ADR-0014)
-	names   map[string]bool // configured roots
+	// mCacheHold is why the network drive's cache location blocks it ("" = none).
+	mCacheHold func() string
+	mStartHook func(m mount.Mount) // tests: replaces starting the mount process
+	owner      *pauseBook          // roots the owner paused (ADR-0014)
+	names      map[string]bool     // configured roots
 }
 
 func specName(root string) string { return "ondemand-" + root }
@@ -163,9 +166,22 @@ func (rr *rootRunner) startMounts(ctx context.Context, cfg settings, conf, exe s
 	for _, r := range cfg.Roots {
 		used[strings.ToUpper(r.Letter)] = true
 	}
+	rr.mCacheHold = func() string { return netDriveCacheHold(cfg) }
 	rr.mStart = func(m mount.Mount) {
+		if rr.mStartHook != nil {
+			rr.mStartHook(m)
+			rr.mu.Lock()
+			delete(rr.mHeld, m.Name)
+			rr.mu.Unlock()
+			return
+		}
 		l := strings.ToUpper(m.Letter)
-		w := &mount.Worker{Mount: m, Bin: cfg.Rclone, Config: conf, CacheDir: filepath.Join(home(), "vfs", m.Name),
+		dir := filepath.Join(home(), "vfs", m.Name)
+		if m.Name == netDriveName { // cache size and folder from the cache settings (ADR-0022)
+			dir, m.CacheMaxSize = netDriveCacheDir(cfg, m.Name), netDriveMountSize(cfg)
+			applyCacheMarkers(m.Name, dir)
+		}
+		w := &mount.Worker{Mount: m, Bin: cfg.Rclone, Config: conf, CacheDir: dir,
 			LogDir: filepath.Join(home(), "logs"), PasswordCommand: []string{exe, "credhelper"}}
 		rr.mu.Lock()
 		rr.mounts[m.Name] = w
@@ -190,7 +206,11 @@ func (rr *rootRunner) startMounts(ctx context.Context, cfg settings, conf, exe s
 		if m.Name == netDriveName {
 			m := m
 			decide := func() {
-				if why := netDriveHold(l, false); why != "" {
+				why := netDriveCacheHold(cfg)
+				if why == "" {
+					why = netDriveHold(l, false)
+				}
+				if why != "" {
 					rr.mu.Lock()
 					rr.mHeld[m.Name] = why
 					rr.mu.Unlock()
@@ -240,7 +260,15 @@ func (rr *rootRunner) retryMount(name string) string {
 	case why == "waiting":
 		return "Stratus waits a few minutes after Windows starts, so the pCloud app can start first; it decides by itself shortly."
 	}
-	if why = netDriveHold(m.Letter, false); why != "" {
+	if rr.mCacheHold != nil {
+		why = rr.mCacheHold()
+	} else {
+		why = ""
+	}
+	if why == "" {
+		why = netDriveHold(m.Letter, false)
+	}
+	if why != "" {
 		rr.mu.Lock()
 		rr.mHeld[name] = why
 		rr.mu.Unlock()

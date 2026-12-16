@@ -27,6 +27,17 @@ func TestCommandIsCloudOnlyVFSMount(t *testing.T) {
 	}
 }
 
+func TestMountArgsCacheSizeAgeAndDir(t *testing.T) {
+	w := &Worker{Mount: Mount{Name: "pcloud", Remote: "pcs:", Letter: "P", CacheMaxSize: "2048M"}, Bin: "rclone.exe",
+		Config: `C:\x\rclone.conf`, CacheDir: `E:\Stratus cache\pcloud`, LogDir: `C:\x\logs`}
+	line := strings.Join(w.Command(context.Background()).Args, " ")
+	for _, want := range []string{"--vfs-cache-max-size 2048M", "--vfs-cache-max-age 87600h", `--cache-dir E:\Stratus cache\pcloud`} {
+		if !strings.Contains(line, want) {
+			t.Errorf("missing %q in %s", want, line)
+		}
+	}
+}
+
 func TestValidateRejectsUnsafeLetters(t *testing.T) {
 	for _, l := range []string{"", "C", "c", "A", "1", "PP"} {
 		if err := (Mount{Name: "m", Remote: "pcs:", Letter: l}).Validate(); err == nil {

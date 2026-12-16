@@ -338,7 +338,9 @@ func startCacheCleaner(ctx context.Context, cfg settings, rr *rootRunner, rec jo
 			defer cancel()
 			return w.Free(cctx, rel)
 		},
-		scan:     func(root, dir string) (cache.Usage, error) { return cache.Scan(root, dir, func() bool { return ctx.Err() != nil }) },
+		scan: func(root, dir string) (cache.Usage, error) {
+			return cache.Scan(root, dir, func() bool { return ctx.Err() != nil })
+		},
 		record:   rec.Record,
 		lowSpace: func(dir string) bool { free, _, err := winfs.FreeBytes(dir); return err == nil && free < minFree },
 		approx:   func() bool { return approx },

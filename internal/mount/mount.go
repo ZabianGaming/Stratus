@@ -20,7 +20,7 @@ type Mount struct {
 	Name         string `json:"name"`
 	Remote       string `json:"remote"`
 	Letter       string `json:"letter"`
-	CacheMaxSize string `json:"cache_max_size,omitempty"` // rclone size suffix, default 10G
+	CacheMaxSize string `json:"cache_max_size,omitempty"` // rclone size suffix; the network drive's comes from the cache settings (ADR-0022)
 }
 
 // VolumeName labels Stratus's own network drive, so its detection of other
@@ -61,6 +61,7 @@ func (w *Worker) Command(ctx context.Context) *exec.Cmd {
 	}
 	return w.proc.Command(ctx, "mount", w.Remote, strings.ToUpper(w.Letter)+":",
 		"--vfs-cache-mode", "full", "--cache-dir", w.CacheDir, "--vfs-cache-max-size", size,
+		"--vfs-cache-max-age", "87600h", // no age limit: only the size decides (ADR-0022)
 		"--dir-cache-time", "5m", "--poll-interval", "1m", "--exclude", "*.partial",
 		"--volname", VolumeName,
 		"--log-file", filepath.Join(w.LogDir, "mount-"+w.Name+".log"), "--log-level", "INFO",

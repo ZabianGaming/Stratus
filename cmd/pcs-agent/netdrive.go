@@ -166,6 +166,99 @@ type netDrive struct {
 	rr      *rootRunner
 	rec     journalRecorder
 	restart func()
+	// pending reports files still uploading from the drive and whether it
+	// runs (tests replace it). retryEvery paces a deferred cache change.
+	pending    func() (n int, running bool, err error)
+	retryEvery time.Duration
+
+	mu        sync.Mutex
+	cacheWait *cacheSettings // a cache change waiting for uploads to finish
+}
+
+// uploadsPending: files written to the drive that are not in pCloud yet.
+func (n *netDrive) uploadsPending(cfg settings) (int, bool, error) {
+	if n.pending != nil {
+		return n.pending()
+	}
+	w := n.rr.mountWorker(netDriveName)
+	if w == nil {
+		return 0, false, nil
+	}
+	running := false
+	for _, s := range n.rr.mountStatus(cfg) {
+		running = running || (s.Name == netDriveName && s.State == "running")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	p, err := w.Pending(ctx)
+	if !running {
+		return 0, false, nil
+	}
+	return p, true, err
+}
+
+func pendingMessage(p int) string {
+	return fmt.Sprintf("%d file%s written to the drive %s still uploading to pCloud", p, plural(p), map[bool]string{true: "is", false: "are"}[p == 1])
+}
+
+// cacheChange saves new Network Drive cache settings, which restarts the
+// drive. While files are uploading from it the change waits and is applied
+// once they are done (ADR-0022).
+func (n *netDrive) cacheChange(cfg settings, next cacheSettings) (deferred bool, err error) {
+	p, running, perr := n.uploadsPending(cfg)
+	if running && (perr != nil || p > 0) {
+		n.mu.Lock()
+		first := n.cacheWait == nil
+		n.cacheWait = &next
+		n.mu.Unlock()
+		if first {
+			go n.waitThenApply()
+		}
+		return true, nil
+	}
+	return false, n.applyCache(cfg, next)
+}
+
+func (n *netDrive) waitThenApply() {
+	every := n.retryEvery
+	if every == 0 {
+		every = 30 * time.Second
+	}
+	for deadline := time.Now().Add(24 * time.Hour); time.Now().Before(deadline); {
+		time.Sleep(every)
+		cfg := loadSettings()
+		if p, running, err := n.uploadsPending(cfg); running && (err != nil || p > 0) {
+			continue
+		}
+		n.mu.Lock()
+		next := n.cacheWait
+		n.cacheWait = nil
+		n.mu.Unlock()
+		if next != nil {
+			if err := n.applyCache(cfg, *next); err != nil {
+				n.rec.Record("cache-change-failed", netDriveName, err.Error())
+			}
+		}
+		return
+	}
+}
+
+// waitingCache is the cache change waiting for uploads, if any.
+func (n *netDrive) waitingCache() *cacheSettings {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.cacheWait
+}
+
+// applyCache writes the cache settings (the core restarts). A changed
+// location leaves a marker so the old Stratus folder is removed.
+func (n *netDrive) applyCache(cfg settings, next cacheSettings) error {
+	if !strings.EqualFold(netDriveCacheDir(cfg, netDriveName), netDriveCacheDir(settings{Cache: next}, netDriveName)) {
+		if err := noteOldCacheDir(netDriveCacheDir(cfg, netDriveName)); err != nil {
+			return err
+		}
+	}
+	return n.saveKey("cache", next)
 }
 
 func (n *netDrive) status(cfg settings) (any, error) {
@@ -254,20 +347,12 @@ func (n *netDrive) disable(cfg settings, raw json.RawMessage) (any, error) {
 	if !found {
 		return nil, errors.New("the network drive is not on")
 	}
-	if w := n.rr.mountWorker(netDriveName); w != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		p, err := w.Pending(ctx)
-		cancel()
-		running := false
-		for _, s := range n.rr.mountStatus(cfg) {
-			running = running || (s.Name == netDriveName && s.State == "running")
-		}
-		switch {
-		case running && err != nil:
-			return nil, errors.New("Stratus could not check whether files are still uploading from the drive; try again in a minute")
-		case p > 0:
-			return nil, fmt.Errorf("%d file%s written to the drive %s still uploading to pCloud; try again when %s done", p, plural(p), map[bool]string{true: "is", false: "are"}[p == 1], map[bool]string{true: "it is", false: "they are"}[p == 1])
-		}
+	p, running, err := n.uploadsPending(cfg)
+	switch {
+	case running && err != nil:
+		return nil, errors.New("Stratus could not check whether files are still uploading from the drive; try again in a minute")
+	case p > 0:
+		return nil, fmt.Errorf("%s; try again when %s done", pendingMessage(p), map[bool]string{true: "it is", false: "they are"}[p == 1])
 	}
 	if keep == nil {
 		keep = []mount.Mount{}
@@ -289,7 +374,10 @@ func (n *netDrive) retry() (any, error) {
 
 // saveMounts rewrites only "mounts" in settings.json and applies it through
 // the same checked path as the dashboard's settings-save.
-func (n *netDrive) saveMounts(ms []mount.Mount) error {
+func (n *netDrive) saveMounts(ms []mount.Mount) error { return n.saveKey("mounts", ms) }
+
+// saveKey rewrites one top-level key of settings.json through settingsSave.
+func (n *netDrive) saveKey(key string, v any) error {
 	b, err := os.ReadFile(filepath.Join(home(), "settings.json"))
 	if err != nil {
 		return errors.New("set up Stratus first (sign in and add a sync)")
@@ -298,7 +386,7 @@ func (n *netDrive) saveMounts(ms []mount.Mount) error {
 	if err := json.Unmarshal(b, &cur); err != nil {
 		return fmt.Errorf("settings.json is unreadable: %w", err)
 	}
-	cur["mounts"] = ms
+	cur[key] = v
 	raw, _ := json.Marshal(cur)
 	_, err = settingsSave(raw, n.rec, n.restart)
 	return err
