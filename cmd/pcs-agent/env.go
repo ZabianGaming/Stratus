@@ -37,6 +37,9 @@ type settings struct {
 	// Syncs that download stop while their drive has less free space than this
 	// (ADR-0016). Unset = 20 GB.
 	MinFreeGB *float64 `json:"min_free_gb,omitempty"`
+
+	// Cache sizes and the Network Drive's cache folder (ADR-0022).
+	Cache cacheSettings `json:"cache,omitempty"`
 }
 
 // minFree is the free space a downloading sync keeps on its drive.

@@ -26,6 +26,19 @@ type Usage struct {
 	Files      []File // the unpinned downloaded files
 }
 
+// Order returns the files in the order they are freed: oldest last access
+// first, ties larger first.
+func Order(files []File) []File {
+	sorted := append([]File(nil), files...)
+	sort.SliceStable(sorted, func(i, j int) bool {
+		if !sorted[i].LastAccess.Equal(sorted[j].LastAccess) {
+			return sorted[i].LastAccess.Before(sorted[j].LastAccess)
+		}
+		return sorted[i].Size > sorted[j].Size
+	})
+	return sorted
+}
+
 // Plan returns the files to free, oldest last access first (ties: larger
 // first), until downloaded minus their sizes is at or below Low% of limit.
 // need reports whether downloaded is above High% of limit; free may then be
@@ -34,15 +47,8 @@ func Plan(files []File, downloaded, limit int64) (free []File, need bool) {
 	if downloaded*100 <= limit*High {
 		return nil, false
 	}
-	sorted := append([]File(nil), files...)
-	sort.SliceStable(sorted, func(i, j int) bool {
-		if !sorted[i].LastAccess.Equal(sorted[j].LastAccess) {
-			return sorted[i].LastAccess.Before(sorted[j].LastAccess)
-		}
-		return sorted[i].Size > sorted[j].Size
-	})
 	target := limit * Low / 100
-	for _, f := range sorted {
+	for _, f := range Order(files) {
 		if downloaded <= target {
 			break
 		}

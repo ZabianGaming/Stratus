@@ -114,6 +114,8 @@ func core() int {
 	sup := supervisor.New(supervisor.DefaultPolicy(), rec)
 	roots := startRoots(ctx, cfg, sup, rec, book, owner)
 	pm := startPairs(ctx, cfg, roots, rec, book, owner)
+	cleaner := startCacheCleaner(ctx, cfg, roots, rec)
+	_ = cleaner // dashboard methods use it (cache-status, cache-save, cache-clear)
 	up := newUpdater(rec)
 	go up.loop(ctx)
 
