@@ -154,7 +154,7 @@ section.page > .filter { max-width: 280px; }
 table.kv td:first-child { width: 150px; }
 .card.flush { padding: 4px 0; }
 .card h4 { font-size: 13px; margin: 14px 0 4px; }
-details.tech summary { font-size: 15px; }
+.sdetail h4:first-child { margin-top: 4px; }
 .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
 .cols .card { margin-bottom: 0; }
 .hero h3 { font-size: 17px; }
@@ -170,9 +170,6 @@ details.tech summary { font-size: 15px; }
 .qbtn { width: 22px; height: 22px; display: inline-grid; place-items: center; padding: 0; border: 1px solid var(--border); border-radius: 50%; background: var(--surface); color: var(--muted); font: 600 12px/1 inherit; cursor: pointer; vertical-align: middle; }
 .qbtn:hover, .qbtn[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
 .qhelp { margin: 4px 0 8px; padding: 8px 10px; border-radius: var(--radius); background: var(--surface-2); font-size: 13px; }
-.cachepart { padding: 12px 0; border-top: 1px solid var(--border); }
-.cachepart:first-child { border-top: 0; padding-top: 2px; }
-.cachepart h4 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; }
 .cacherow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 8px 0; }
 .cacherow label { min-width: 72px; font-weight: 600; }
 .cacherow input.num { width: 165px; }
@@ -301,7 +298,7 @@ table.log td.d { white-space: normal; width: 100%; color: var(--muted); }
       <div id="updateInfo"></div>
       <div class="actions"><button class="btn icon" id="checkUpdate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg>Check now</button></div></div>
     <div id="cacheBox"></div>
-    <details class="card tech"><summary>Troubleshooting</summary>
+    <div class="sync" data-key="settings:troubleshooting" id="troubleBox"><div class="shead"><h3>Troubleshooting</h3></div><div class="sdetail">
       <h4>Diagnostics bundle</h4>
       <p class="help">Collects logs, recent events, status and settings into a zip. Login tokens, passwords, email addresses and your Windows user name are removed.</p>
       <div class="actions"><button class="btn" id="mkDiag">Create bundle</button></div><p id="diagResult" class="mono"></p>
@@ -311,7 +308,7 @@ table.log td.d { white-space: normal; width: 100%; color: var(--muted); }
       <textarea id="rawSettings" spellcheck="false"></textarea>
       <div class="actions" style="margin-top:8px"><button class="btn" id="rawLoad">Reload</button><button class="btn" id="rawCheck">Check</button><button class="btn primary" id="rawSave">Save and apply</button></div>
       <div id="rawResult" class="err"></div>
-    </details>
+    </div></div>
   </section>
 </main>
 <dialog id="confirm"><h3 id="confirmTitle"></h3><p id="confirmBody"></p>
@@ -718,7 +715,15 @@ function wireExpand(el) {
   });
 }
 wireExpand($("syncsList"));
-wireExpand($("cacheBox"));
+wireExpand($("page-settings"));
+// A box written in the page itself (Troubleshooting) gets its arrow and its
+// remembered open state here.
+function staticBox(id) {
+  const box = $(id), open = expanded.has(box.dataset.key);
+  box.classList.toggle("open", open);
+  box.querySelector(".shead").insertAdjacentHTML("beforeend", `<span class="ssum"></span>${expChevron(open)}`);
+}
+staticBox("troubleBox");
 // "?" buttons show or hide the help text named by data-help.
 document.body.addEventListener("click", ev => {
   const q = ev.target.closest(".qbtn"); if (!q) return;
@@ -874,31 +879,29 @@ function renderCache() {
   const st = cache.st, helpOpen = id => $(id) && !$(id).hidden;
   const keepCache = helpOpen("cacheHelp"), keepCF = helpOpen("cfHelp");
   const nd = st?.netdrive, cf = st?.cloudfiles, last = cf?.last || {};
-  const head = open => `<div class="shead"><h3>Cache</h3>${qbtn("cacheHelp", "About the cache")}
-      <span class="ssum">${st ? `Network Drive ${fmtBytes(nd.used)} of ${fmtBytes(nd.limit)} · Cloud Files ${fmtBytes(last.downloaded || 0)} of ${fmtBytes(cf.limit)}`
-        : esc(cache.err || (status ? "Loading…" : "Stratus is not running."))}</span>${expChevron(open)}</div>
-    <p class="qhelp" id="cacheHelp" style="margin:0 16px 12px"${keepCache ? "" : " hidden"}>Files you open stay on this PC so they open quickly next time. When a cache is full, the files used longest ago are removed from this PC; they stay in pCloud and download again when opened.</p>`;
-  if (!st) { box.innerHTML = expBox("settings:cache", head, ""); return; }
+  const ndHead = open => `<div class="shead"><h3>Cache</h3>${qbtn("cacheHelp", "About the cache")}
+      <span class="ssum">${st ? `Network Drive: ${fmtBytes(nd.used)} of ${fmtBytes(nd.limit)}` : esc(cache.err || (status ? "Loading…" : "Stratus is not running."))}</span>${expChevron(open)}</div>
+    <p class="qhelp" id="cacheHelp" style="margin:0 16px 12px"${keepCache ? "" : " hidden"}>Files you open on the network drive stay on this PC so they open quickly next time. When the cache is full, the files used longest ago are removed from this PC; they stay in pCloud and download again when opened.</p>`;
+  const cfHead = open => `<div class="shead"><h3>Cloud Files folders</h3>${qbtn("cfHelp", "About the Cloud Files cache")}
+      <span class="ssum">${st ? `${fmtBytes(last.downloaded || 0)} downloaded of ${fmtBytes(cf.limit)}` : ""}</span>${expChevron(open)}</div>
+    <p class="qhelp" id="cfHelp" style="margin:0 16px 12px"${keepCF ? "" : " hidden"}>One limit for the downloaded files of all Cloud Files folders. When it is nearly full, the files used longest ago are removed from this PC; they stay in pCloud and download again when opened. Files marked "Always keep on this PC" are never removed and do not count.${st && !cf.folders ? " You have no Cloud Files folders yet; the limit applies once you add one." : ""}</p>`;
+  if (!st) { box.innerHTML = expBox("settings:cache", ndHead, "") + expBox("settings:cloudfiles", cfHead, ""); return; }
   const lastLine = last.freed > 0 ? `Last cleanup: freed ${fmtBytes(last.freed)}, ${fmtShort(last.at)}.` : "";
-  const detail = `<div class="cachepart">
-      ${sizeRow("ndSize", nd.limit)}
+  const ndDetail = `${sizeRow("ndSize", nd.limit)}
       <div class="cacherow"><label>Location</label><span class="path">${esc(nd.dir || nd.default_dir)}${nd.dir ? "" : ` <span class="muted">(default)</span>`}</span>
         <button class="btn" id="ndChoose">Choose…</button>${nd.dir ? `<button class="btn" id="ndReset">Reset to default</button>` : ""}</div>
       <p class="help">Choose a folder on a drive of this PC, outside your syncs. Moving the cache empties it.</p>
       ${nd.warning ? `<p class="warn">${esc(nd.warning)}</p>` : ""}
       ${nd.pending_change ? `<p class="muted">Waiting for files on the network drive to finish uploading, then the change applies.</p>` : ""}
       <div class="drive"><div class="top"><span>${fmtBytes(nd.used)} used of ${fmtBytes(nd.limit)}</span></div>${meter(nd.used, nd.limit)}</div>
-      <div class="actions"><button class="btn" id="ndClear">Clear cache</button></div></div>
-    <div class="cachepart">
-      <h4>Cloud Files folders ${qbtn("cfHelp", "About the Cloud Files cache")}</h4>
-      <p class="qhelp" id="cfHelp"${keepCF ? "" : " hidden"}>One limit for the downloaded files of all Cloud Files folders. Files marked "Always keep on this PC" are never removed and do not count.${cf.folders ? "" : " You have no Cloud Files folders yet; the limit applies once you add one."}</p>
-      ${sizeRow("cfSize", cf.limit)}
+      <div class="actions"><button class="btn" id="ndClear">Clear cache</button></div>`;
+  const cfDetail = `${sizeRow("cfSize", cf.limit)}
       <div class="drive"><div class="top"><span>${fmtBytes(last.downloaded || 0)} downloaded of ${fmtBytes(cf.limit)}</span>
         <span class="muted">${fmtBytes(last.pinned || 0)} always kept</span></div>${meter(last.downloaded || 0, cf.limit)}</div>
       ${last.approximate ? `<p class="help">Windows does not record when files were last opened on this PC, so the order of removal is approximate.</p>` : ""}
       ${lastLine ? `<p class="muted">${esc(lastLine)}</p>` : ""}
-      <div class="actions"><button class="btn" id="cfClear">Clear cache</button></div></div>`;
-  box.innerHTML = expBox("settings:cache", head, detail);
+      <div class="actions"><button class="btn" id="cfClear">Clear cache</button></div>`;
+  box.innerHTML = expBox("settings:cache", ndHead, ndDetail) + expBox("settings:cloudfiles", cfHead, cfDetail);
   wireSize("ndSize", "netdrive_max_mb", nd.enabled);
   wireSize("cfSize", "cloudfiles_max_mb", false);
   $("ndChoose").disabled = typeof window.pcsPickFolder !== "function";
