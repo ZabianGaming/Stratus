@@ -15,6 +15,7 @@ import (
 	"golang.org/x/sys/windows/registry"
 
 	"pcloudsync/internal/mount"
+	"pcloudsync/internal/winfs"
 )
 
 // Network drive (ADR-0019): the whole pCloud account as a drive letter
@@ -170,10 +171,22 @@ type netDrive struct {
 	// runs (tests replace it). retryEvery paces a deferred cache change.
 	pending    func() (n int, running bool, err error)
 	retryEvery time.Duration
+	deferFor   time.Duration // how long a deferred change may wait (default 24 h)
 
 	mu        sync.Mutex
-	cacheWait *cacheSettings // a cache change waiting for uploads to finish
+	cacheWait *netDriveCacheChange // a cache change waiting for uploads to finish
 }
+
+// netDriveCacheChange is the Network Drive part of a cache change. It is kept
+// on disk while it waits, so a core restart does not lose it, and holds only
+// the drive's fields, so a Cloud Files limit saved meanwhile is kept.
+type netDriveCacheChange struct {
+	NetDriveMaxMB *int      `json:"netdrive_max_mb,omitempty"`
+	NetDriveDir   string    `json:"netdrive_dir"`
+	Since         time.Time `json:"since"`
+}
+
+func cacheDeferredFile() string { return filepath.Join(home(), "cache-deferred.json") }
 
 // uploadsPending: files written to the drive that are not in pCloud yet.
 func (n *netDrive) uploadsPending(cfg settings) (int, bool, error) {
@@ -201,15 +214,23 @@ func pendingMessage(p int) string {
 	return fmt.Sprintf("%d file%s written to the drive %s still uploading to pCloud", p, plural(p), map[bool]string{true: "is", false: "are"}[p == 1])
 }
 
-// cacheChange saves new Network Drive cache settings, which restarts the
-// drive. While files are uploading from it the change waits and is applied
-// once they are done (ADR-0022).
+// cacheChange saves new Network Drive cache settings (next: the complete
+// cache settings), which restarts the drive. While files are uploading from
+// it the change waits on disk and is applied once they are done (ADR-0022).
 func (n *netDrive) cacheChange(cfg settings, next cacheSettings) (deferred bool, err error) {
 	p, running, perr := n.uploadsPending(cfg)
 	if running && (perr != nil || p > 0) {
+		ch := &netDriveCacheChange{NetDriveMaxMB: next.NetDriveMaxMB, NetDriveDir: next.NetDriveDir, Since: time.Now()}
+		b, _ := json.Marshal(ch)
+		if err := winfs.WriteFileAtomic(cacheDeferredFile(), b); err != nil {
+			return false, err
+		}
 		n.mu.Lock()
 		first := n.cacheWait == nil
-		n.cacheWait = &next
+		if !first {
+			ch.Since = n.cacheWait.Since
+		}
+		n.cacheWait = ch
 		n.mu.Unlock()
 		if first {
 			go n.waitThenApply()
@@ -219,32 +240,90 @@ func (n *netDrive) cacheChange(cfg settings, next cacheSettings) (deferred bool,
 	return false, n.applyCache(cfg, next)
 }
 
-func (n *netDrive) waitThenApply() {
-	every := n.retryEvery
-	if every == 0 {
-		every = 30 * time.Second
+// resumeDeferred picks up, at core start, a cache change that was waiting
+// before the restart, and finishes a cache move whose old folder still had
+// files to upload once they are uploaded.
+func (n *netDrive) resumeDeferred() {
+	if b, err := os.ReadFile(cacheDeferredFile()); err == nil {
+		var ch netDriveCacheChange
+		if json.Unmarshal(b, &ch) == nil {
+			n.mu.Lock()
+			n.cacheWait = &ch
+			n.mu.Unlock()
+			go n.waitThenApply()
+		} else {
+			os.Remove(cacheDeferredFile())
+		}
 	}
-	for deadline := time.Now().Add(24 * time.Hour); time.Now().Before(deadline); {
-		time.Sleep(every)
+	if b, err := os.ReadFile(cacheOldDirMarker()); err == nil {
+		go n.finishMove(string(b))
+	}
+}
+
+func (n *netDrive) every() time.Duration {
+	if n.retryEvery > 0 {
+		return n.retryEvery
+	}
+	return 30 * time.Second
+}
+
+func (n *netDrive) waitThenApply() {
+	limit := n.deferFor
+	if limit == 0 {
+		limit = 24 * time.Hour
+	}
+	for {
+		time.Sleep(n.every())
+		n.mu.Lock()
+		ch := n.cacheWait
+		n.mu.Unlock()
+		if ch == nil {
+			return
+		}
+		if time.Since(ch.Since) > limit {
+			n.dropDeferred()
+			n.rec.Record("cache-change-expired", netDriveName, "files on the network drive kept uploading for a day; the cache change was not applied")
+			return
+		}
 		cfg := loadSettings()
 		if p, running, err := n.uploadsPending(cfg); running && (err != nil || p > 0) {
 			continue
 		}
-		n.mu.Lock()
-		next := n.cacheWait
-		n.cacheWait = nil
-		n.mu.Unlock()
-		if next != nil {
-			if err := n.applyCache(cfg, *next); err != nil {
-				n.rec.Record("cache-change-failed", netDriveName, err.Error())
-			}
+		next := cfg.Cache // the current settings, with only the drive's part replaced
+		next.NetDriveMaxMB, next.NetDriveDir = ch.NetDriveMaxMB, ch.NetDriveDir
+		n.dropDeferred()
+		if err := n.applyCache(cfg, next); err != nil {
+			n.rec.Record("cache-change-failed", netDriveName, err.Error())
 		}
 		return
 	}
 }
 
+func (n *netDrive) dropDeferred() {
+	n.mu.Lock()
+	n.cacheWait = nil
+	n.mu.Unlock()
+	os.Remove(cacheDeferredFile())
+}
+
+// finishMove restarts the drive once the old cache folder of a move has no
+// files left to upload, so the move completes (see applyCacheMarkers).
+func (n *netDrive) finishMove(old string) {
+	for deadline := time.Now().Add(24 * time.Hour); time.Now().Before(deadline); {
+		time.Sleep(n.every())
+		if _, err := os.Stat(cacheOldDirMarker()); err != nil {
+			return
+		}
+		if p, running, err := n.uploadsPending(loadSettings()); running && err == nil && p == 0 && !cacheHasUnuploaded(old) {
+			n.rec.Record("cache-move-finishing", netDriveName, "uploads finished; the network drive restarts on its new cache folder")
+			n.restart()
+			return
+		}
+	}
+}
+
 // waitingCache is the cache change waiting for uploads, if any.
-func (n *netDrive) waitingCache() *cacheSettings {
+func (n *netDrive) waitingCache() *netDriveCacheChange {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	return n.cacheWait

@@ -179,7 +179,10 @@ func (rr *rootRunner) startMounts(ctx context.Context, cfg settings, conf, exe s
 		dir := filepath.Join(home(), "vfs", m.Name)
 		if m.Name == netDriveName { // cache size and folder from the cache settings (ADR-0022)
 			dir, m.CacheMaxSize = netDriveCacheDir(cfg, m.Name), netDriveMountSize(cfg)
-			applyCacheMarkers(m.Name, dir)
+			if md := applyCacheMarkers(m.Name, dir); md != dir {
+				rr.rec.Record("cache-move-waiting", m.Name, "files written to the drive upload from the old cache folder first; the move completes after that")
+				dir = md
+			}
 		}
 		w := &mount.Worker{Mount: m, Bin: cfg.Rclone, Config: conf, CacheDir: dir,
 			LogDir: filepath.Join(home(), "logs"), PasswordCommand: []string{exe, "credhelper"}}

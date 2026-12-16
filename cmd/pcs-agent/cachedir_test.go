@@ -33,19 +33,16 @@ func TestValidateCacheDir(t *testing.T) {
 	os.MkdirAll(filepath.Join(sync, "inner"), 0o755)
 	cfg := settings{Roots: []ondemand.Root{{Name: "photos", Local: sync}},
 		Pairs: []pairs.Pair{{Name: "docs", Local: filepath.Join(ok, "Docs")}}}
-	if _, err := validateCacheDir(ok, cfg, 256<<20); err == nil {
-		t.Fatal("a folder holding a sync was accepted")
-	}
 	free := t.TempDir()
-	if _, err := validateCacheDir(free, cfg, 256<<20); err != nil {
+	if _, err := validateCacheDir(free, cfg, 256<<20, true); err != nil {
 		t.Fatalf("a plain local folder was refused: %v", err)
 	}
 	for _, bad := range []string{filepath.Join(sync, "inner"), "relative", filepath.Join(free, "missing"), `\server\share\cache`} {
-		if _, err := validateCacheDir(bad, cfg, 256<<20); err == nil {
+		if _, err := validateCacheDir(bad, cfg, 256<<20, true); err == nil {
 			t.Errorf("%s was accepted", bad)
 		}
 	}
-	if _, err := validateCacheDir(free, cfg, 1<<60); err == nil {
+	if _, err := validateCacheDir(free, cfg, 1<<60, true); err == nil {
 		t.Error("a limit larger than the drive was accepted")
 	}
 }

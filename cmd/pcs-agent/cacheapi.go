@@ -22,6 +22,8 @@ type cacheAPI struct {
 	rec     journalRecorder
 }
 
+const unuploadedMessage = "Files written to the network drive are still waiting to upload. Turn the drive on and let them finish uploading first."
+
 func netDriveOn(cfg settings) bool {
 	for _, m := range cfg.Mounts {
 		if m.Name == netDriveName {
@@ -40,8 +42,10 @@ func cacheProblems(cfg settings) []string {
 			break
 		}
 	}
-	if d := cfg.Cache.NetDriveDir; d != "" {
-		if _, err := validateCacheDir(d, cfg, cfg.netDriveLimit()); err != nil {
+	// A saved location is only checked when it changes: an unplugged cache
+	// drive holds the network drive (at start), not every other setting.
+	if d := cfg.Cache.NetDriveDir; d != "" && !strings.EqualFold(filepath.Clean(d), filepath.Clean(loadSettings().Cache.NetDriveDir)) {
+		if _, err := validateCacheDir(d, cfg, cfg.netDriveLimit(), true); err != nil {
 			out = append(out, "cache location: "+err.Error())
 		}
 	} else if cfg.Cache.NetDriveMaxMB != nil {
@@ -71,7 +75,7 @@ func (a *cacheAPI) status(ctx context.Context) (any, error) {
 	}
 	nd["used"] = used
 	if cfg.Cache.NetDriveDir != "" {
-		if w, err := validateCacheDir(cfg.Cache.NetDriveDir, cfg, cfg.netDriveLimit()); err == nil && w != "" {
+		if w, err := validateCacheDir(cfg.Cache.NetDriveDir, cfg, cfg.netDriveLimit(), false); err == nil && w != "" {
 			nd["warning"] = w
 		}
 	}
@@ -112,8 +116,14 @@ func (a *cacheAPI) save(raw json.RawMessage) (any, error) {
 	if p := cacheProblems(check); len(p) > 0 {
 		return nil, errors.New(strings.Join(p, "; "))
 	}
-	netChanged := check.netDriveLimit() != cfg.netDriveLimit() ||
-		!strings.EqualFold(netDriveCacheDir(check, netDriveName), netDriveCacheDir(cfg, netDriveName))
+	oldDir := netDriveCacheDir(cfg, netDriveName)
+	dirChanged := !strings.EqualFold(netDriveCacheDir(check, netDriveName), oldDir)
+	netChanged := check.netDriveLimit() != cfg.netDriveLimit() || dirChanged
+	if dirChanged {
+		if _, running, _ := a.nd.uploadsPending(cfg); !running && cacheHasUnuploaded(oldDir) {
+			return nil, errors.New(unuploadedMessage)
+		}
+	}
 	if netChanged && netDriveOn(cfg) {
 		// The Cloud Files limit applies at once; the drive's part restarts it.
 		if req.CloudFilesMaxMB != nil {
@@ -165,6 +175,9 @@ func (a *cacheAPI) clear(ctx context.Context, raw json.RawMessage) (any, error) 
 			return nil, errors.New("Files on the network drive are still uploading. Clear cache when they finish.")
 		}
 		if !netDriveOn(cfg) || !running {
+			if cacheHasUnuploaded(dir) {
+				return nil, errors.New(unuploadedMessage)
+			}
 			if stratusCacheDir(dir, netDriveName) {
 				os.RemoveAll(dir)
 			}

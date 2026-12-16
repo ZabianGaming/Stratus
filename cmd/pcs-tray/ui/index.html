@@ -528,7 +528,9 @@ function renderNetDrive() {
     const label = { running: "Mounted", starting: "Starting…", held: "Not mounted", waiting: "Waiting", refused: "Not mounted", backoff: "Restarting", degraded: "Keeps failing" }[m.state] || m.state;
     const pending = d.pending ? `${d.pending} file${d.pending === 1 ? "" : "s"} uploading to pCloud` : (m.state === "running" ? "Everything is uploaded" : "");
     el.innerHTML = `<h3>Network drive ${esc(m.letter)}:</h3>
-      ${m.held ? `<div class="banner bad"><b>Stratus did not mount pCloud, to avoid a second pCloud drive.</b> ${esc(m.held)}</div>` : ""}
+      ${m.held && m.held.startsWith("The cache location") ? `<div class="banner bad"><b>The network drive's cache folder is missing.</b> ${esc(m.held)}
+        <div class="actions" style="margin-top:8px"><button class="btn" type="button" id="ndCacheReset">Reset to default</button></div></div>`
+        : m.held ? `<div class="banner bad"><b>Stratus did not mount pCloud, to avoid a second pCloud drive.</b> ${esc(m.held)}</div>` : ""}
       ${m.state === "waiting" ? `<div class="banner">Windows started a moment ago. Stratus waits a few minutes so the pCloud app can start first; if it does not, the drive is mounted then.</div>` : ""}
       ${m.warning ? `<div class="banner bad"><b>Two pCloud drives.</b> ${esc(m.warning)}</div>` : ""}
       ${m.error ? `<p class="err">${esc(m.error)}</p>` : ""}
@@ -537,6 +539,12 @@ function renderNetDrive() {
       <div class="actions" style="margin-top:10px">${m.state === "running" ? `<button class="btn" type="button" data-open="${esc(m.letter)}:\\">Open ${esc(m.letter)}:</button>` : ""}
         ${m.held ? `<button class="btn primary" type="button" id="ndRetry">Try again</button>` : ""}${winfsp}
         <button class="btn danger" type="button" id="ndOff">Turn off</button></div>`;
+    const cr = $("ndCacheReset");
+    if (cr) cr.onclick = async () => {
+      try { await call("cache-save", { netdrive_dir: "" }); toast("The cache is back in its default folder. Stratus is applying the change."); }
+      catch (e) { toast(String(e.message || e)); }
+      loadNetDrive();
+    };
     const r = $("ndRetry");
     if (r) r.onclick = async () => { try { const x = await call("netdrive-retry"); toast(x.held ? x.held : "Mounting the network drive."); } catch (e) { toast(String(e.message || e)); } loadNetDrive(); };
     $("ndOff").onclick = async () => {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -41,23 +42,62 @@ func pathWithin(child, parent string) bool {
 	return c == p || strings.HasPrefix(c, strings.TrimSuffix(p, `\`)+`\`)
 }
 
+// finalPath resolves junctions, links and substituted drives to the real
+// folder (GetFinalPathNameByHandle); a path that cannot be opened is cleaned.
+func finalPath(p string) string {
+	p = filepath.Clean(p)
+	name, err := windows.UTF16PtrFromString(p)
+	if err != nil {
+		return p
+	}
+	h, err := windows.CreateFile(name, 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+		nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return p
+	}
+	defer windows.CloseHandle(h)
+	buf := make([]uint16, windows.MAX_LONG_PATH)
+	n, err := windows.GetFinalPathNameByHandle(h, &buf[0], uint32(len(buf)), 0)
+	if err != nil || n == 0 || int(n) > len(buf) {
+		return p
+	}
+	out := windows.UTF16ToString(buf[:n])
+	out = strings.TrimPrefix(out, `\\?\`)
+	if strings.HasPrefix(out, `UNC\`) {
+		out = `\\` + out[4:]
+	}
+	return filepath.Clean(out)
+}
+
 // validateCacheDir checks a chosen cache location for a cache of limit bytes.
-// warning is set when it fits the drive but not its free space.
-func validateCacheDir(dir string, cfg settings, limit int64) (warning string, err error) {
+// warning is set when it fits the drive but not its free space. probe writes
+// a test file inside the Stratus cache subfolder (only when saving).
+func validateCacheDir(dir string, cfg settings, limit int64, probe bool) (warning string, err error) {
 	if !filepath.IsAbs(dir) || strings.HasPrefix(dir, `\\`) {
 		return "", errors.New("choose a folder on a drive of this PC (a full path like D:\\Cache)")
 	}
 	dir = filepath.Clean(dir)
-	root := filepath.VolumeName(dir) + `\`
+	vol := strings.ToUpper(filepath.VolumeName(dir))
+	owners := map[string]string{}
+	for _, m := range cfg.Mounts {
+		owners[strings.ToUpper(m.Letter)+":"] = "the network drive"
+	}
+	for _, r := range cfg.Roots {
+		owners[strings.ToUpper(r.Letter)+":"] = "the sync " + r.Name
+	}
+	for _, p := range cfg.Pairs {
+		owners[strings.ToUpper(p.Letter)+":"] = "the sync " + p.Name
+	}
+	if o, ok := owners[vol]; ok && vol != ":" {
+		return "", fmt.Errorf("%s is the drive letter of %s; choose a folder outside your syncs and the network drive", vol, o)
+	}
+	real := finalPath(dir)
+	root := filepath.VolumeName(real) + `\`
 	rp, _ := windows.UTF16PtrFromString(root)
 	if t := windows.GetDriveType(rp); t != windows.DRIVE_FIXED {
 		return "", fmt.Errorf("%s is not a fixed drive of this PC; network and removable drives cannot hold the cache", root)
 	}
-	for _, m := range cfg.Mounts {
-		if m.Letter != "" && strings.EqualFold(m.Letter+":", filepath.VolumeName(dir)) {
-			return "", errors.New("the cache cannot be on the network drive itself")
-		}
-	}
+	target := filepath.Join(real, "Stratus cache", netDriveName)
 	var syncs []string
 	for _, r := range cfg.Roots {
 		syncs = append(syncs, r.Local)
@@ -66,21 +106,30 @@ func validateCacheDir(dir string, cfg settings, limit int64) (warning string, er
 		syncs = append(syncs, p.Local)
 	}
 	for _, s := range syncs {
-		if s != "" && (pathWithin(dir, s) || pathWithin(s, dir)) {
-			return "", fmt.Errorf("%s overlaps the synced folder %s; choose a folder outside your syncs", dir, s)
+		if s == "" {
+			continue
+		}
+		rs := finalPath(s)
+		if pathWithin(target, rs) || pathWithin(rs, target) || pathWithin(dir, s) {
+			return "", fmt.Errorf("%s is inside the synced folder %s; choose a folder outside your syncs", dir, s)
 		}
 	}
 	fi, err := os.Stat(dir)
 	if err != nil || !fi.IsDir() {
 		return "", fmt.Errorf("%s does not exist", dir)
 	}
-	probe, err := os.CreateTemp(dir, ".stratus-write-test-*")
-	if err != nil {
-		return "", fmt.Errorf("Stratus cannot write to %s", dir)
+	if probe {
+		if err := os.MkdirAll(target, 0o700); err != nil {
+			return "", fmt.Errorf("Stratus cannot write to %s", dir)
+		}
+		f, err := os.CreateTemp(target, ".stratus-write-test-*")
+		if err != nil {
+			return "", fmt.Errorf("Stratus cannot write to %s", dir)
+		}
+		f.Close()
+		os.Remove(f.Name())
 	}
-	probe.Close()
-	os.Remove(probe.Name())
-	free, total, err := winfs.FreeBytes(dir)
+	free, total, err := winfs.FreeBytes(real)
 	if err == nil {
 		if uint64(limit) > total {
 			return "", fmt.Errorf("the drive %s is smaller than the cache size", root)
@@ -90,6 +139,33 @@ func validateCacheDir(dir string, cfg settings, limit int64) (warning string, er
 		}
 	}
 	return warning, nil
+}
+
+// cacheHasUnuploaded reports whether a drive cache folder holds files written
+// to the drive that rclone has not uploaded yet ("Dirty" in vfsMeta). An
+// entry that cannot be read counts as not uploaded (fail closed).
+func cacheHasUnuploaded(dir string) bool {
+	found := false
+	filepath.WalkDir(filepath.Join(dir, "vfsMeta"), func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			if p == filepath.Join(dir, "vfsMeta") && errors.Is(err, os.ErrNotExist) {
+				return filepath.SkipAll
+			}
+			found = true
+			return filepath.SkipAll
+		}
+		if d.IsDir() {
+			return nil
+		}
+		b, rerr := os.ReadFile(p)
+		var meta struct{ Dirty bool }
+		if rerr != nil || json.Unmarshal(b, &meta) != nil || meta.Dirty {
+			found = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return found
 }
 
 // Markers for changes applied while the drive is stopped (the core restarts).
@@ -103,22 +179,32 @@ func noteOldCacheDir(dir string) error {
 	return winfs.WriteFileAtomic(cacheOldDirMarker(), []byte(dir))
 }
 
-// applyCacheMarkers runs before the drive mounts on dir: a requested Clear
-// cache empties dir, and the folder left by a move is deleted. Only Stratus
-// cache folders are ever touched; any other path in a marker is ignored.
-func applyCacheMarkers(name, dir string) {
+// applyCacheMarkers runs before the drive mounts on dir and returns the
+// folder to mount on. A requested Clear cache empties dir; the folder left by
+// a move is deleted. Only Stratus cache folders are touched, and never while
+// they hold files that were not uploaded yet: a cleared folder is then kept,
+// and after a move the drive mounts on the old folder (the marker stays) so
+// those files upload first.
+func applyCacheMarkers(name, dir string) string {
 	if b, err := os.ReadFile(cacheClearMarker()); err == nil {
-		if p := string(b); stratusCacheDir(p, name) && strings.EqualFold(filepath.Clean(p), filepath.Clean(dir)) {
+		if p := string(b); stratusCacheDir(p, name) && strings.EqualFold(filepath.Clean(p), filepath.Clean(dir)) && !cacheHasUnuploaded(p) {
 			os.RemoveAll(p)
 		}
 		os.Remove(cacheClearMarker())
 	}
 	if b, err := os.ReadFile(cacheOldDirMarker()); err == nil {
-		if p := string(b); stratusCacheDir(p, name) && !strings.EqualFold(filepath.Clean(p), filepath.Clean(dir)) {
-			os.RemoveAll(p)
+		p := string(b)
+		if !stratusCacheDir(p, name) || strings.EqualFold(filepath.Clean(p), filepath.Clean(dir)) {
+			os.Remove(cacheOldDirMarker())
+			return dir
 		}
+		if cacheHasUnuploaded(p) {
+			return p
+		}
+		os.RemoveAll(p)
 		os.Remove(cacheOldDirMarker())
 	}
+	return dir
 }
 
 // netDriveCacheHold is why the drive cannot start with its cache location

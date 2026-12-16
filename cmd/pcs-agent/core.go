@@ -156,6 +156,7 @@ func core() int {
 	tv := newTrashView(rec)
 	nd := &netDrive{rr: roots, rec: rec, restart: restartCore}
 	ca := &cacheAPI{cleaner: cleaner, nd: nd, rec: rec}
+	nd.resumeDeferred()
 	sizes := &remoteSizes{}
 	acct := newAccountView()
 	pipe, err := ipc.AgentPipeName()

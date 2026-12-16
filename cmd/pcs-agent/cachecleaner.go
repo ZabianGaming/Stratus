@@ -196,12 +196,7 @@ func (c *cacheCleaner) check(ctx context.Context) {
 	c.run.Lock()
 	defer c.run.Unlock()
 	c.checked = c.now()
-	for _, r := range c.roots() { // counters read now are covered by this check
-		if n, err := r.Counter(ctx); err == nil {
-			c.seen[r.Name] = n
-		}
-	}
-	all, ok := c.scanAll()
+	all, ok := c.scanAll(c.running(ctx, true))
 	if !ok {
 		return
 	}
@@ -230,7 +225,7 @@ func (c *cacheCleaner) Clear(ctx context.Context) (cacheReport, error) {
 	c.init()
 	c.run.Lock()
 	defer c.run.Unlock()
-	all, ok := c.scanAll()
+	all, ok := c.scanAll(c.running(ctx, false)) // Clear runs outside Run: leave seen to it
 	if !ok {
 		return cacheReport{}, fmt.Errorf("the Cloud Files folders could not be read")
 	}
@@ -245,10 +240,27 @@ func (c *cacheCleaner) Clear(ctx context.Context) (cacheReport, error) {
 	return rep, nil
 }
 
-func (c *cacheCleaner) scanAll() (cache.Usage, bool) {
+// running returns the folders whose engine answers, and records their
+// counters (mark: only from the Run goroutine) as covered by the check. A folder whose engine is
+// down is skipped for this check: its files can neither be freed nor fairly
+// counted against the others (the next trigger retries it).
+func (c *cacheCleaner) running(ctx context.Context, mark bool) []cleanRoot {
+	var out []cleanRoot
+	for _, r := range c.roots() {
+		if n, err := r.Counter(ctx); err == nil {
+			if mark {
+				c.seen[r.Name] = n
+			}
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func (c *cacheCleaner) scanAll(roots []cleanRoot) (cache.Usage, bool) {
 	var all cache.Usage
 	read := false
-	for _, r := range c.roots() {
+	for _, r := range roots {
 		u, err := c.scan(r.Name, r.Dir)
 		if err != nil {
 			continue // that folder is retried at the next check
@@ -258,7 +270,7 @@ func (c *cacheCleaner) scanAll() (cache.Usage, bool) {
 		all.Pinned += u.Pinned
 		all.Files = append(all.Files, u.Files...)
 	}
-	return all, read || len(c.roots()) == 0
+	return all, read || len(roots) == 0
 }
 
 // freeFiles frees files one at a time; a refusal skips that file for this
