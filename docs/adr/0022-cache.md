@@ -36,6 +36,16 @@ placeholder; nothing freed them automatically, ADR-0007).
   `<chosen>\Stratus cache\<drive>` (or the default `<home>\vfs\<drive>`). Moving empties
   the cache. An unavailable location keeps the drive off with the reason; no silent
   fallback.
+- **Files written to P: that are not uploaded yet are never deleted** (rclone marks them
+  `Dirty` in `vfsMeta`; unreadable entries count as not uploaded). Clear cache and a move
+  are refused while the drive is on but not running and such files wait. A move whose old
+  folder still has them mounts on the old folder until they are uploaded, then restarts on
+  the new one by itself. A deferred change is kept on disk (`cache-deferred.json`, drive
+  fields only), survives restarts and expires after a day with an Activity entry.
+- The location is validated against resolved paths (junctions, substituted drives) and the
+  drive letters of every sync; it is checked only when it changes, so an unplugged cache
+  drive holds only the Network Drive (its page says why and offers Reset to default).
+- Cloud Files folders whose engine is not answering are skipped for that check.
 - An existing `cache_max_size` on the drive becomes its size; otherwise the new 2 GB
   default replaces 10 GB.
 
@@ -61,7 +71,7 @@ coalesce, daily, low space, Clear); real Cloud Files `internal/ondemand/TestOpen
 `TestStatusReportsHydratedBytes`, `TestOverLimitCleanup…`; fork
 `TestHydratedBytesCountsCompletedHydrations`; Network Drive arguments, location rules, only
 Stratus folders cleared or deleted, changes wait for uploads, unavailable location, legacy
-size; dashboard methods (`cache-status`, `cache-save`, `cache-clear`). Owner: the page, a
+size; unuploaded drive files kept on clear, move and restart (`TestClearCacheRefusedWhileUnuploadedFilesWait`, `TestCacheMoveRefused…`, `TestMarkersKeepUnuploadedFiles`); letter and junction aliases refused; deferred changes survive restarts and keep a later Cloud Files limit; dashboard methods (`cache-status`, `cache-save`, `cache-clear`). Owner: the page, a
 real P: with a small limit, a real Cloud Files folder over its limit.
 
 ## Rollback
