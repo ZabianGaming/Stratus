@@ -1,5 +1,42 @@
 # Changelog
 
+## v0.2.0 (2026-12-16)
+Syncs now notice pCloud changes within seconds instead of every 5 minutes, and the dashboard
+gains Syncs, Network Drive and Account pages. Installed copies update from the tray or
+Settings → Updates; your syncs and settings stay as they are.
+
+**New**
+- **Changes from pCloud arrive within seconds.** Each sync listens to pCloud's change feed
+  and runs only when something changed in its folder (at most once a minute), or when a file
+  changes on this PC. A full check still runs every 6 hours. When the feed is unsure (an
+  error, the PC waking from sleep, a lost connection) every sync checks at once and uses the
+  5-minute timer until the feed answers again. Much less traffic for large libraries; each
+  sync shows "Watching pCloud for changes".
+- **Syncs page:** every sync in one list, with Pause/Resume, Stop and Add sync. Several full
+  mirrors are allowed (for example one per person), as long as no two share files.
+- **Network Drive page:** your whole pCloud as a drive in This PC (P: like the pCloud app, or
+  a letter you choose). Needs WinFsp; never mounts while the pCloud app's drive is there.
+- **Account page** (above Settings): the signed-in email, plan, data region and pCloud
+  storage, with Sign in, Manage account on pCloud, View trash and Sign out.
+- **pCloud trash:** browse it even when it is too big for pCloud's website, and delete items
+  from it permanently.
+- Quit in the tray closes Stratus completely; a cleaner dashboard; the Stratus logo
+  throughout; a clearer Updates card.
+
+**Safety and fixes**
+- Opening Stratus while another copy is already running on the same data now says so and
+  stops, instead of attaching to it.
+- Approving held deletions in a Cloud Files folder now takes effect; drive letters of removed
+  syncs are cleaned up; overlapping Cloud Files folders and duplicate sync names are refused.
+- Diagnostics bundles also remove email addresses.
+- Dependency updates (golang.org/x/sys, x/crypto, go-winio).
+
+**Known limits**
+- Not code-signed: Windows SmartScreen may warn (More info → Run anyway).
+- A file moved out of a sync that pCloud's feed never reported before reaches that sync at
+  the next full check (within 6 hours); the PC keeps its copy until then.
+- Remaining checks before wider use: a 7-day soak and a timing test on a large real library.
+
 ## v0.1.0 (2026-12-12)
 First release of Stratus, a Windows sync client for pCloud. Early version for personal use:
 try it on a small or test folder first.
@@ -32,7 +69,7 @@ try it on a small or test folder first.
 - Not code-signed. pCloud changes reach a mirror PC on a 5-minute schedule.
 - Remaining checks before wider use: a 7-day soak and a timing test on a large real library.
 
-## Unreleased
+## 0.2.0 development — detailed changes (2026-12-13 to 2026-12-16)
 - **Syncs check when something changes (ADR-0020).** Instead of comparing everything with
   pCloud every 5 minutes, each sync now listens to pCloud's change feed and runs only when a
   change lands in its folder (within seconds, at most once a minute), or when a file changes

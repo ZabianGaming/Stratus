@@ -1,7 +1,7 @@
 # ADR-0020: Change-feed checks: syncs run when something changed, full check every 6 hours
 
-Status: **Accepted 2026-12-15 (owner request; owner chose 6 hours); implemented on branch
-`change-feed`.** Amends ADR-0004 (pair scheduling) and the "periodic full reconciliation"
+Status: **Accepted 2026-12-15 (owner request; owner chose 6 hours); released in v0.2.0.**
+Amends ADR-0004 (pair scheduling) and the "periodic full reconciliation"
 rule only in its period: reconciliation stays mandatory.
 
 ## Context

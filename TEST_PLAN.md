@@ -113,3 +113,7 @@
 - Verify "no loss" against every device and the cloud separately: a version that exists
   only on one device is a divergence, not a pass.
 - `cmd | grep` hides the command's exit status; capture `$?` before filtering output.
+- The fork's `TestOndemandWorkflow` (real Cloud Files) failed once on a busy PC
+  (2026-12-16, 19 s instead of 6 s): `remote path "e2e_work/dir_old" still exists` after a
+  folder rename. It passed on the next two runs with no code change. Re-run once before
+  treating it as a regression; a repeat failure is real.

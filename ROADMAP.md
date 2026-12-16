@@ -140,13 +140,12 @@ order. Unique names per mirror, one sync kind on the Syncs page, disk-space fit 
 mirror on the drive. Tests: unit, wizard, sandbox (two siblings converge, a parent refused).
 
 ## Account page (ADR-0021)
-**Built on branch `account-tab` (2026-12-15).** Open: the owner's look at the installed
-version. The pCloud account card moves from Settings to an Account page (sidebar, above
+**Released in v0.2.0 (2026-12-16).** The pCloud account card moves from Settings to an Account page (sidebar, above
 Settings): email, plan, region, storage, sign in/out, trash. Settings keeps room for
 future toggles.
 
 ## v0.2.0 — Change-feed checks (before the 365 GB library)
-**Built on branch `change-feed` (2026-12-15, ADR-0020).** One pCloud `diff` listener per
+**Released in v0.2.0 (2026-12-16, ADR-0020).** One pCloud `diff` listener per
 remote wakes only the syncs an event concerns (at most once a minute each); a full check
 every 6 hours while the feed is healthy, the old interval otherwise. Open: the sandbox live
 check (a web upload to `/pCloud Sync Test` reaches the PC within a minute) and the read-only

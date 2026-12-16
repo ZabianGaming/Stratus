@@ -1,6 +1,6 @@
 # ADR-0021: Account page: who is signed in, plan, storage and region
 
-Status: **Accepted 2026-12-15 (owner request); implemented on branch `account-tab`.**
+Status: **Accepted 2026-12-15 (owner request); released in v0.2.0.**
 Amends ADR-0016 (dashboard layout) only in where the pCloud account card lives.
 
 ## Context
