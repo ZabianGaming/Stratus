@@ -82,7 +82,9 @@ through `listfolder`; a move out wakes the old pair; `/.pcs` ignored; duplicate 
 coalesce; an error, a refused position and a long gap wake everything and report unhealthy;
 recovery reports healthy. Agent: a feed wake runs the pair; spacing of one minute; healthy
 feed → next full check in 6 h, unhealthy → 5 min. Sandbox live check (owner): a file
-created in `/pCloud Sync Test` through the web reaches the PC within a minute.
+created in `/pCloud Sync Test` through the web reaches the PC within a minute. First live
+run (v0.2.0, 2026-12-16, owner): no runs during an idle hour; a file deleted in pCloud
+reached the PC within seconds (`docs/test-results/2026-12-16-change-feed-live.md`).
 
 ## Rollback
 Remove the feed start in `startPairs`: pairs return to the fixed interval. No stored state

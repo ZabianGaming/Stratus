@@ -69,6 +69,10 @@ try it on a small or test folder first.
 - Not code-signed. pCloud changes reach a mirror PC on a 5-minute schedule.
 - Remaining checks before wider use: a 7-day soak and a timing test on a large real library.
 
+## Unreleased
+- Docs: the first live run of the change-feed checks passed on v0.2.0 (an idle hour with
+  no runs; a file deleted in pCloud reached the PC within seconds).
+
 ## 0.2.0 development — detailed changes (2026-12-13 to 2026-12-16)
 - **Syncs check when something changes (ADR-0020).** Instead of comparing everything with
   pCloud every 5 minutes, each sync now listens to pCloud's change feed and runs only when a

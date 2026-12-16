@@ -147,8 +147,9 @@ future toggles.
 ## v0.2.0 — Change-feed checks (before the 365 GB library)
 **Released in v0.2.0 (2026-12-16, ADR-0020).** One pCloud `diff` listener per
 remote wakes only the syncs an event concerns (at most once a minute each); a full check
-every 6 hours while the feed is healthy, the old interval otherwise. Open: the sandbox live
-check (a web upload to `/pCloud Sync Test` reaches the PC within a minute) and the read-only
+every 6 hours while the feed is healthy, the old interval otherwise. First live run passed
+(2026-12-16, owner: an idle hour with no runs; a file deleted in pCloud reached the PC
+within seconds; `docs/test-results/2026-12-16-change-feed-live.md`). Open: the read-only
 real-library timing (owner approval).
 Today every check runs a full bisync, which downloads the complete remote listing: at
 85k files, an estimated tens of MB per check, 288 checks a day, per PC (hundreds of GB a
