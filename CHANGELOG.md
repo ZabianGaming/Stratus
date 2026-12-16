@@ -33,6 +33,11 @@ try it on a small or test folder first.
 - Remaining checks before wider use: a 7-day soak and a timing test on a large real library.
 
 ## Unreleased
+- **Account page (ADR-0021).** The pCloud account moved from Settings to its own Account
+  page, at the bottom of the sidebar above Settings. It shows the signed-in email, the plan
+  (with its renewal date), the data region and how much pCloud storage is used, with Sign
+  in, Manage account on pCloud, View trash and Sign out. A badge appears on Account when
+  pCloud needs you to sign in again. Diagnostics bundles now also remove email addresses.
 - **Dependencies:** golang.org/x/sys 0.51.0, golang.org/x/crypto 0.61.0 (clears the
   govulncheck notice GO-2026-5932, which did not affect Stratus), go-winio 0.6.4 (with
   golang.org/x/sync 0.23.0). Replaces Dependabot PRs #5, #6 and #7.

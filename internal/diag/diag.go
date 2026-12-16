@@ -1,7 +1,8 @@
 // Package diag builds a redacted diagnostics bundle (Phase 4) for the owner to
 // inspect or share: logs (tails), recent events, status, settings and
-// environment. The credentials folder is never read. Tokens, passwords and the
-// Windows user name are scrubbed even though the agent never logs them.
+// environment. The credentials folder is never read. Tokens, passwords, email
+// addresses and the Windows user name are scrubbed even though the agent
+// never logs them.
 package diag
 
 import (
@@ -28,6 +29,8 @@ var secretPatterns = []struct {
 	{regexp.MustCompile(`(?i)(RCLONE_(?:RC_PASS|CONFIG_PASS)=)\S+`), `${1}<redacted>`},
 	{regexp.MustCompile(`(?i)(--rc-pass\s+)\S+`), `${1}<redacted>`},
 	{regexp.MustCompile(`(?i)("?(?:password|pass|secret)"?\s*[:=]\s*)"?[^\s",}]+"?`), `${1}<redacted>`},
+	// Email addresses (the pCloud account's, shown on the Account page).
+	{regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`), `<email>`},
 }
 
 // Redact scrubs secrets, the profile path and the user name.

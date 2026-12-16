@@ -217,6 +217,7 @@ table.log td.d { white-space: normal; width: 100%; color: var(--muted); }
     <button data-page="conflicts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3h8v6l-4 3-4-3zM8 21h8v-6l-4-3-4 3z"/></svg><span class="label">Conflicts</span><span class="badge" id="badgeConflicts" hidden></span></button>
     <button data-page="activity"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span class="label">Activity</span></button>
     <span class="navfill"></span>
+    <button data-page="account"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span class="label">Account</span><span class="badge" id="badgeAccount" hidden></span></button>
     <button data-page="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 8.9 19.4l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 4.6 13H4a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 5.6 6.1l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 11 4.6V4a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="label">Settings</span><span class="badge info" id="badgeSettings" hidden></span></button>
   </nav>
 
@@ -268,16 +269,23 @@ table.log td.d { white-space: normal; width: 100%; color: var(--muted); }
     <div class="actions"><button class="btn" id="wizBack">Back</button><button class="btn primary" id="wizNext">Next</button></div>
   </section>
 
+  <section class="page" id="page-account">
+    <h2>Account</h2>
+    <p class="sub">The pCloud account this PC syncs with.</p>
+    <div class="card"><h3>pCloud account</h3><table class="kv"><tbody id="accountInfo"></tbody></table>
+      <div id="accountStorage"></div><p class="err" id="accountErr"></p>
+      <div class="actions" style="margin-top:10px"><button class="btn primary" id="acctSignIn" hidden>Sign in to pCloud</button><button class="btn" id="openWeb">Manage account on pCloud</button><button class="btn" id="viewTrash">View trash</button><button class="btn danger" id="signOut">Sign out</button></div>
+      <p class="muted signInState"></p></div>
+  </section>
+
   <section class="page" id="page-settings">
     <h2>Settings</h2>
     <div class="card"><h3>Updates</h3>
       <div id="updateInfo"></div>
       <div class="actions"><button class="btn icon" id="checkUpdate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg>Check now</button></div></div>
-    <div class="card"><h3>pCloud account</h3><table class="kv"><tbody id="accountInfo"></tbody></table>
-      <div class="actions" style="margin-top:10px"><button class="btn" id="openWeb">Open pCloud on the web</button><button class="btn" id="viewTrash">View trash</button><button class="btn danger" id="signOut">Sign out</button></div></div>
     <details class="card tech"><summary>Troubleshooting</summary>
       <h4>Diagnostics bundle</h4>
-      <p class="help">Collects logs, recent events, status and settings into a zip. Login tokens, passwords and your Windows user name are removed.</p>
+      <p class="help">Collects logs, recent events, status and settings into a zip. Login tokens, passwords, email addresses and your Windows user name are removed.</p>
       <div class="actions"><button class="btn" id="mkDiag">Create bundle</button></div><p id="diagResult" class="mono"></p>
       <h4>Agent</h4><table class="kv"><tbody id="agentInfo"></tbody></table>
       <h4>Settings file</h4>
@@ -441,6 +449,7 @@ function show(page) {
   if (page === "setup") wiz.render();
   if (page === "overview") loadMachine();
   if (page === "netdrive") loadNetDrive();
+  if (page === "account") loadAccount();
 }
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => show(b.dataset.page));
 
@@ -463,6 +472,7 @@ let autoCheck = justUpdated;
 async function refresh() {
   try { status = await call("status"); } catch (e) { status = null; }
   renderHeader(); renderOverview(); renderSyncs(); renderSettings(); renderUpdate();
+  if ($("page-account").classList.contains("active")) loadAccount(); else renderAccount();
   if ($("page-netdrive").classList.contains("active")) loadNetDrive();
   else { const m = (status?.mounts || []).find(x => x.name === "pcloud"); setBadge("badgeNetdrive", m && (m.held || m.warning) ? 1 : 0); }
   // Opened by the tray right after an update: confirm with a fresh check once the agent answers.
@@ -529,6 +539,7 @@ function renderHeader() {
   const heldRoots = (status.roots || []).filter(r => r.deletes_blocked || r.state === "attention" || r.state === "refused").length;
   const heldPairs = (status.pairs || []).filter(p => ["attention","needs-init","refused","root-missing"].includes(p.state)).length;
   setBadge("badgeSyncs", heldRoots + heldPairs);
+  setBadge("badgeAccount", status.auth === "authorization-required" ? 1 : 0);
   setBadge("badgeSettings", status.update?.available && !status.update?.installing ? 1 : 0);
 }
 function setBadge(id, n) { const b = $(id); b.hidden = !n; b.textContent = n; }
@@ -571,7 +582,7 @@ function renderOverview() {
   el.innerHTML = `<h3><span class="dot" style="background:${color}"></span><span class="state ${cls}">${esc(label)}</span></h3>` +
     (s.reasons?.length ? `<ul class="reasons">${s.reasons.map(r => `<li>${esc(r)}</li>`).join("")}</ul>` : `<p class="muted">Everything is up to date.</p>`) +
     (needsLogin ? `<div class="actions" style="margin-top:10px"><button class="btn primary" id="signIn">Sign in to pCloud</button></div>
-      <p class="help">Opens pCloud's sign-in page in your browser. Your password goes only to pCloud; this PC stores the resulting login encrypted for your Windows account.</p><p id="signInState" class="muted"></p>` : "");
+      <p class="help">Opens pCloud's sign-in page in your browser. Your password goes only to pCloud; this PC stores the resulting login encrypted for your Windows account.</p><p id="signInState" class="muted signInState"></p>` : "");
   if (needsLogin) $("signIn").onclick = signIn;
   const roots = status.roots || [], pairs = status.pairs || [];
   const files = roots.reduce((n, r) => n + (r.tracked_files || 0), 0);
@@ -779,10 +790,38 @@ $("checkUpdate").onclick = () => act(() => call("update-check"), "Checked for up
 function renderSettings() {
   $("agentInfo").innerHTML = status ? [["Version", status.version], ["Process ID", status.pid], ["Running since", fmtTime(status.since)]]
     .map(([k, v]) => `<tr><td class="muted">${esc(k)}</td><td>${esc(v)}</td></tr>`).join("") : `<tr><td class="muted">Stratus is not running.</td></tr>`;
-  const auth = { ok: "Signed in", connected: "Signed in", unconfigured: "Not signed in", "authorization-required": "Sign-in needed", offline: "Signed in (pCloud unreachable)" }[status?.auth] || status?.auth || "unknown";
-  $("accountInfo").innerHTML = `<tr><td class="muted">Login</td><td>${esc(auth)}</td></tr>`;
-  $("signOut").disabled = $("viewTrash").disabled = !status || status.auth === "unconfigured";
 }
+// Account page (ADR-0021): who is signed in, plan, storage and region, from
+// the agent's cached account-info (one pCloud userinfo call).
+let account = { info: null, err: "", at: 0, auth: "" };
+async function loadAccount(force) {
+  const signedIn = status && status.auth !== "unconfigured";
+  if (!signedIn) { account = { info: null, err: "", at: 0, auth: status?.auth || "" }; return renderAccount(); }
+  if (force || account.auth !== status.auth || Date.now() - account.at > 60000) {
+    account.at = Date.now(); account.auth = status.auth;
+    try { account.info = await call("account-info"); account.err = ""; }
+    catch (e) { account.info = null; account.err = String(e.message || e); }
+  }
+  renderAccount();
+}
+function renderAccount() {
+  const auth = { ok: "Signed in", connected: "Signed in", unconfigured: "Not signed in", "authorization-required": "Sign-in needed", offline: "Signed in (pCloud unreachable)" }[status?.auth] || status?.auth || "unknown";
+  const a = account.info, rows = [];
+  if (a?.email) rows.push(["Signed in as", esc(a.email) + (a.email_verified ? "" : ` <span class="muted">(email not verified)</span>`)]);
+  rows.push(["Login", esc(auth)]);
+  if (a) {
+    rows.push(["Plan", esc(a.plan) + (a.plan_renews ? ` <span class="muted">· renews ${esc(new Date(a.plan_renews).toLocaleDateString())}</span>` : "")]);
+    if (a.region) rows.push(["Data region", esc(a.region)]);
+  }
+  $("accountInfo").innerHTML = rows.map(([k, v]) => `<tr><td class="muted">${esc(k)}</td><td>${v}</td></tr>`).join("");
+  $("accountStorage").innerHTML = a?.total_bytes ? `<div class="drive" style="margin-top:12px"><div class="top"><span><b>Storage</b></span>
+    <span class="muted">${fmtBytes(a.used_bytes)} used of ${fmtBytes(a.total_bytes)} · ${fmtBytes(Math.max(0, a.total_bytes - a.used_bytes))} free</span></div>${meter(a.used_bytes, a.total_bytes)}</div>` : "";
+  $("accountErr").textContent = account.err && status?.auth !== "authorization-required" ? "Account details are not available right now: " + account.err : "";
+  const none = !status || status.auth === "unconfigured";
+  $("signOut").disabled = $("viewTrash").disabled = none;
+  $("acctSignIn").hidden = !status || !["unconfigured", "authorization-required"].includes(status.auth);
+}
+$("acctSignIn").onclick = signIn;
 $("mkDiag").onclick = () => act(async () => { const r = await call("diagnostics"); $("diagResult").innerHTML = `${esc(r.path)} <button class="btn" data-open="${esc(r.path)}">Show in folder</button>`; }, "Diagnostics bundle created.");
 $("signOut").onclick = async () => { if (await confirmBox("Sign out of pCloud?", "The stored login is deleted and syncing stops on this PC. No files are deleted.", "Sign out")) act(() => call("logout", { confirm: true }), "Signed out."); };
 // Read-only view of the pCloud trash (ADR-0017). The agent fetches each
@@ -952,14 +991,15 @@ $("trashClose").onclick = $("trashX").onclick = () => $("trashDlg").close();
 $("viewTrash").onclick = () => { trash.path = trashRoot(); trash.jobErr = ""; $("trashFilter").value = ""; trashShowLogin(false, true); $("trashDlg").showModal(); trashLoad(); trashPoll(); };
 $("openWeb").onclick = () => act(() => window.pcsOpenWeb("https://my.pcloud.com/"));
 
+const signInSay = t => document.querySelectorAll(".signInState").forEach(e => e.textContent = t);
 async function signIn() {
   try {
     const r = await call("login-start"); await window.pcsOpenWeb(r.url);
-    $("signInState").textContent = "Waiting for you to finish signing in in your browser…";
+    signInSay("Waiting for you to finish signing in in your browser…");
     const poll = setInterval(async () => {
       let st; try { st = await call("login-status"); } catch { return; }
       if (st.state === "done") { clearInterval(poll); toast("Signed in. The agent is starting your sync."); }
-      if (st.state === "failed") { clearInterval(poll); $("signInState").textContent = "Sign-in did not finish: " + st.error; }
+      if (st.state === "failed") { clearInterval(poll); signInSay("Sign-in did not finish: " + st.error); }
     }, 2000);
   } catch (e) { toast(String(e.message || e)); }
 }

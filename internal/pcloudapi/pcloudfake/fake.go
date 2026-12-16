@@ -38,7 +38,9 @@ type Cloud struct {
 	// VerifyCode non-empty: password sign-ins need this code (live: 1022).
 	VerifyCode string
 	Sessions   map[string]bool // live session tokens
-	nextSess   int
+	// Info: extra userinfo fields (email, premium, quota...).
+	Info     map[string]any
+	nextSess int
 }
 
 type folder struct {
@@ -160,6 +162,9 @@ func (f *Cloud) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if method == "userinfo" {
 		out["userid"] = f.UserID
+		for k, v := range f.Info {
+			out[k] = v
+		}
 		write()
 		return
 	}

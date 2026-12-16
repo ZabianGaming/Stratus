@@ -155,6 +155,7 @@ func core() int {
 	tv := newTrashView(rec)
 	nd := &netDrive{rr: roots, rec: rec, restart: restartCore}
 	sizes := &remoteSizes{}
+	acct := newAccountView()
 	pipe, err := ipc.AgentPipeName()
 	if err != nil {
 		return 1
@@ -190,6 +191,7 @@ func core() int {
 		"remote-mkdir":       func(p json.RawMessage) (any, error) { return rf.mkdir(ctx, p) },
 		"remote-size":        func(p json.RawMessage) (any, error) { return rf.size(ctx, sizes, p) },
 		"account-usage":      func(json.RawMessage) (any, error) { return rf.accountUsage(ctx, sizes) },
+		"account-info":       func(json.RawMessage) (any, error) { return acct.get(ctx) },
 		"trash-list":         func(p json.RawMessage) (any, error) { return tv.list(ctx, p) },
 		"trash-login":        func(p json.RawMessage) (any, error) { return tv.login(ctx, p) },
 		"trash-logout":       func(json.RawMessage) (any, error) { return tv.logout(ctx) },
