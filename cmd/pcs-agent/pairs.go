@@ -8,12 +8,14 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"pcloudsync/internal/drive"
+	"pcloudsync/internal/feed"
 	"pcloudsync/internal/lease"
 	"pcloudsync/internal/pairs"
 	"pcloudsync/internal/pcloudapi"
@@ -42,6 +44,41 @@ type pairManager struct {
 	// before the loop starts (a field, not a global, so no test races a loop
 	// still running after it ends).
 	freeBytes func(string) (free, total uint64, err error)
+
+	// Change feed (ADR-0020): pCloud changes wake a sync through feedKicks;
+	// while the feed watches a sync (watched), its timer only ensures a full
+	// check every fullEvery. Feed-woken runs start at most once per feedSpacing.
+	feedKicks   map[string]chan struct{}
+	watched     map[string]bool
+	fullEvery   time.Duration
+	feedSpacing time.Duration
+}
+
+// feedWake asks the named syncs to run (coalesced: one pending wake each).
+func (m *pairManager) feedWake(names []string) {
+	for _, n := range names {
+		if ch := m.feedKicks[n]; ch != nil {
+			select {
+			case ch <- struct{}{}:
+			default:
+			}
+		}
+	}
+}
+
+func (m *pairManager) feedHealth(name string, ok bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.watched[name] = ok
+	if s := m.state[name]; s != nil {
+		s.Watch = map[bool]string{true: "feed", false: "interval"}[ok]
+	}
+}
+
+func (m *pairManager) isWatched(name string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.watched[name]
 }
 
 // lowSpace reports whether local's drive is below the low-space limit.
@@ -98,6 +135,10 @@ type pairState struct {
 	Used        *diskUse             `json:"used,omitempty"`        // space the folder takes on this PC
 	DriveFree   uint64               `json:"drive_free,omitempty"`  // free space on its drive
 	DriveTotal  uint64               `json:"drive_total,omitempty"` // size of its drive
+	// Watch: "feed" while pCloud's change feed watches this sync, "interval"
+	// while it is checked on a timer instead (ADR-0020).
+	Watch    string `json:"watch,omitempty"`
+	Interval int64  `json:"interval_seconds,omitempty"` // that timer
 }
 
 func (m *pairManager) set(name string, f func(*pairState)) {
@@ -168,7 +209,8 @@ func apiBase(cfg settings, name string) (base, token string, err error) {
 
 func startPairs(ctx context.Context, cfg settings, rr *rootRunner, rec journalRecorder, book *letterBook, owner *pauseBook) *pairManager {
 	m := &pairManager{rec: rec, state: map[string]*pairState{}, kicks: map[string]chan pairs.Op{}, owner: owner,
-		minFree: cfg.minFree(), spaceTick: 30 * time.Second}
+		minFree: cfg.minFree(), spaceTick: 30 * time.Second,
+		feedKicks: map[string]chan struct{}{}, watched: map[string]bool{}, fullEvery: 6 * time.Hour, feedSpacing: time.Minute}
 	var scopes []pairs.RootScope
 	for _, r := range cfg.Roots {
 		var ex []string
@@ -225,9 +267,64 @@ func startPairs(ctx context.Context, cfg settings, rr *rootRunner, rec journalRe
 			LogDir: filepath.Join(home(), "logs"), LinkDir: filepath.Join(home(), "links"), Lease: leaser, Log: rec}
 		kick := make(chan pairs.Op, 4)
 		m.kicks[p.Name] = kick
+		m.feedKicks[p.Name] = make(chan struct{}, 1)
+		st.Watch, st.Interval = "interval", int64(r.Interval.Seconds())
+		if r.Interval <= 0 {
+			st.Interval = int64((5 * time.Minute).Seconds())
+		}
 		go m.loop(ctx, r, kick)
 	}
+	if serr == nil {
+		m.startFeeds(ctx, cfg, store)
+	}
 	return m
+}
+
+// startFeeds starts one change feed per pCloud remote used by the syncs. A
+// remote that is not plain pCloud (alias, crypt) or has no token gets none:
+// its syncs keep their interval.
+func (m *pairManager) startFeeds(ctx context.Context, cfg settings, store credRemotes) {
+	byRemote := map[string][][2]string{}
+	for _, p := range cfg.Pairs {
+		if m.feedKicks[p.Name] == nil {
+			continue // refused
+		}
+		remote, path, ok := strings.Cut(p.Remote, ":")
+		if !ok {
+			continue
+		}
+		byRemote[remote] = append(byRemote[remote], [2]string{p.Name, path})
+	}
+	for remote, ps := range byRemote {
+		sec, err := store.Remote(remote)
+		if err != nil || sec["type"] != "pcloud" {
+			continue
+		}
+		var root uint64
+		if v := sec["root_folder_id"]; v != "" {
+			if root, err = strconv.ParseUint(v, 10, 64); err != nil {
+				continue
+			}
+		}
+		api, err := apiClient(cfg, remote)
+		if err != nil {
+			continue
+		}
+		f := &feed.Feed{API: api, Root: root, Wake: m.feedWake, Health: m.feedHealth}
+		if cfg.LeaseRootID != nil {
+			f.Lease, f.LeaseRoot = true, *cfg.LeaseRootID
+		}
+		for _, p := range ps {
+			f.Add(p[0], p[1])
+		}
+		m.rec.Record("feed-start", remote, fmt.Sprintf("%d sync(s)", len(ps)))
+		go f.Run(ctx)
+	}
+}
+
+// credRemotes is the part of the credential store the feeds need.
+type credRemotes interface {
+	Remote(name string) (map[string]string, error)
 }
 
 func (m *pairManager) loop(ctx context.Context, r *pairs.Runner, kick chan pairs.Op) {
@@ -240,6 +337,9 @@ func (m *pairManager) loop(ctx context.Context, r *pairs.Runner, kick chan pairs
 	timer := time.NewTimer(2 * time.Second) // first scheduled run shortly after start
 	defer timer.Stop()
 	var debounce <-chan time.Time
+	var feedWait <-chan time.Time // a feed wake waiting out the spacing
+	var lastEnd time.Time
+	feedKick := m.feedKicks[r.Name]
 	for {
 		if events == nil {
 			if ch, err := watch.Watch(ctx, r.Local); err == nil {
@@ -261,6 +361,15 @@ func (m *pairManager) loop(ctx context.Context, r *pairs.Runner, kick chan pairs
 			continue
 		case <-debounce:
 			debounce = nil
+		case <-feedKick:
+			if wait := m.feedSpacing - time.Since(lastEnd); wait > 0 {
+				if feedWait == nil {
+					feedWait = time.After(wait)
+				}
+				continue
+			}
+		case <-feedWait:
+			feedWait = nil
 		case <-timer.C:
 		case op = <-kick:
 		}
@@ -289,6 +398,12 @@ func (m *pairManager) loop(ctx context.Context, r *pairs.Runner, kick chan pairs
 				continue
 			}
 		}
+		// This run lists everything: wakes so far are covered by it.
+		select {
+		case <-feedKick:
+		default:
+		}
+		feedWait = nil
 		m.set(r.Name, func(s *pairState) { s.State = "running" })
 		runCtx, stopRun := context.WithCancel(ctx)
 		var ranOut atomic.Uint64 // free bytes when a download was stopped for space
@@ -310,7 +425,11 @@ func (m *pairManager) loop(ctx context.Context, r *pairs.Runner, kick chan pairs
 			timer.Reset(time.Minute)
 			continue
 		}
+		lastEnd = time.Now()
 		next := interval
+		if m.isWatched(r.Name) {
+			next = m.fullEvery // pCloud changes arrive through the feed
+		}
 		switch res.Outcome {
 		case pairs.Failed, pairs.LeaseBusy, pairs.LeaseLost, pairs.RootMissing:
 			if backoff == 0 {

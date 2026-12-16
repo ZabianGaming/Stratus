@@ -61,7 +61,8 @@ only at its new location, and old history may be compacted.
   only at its next full check (≤ 6 h): pCloud reports only the new location. The PC keeps
   its copy until then; nothing is lost.
 - One more long-lived connection per remote per PC (one request at a time, paced; errors back
-  off from 30 s to 5 min, so no burst traffic).
+  off from 30 s to 5 min, so no burst traffic). A refused token (signed out, revoked) waits
+  30 minutes between attempts: invalid-token traffic gets the IP blocked.
 - Cloud Files folders are unchanged (they keep rclone's own feed and periodic full polls).
 
 ## Alternatives

@@ -33,6 +33,13 @@ try it on a small or test folder first.
 - Remaining checks before wider use: a 7-day soak and a timing test on a large real library.
 
 ## Unreleased
+- **Syncs check when something changes (ADR-0020).** Instead of comparing everything with
+  pCloud every 5 minutes, each sync now listens to pCloud's change feed and runs only when a
+  change lands in its folder (within seconds, at most once a minute), or when a file changes
+  on this PC. A full check still runs every 6 hours, and whenever the feed is unsure (an
+  error, sleep, lost connection) every sync checks at once and returns to the 5-minute timer
+  until the feed answers again. Much less traffic for large libraries; the sync card shows
+  "Watching pCloud for changes".
 - **Dependencies:** golang.org/x/sys 0.51.0, golang.org/x/crypto 0.61.0 (clears the
   govulncheck notice GO-2026-5932, which did not affect Stratus), go-winio 0.6.4 (with
   golang.org/x/sync 0.23.0). Replaces Dependabot PRs #5, #6 and #7.

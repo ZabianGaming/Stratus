@@ -137,6 +137,19 @@ func TestFeedIgnoresLeaseFolder(t *testing.T) {
 	h.next("a file at the top", "mirror")
 }
 
+func TestFeedIgnoresALeaseFolderCreatedLater(t *testing.T) {
+	h := newHarness(t)
+	f := h.feed(0)
+	f.Lease, f.LeaseRoot = true, 0
+	f.Add("mirror", "")
+	h.start(f)
+	pcs := h.mkdir(0, ".pcs") // the first run anywhere creates it
+	h.mkdir(pcs, "lease-pc2")
+	h.quiet("the lease folder appearing, then another PC taking its turn")
+	h.cloud.Event("createfile", map[string]any{"fileid": 5, "parentfolderid": 0})
+	h.next("a real change", "mirror")
+}
+
 func TestFeedCoalescesABurst(t *testing.T) {
 	h := newHarness(t)
 	a := h.mkdir(0, "A")
@@ -196,7 +209,7 @@ func TestFeedErrorsWakeAllAndReportUnhealthy(t *testing.T) {
 
 func TestFeedBacksOffOnErrors(t *testing.T) {
 	h := newHarness(t)
-	h.cloud.Lock(func() { h.cloud.Token = "revoked" }) // every call fails at once
+	h.cloud.Lock(func() { h.cloud.DiffError, h.cloud.DiffErrors = 5000, 1000 }) // every diff fails at once
 	var mu sync.Mutex
 	var ns []int
 	f := h.feed(0)
@@ -263,5 +276,21 @@ func TestFeedStopsWithContext(t *testing.T) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("did not stop while waiting for changes")
+	}
+}
+
+func TestFeedWaitsLongAfterTheTokenIsRefused(t *testing.T) {
+	h := newHarness(t)
+	h.cloud.Lock(func() { h.cloud.Token = "revoked" })
+	f := h.feed(0)
+	f.Add("a", "")
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { f.Run(ctx); close(done) }()
+	time.Sleep(500 * time.Millisecond)
+	cancel()
+	<-done
+	if calls := h.cloud.Count("diff"); calls != 1 {
+		t.Fatalf("%d diff calls with a refused token, want 1 (then a long wait)", calls)
 	}
 }

@@ -25,7 +25,12 @@ type API interface {
 type Feed struct {
 	API    API
 	Root   uint64   // the remote's root folder (root_folder_id; 0 = whole account)
-	Ignore []uint64 // folders whose changes never wake anything (the lease folder)
+	Ignore []uint64 // folders whose changes never wake anything
+	// Lease: the ".pcs" folder inside LeaseRoot holds the account lease
+	// (ADR-0008). Its changes are ignored, also once it is created later, so
+	// taking turns never wakes the syncs of other PCs.
+	Lease     bool
+	LeaseRoot uint64
 	// Wake is called with the syncs to run now. Health reports per sync
 	// whether the feed watches it (false: use the regular interval).
 	Wake    func(names []string)
@@ -33,11 +38,15 @@ type Feed struct {
 	Now     func() time.Time
 	Backoff func(n int) time.Duration // wait after the nth consecutive failure
 	Gap     time.Duration             // silence longer than this = unsure
+	// LoginWait is the wait after pCloud refuses the token (signed out,
+	// revoked): invalid-token traffic gets the IP blocked, so retry rarely.
+	LoginWait time.Duration
 
 	pairs    []*pair
 	parent   map[uint64]uint64 // folder -> parent folder
 	item     map[string]uint64 // "f<id>"/"d<id>" -> last known parent
 	resolved time.Time         // last attempt to resolve missing pair folders
+	ignore   map[uint64]bool
 }
 
 type pair struct {
@@ -75,6 +84,18 @@ func (f *Feed) backoff(n int) time.Duration {
 	return min(d, 5*time.Minute)
 }
 
+// wait is how long to pause after the nth consecutive failure err.
+func (f *Feed) wait(n int, err error) time.Duration {
+	var ae *pcloudapi.APIError
+	if pcloudapi.IsLoginNeeded(err) || (errors.As(err, &ae) && ae.Code == 2094) {
+		if f.LoginWait > 0 {
+			return f.LoginWait
+		}
+		return 30 * time.Minute
+	}
+	return f.backoff(n)
+}
+
 func (f *Feed) gap() time.Duration {
 	if f.Gap > 0 {
 		return f.Gap
@@ -84,7 +105,15 @@ func (f *Feed) gap() time.Duration {
 
 // Run listens until ctx ends.
 func (f *Feed) Run(ctx context.Context) {
-	f.parent, f.item = map[uint64]uint64{}, map[string]uint64{}
+	f.parent, f.item, f.ignore = map[uint64]uint64{}, map[string]uint64{}, map[uint64]bool{}
+	for _, id := range f.Ignore {
+		f.ignore[id] = true
+	}
+	if f.Lease {
+		if md, err := f.API.Subfolders(ctx, f.LeaseRoot); err == nil {
+			f.learn(md)
+		}
+	}
 	f.resolvePairs(ctx)
 	healthy, fails := false, 0
 	var pos int64
@@ -97,7 +126,7 @@ func (f *Feed) Run(ctx context.Context) {
 					return
 				}
 				f.report(false)
-				if !sleep(ctx, f.backoff(fails)) {
+				if !sleep(ctx, f.wait(fails, err)) {
 					return
 				}
 				fails++
@@ -117,7 +146,7 @@ func (f *Feed) Run(ctx context.Context) {
 			healthy = false
 			f.report(false)
 			f.wakeAll()
-			if !sleep(ctx, f.backoff(fails)) {
+			if !sleep(ctx, f.wait(fails, err)) {
 				return
 			}
 			fails++
@@ -233,7 +262,14 @@ func (f *Feed) learn(md pcloudapi.Folder) {
 	for _, c := range md.Contents {
 		if c.IsFolder {
 			f.parent[c.ID] = md.ID
+			f.noteLease(md.ID, c.ID, c.Name)
 		}
+	}
+}
+
+func (f *Feed) noteLease(parent, id uint64, name string) {
+	if f.Lease && parent == f.LeaseRoot && name == ".pcs" {
+		f.ignore[id] = true
 	}
 }
 
@@ -251,6 +287,7 @@ func (f *Feed) place(ctx context.Context, entries []pcloudapi.DiffEntry) []strin
 				continue
 			}
 			key, start = "d"+strconv.FormatUint(m.FolderID, 10), m.FolderID
+			f.noteLease(m.ParentFolderID, m.FolderID, m.Name)
 		case m.FileID != 0:
 			key, start = "f"+strconv.FormatUint(m.FileID, 10), m.ParentFolderID
 		default:
@@ -302,10 +339,8 @@ func (f *Feed) place(ctx context.Context, entries []pcloudapi.DiffEntry) []strin
 // the caller then wakes every sync.
 func (f *Feed) locate(ctx context.Context, id uint64) (names []string, sure bool) {
 	for depth := 0; depth < maxDepth; depth++ {
-		for _, ig := range f.Ignore {
-			if id == ig {
-				return nil, true
-			}
+		if f.ignore[id] {
+			return nil, true
 		}
 		for _, p := range f.pairs {
 			if p.ok && p.id == id {

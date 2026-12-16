@@ -59,11 +59,11 @@ stable path, cache safety, adoption proof, optional mount. Open: fork Linux-code
 - P2-6 Adoption proof (H07) on a 50 GB fixture: existing local files become in-sync
   placeholders with no download (bytes transferred measured).
 - P2-7 Optional cloud-only mount mode (WinFsp), separate drive letter. *Network Drive page
-  (ADR-0019, branch `network-drive`): P: by default, held while the pCloud app or another
+  (ADR-0019, merged 2026-12-15): P: by default, held while the pCloud app or another
   pCloud drive is present.*
 
 ## Network Drive page (ADR-0019)
-**Built on branch `network-drive` (2026-12-15), on top of `multi-mirror`.** Open: the owner's
+**Merged 2026-12-15.** Open: the owner's
 check of the page and a real mount of P: (with the pCloud app quit).
 
 ## Phase 3 — Sync (gate: five-device safety, H05)
@@ -115,7 +115,7 @@ Added 2026-12-15: the launcher refuses a second copy of Stratus from another fol
 same data (ADR-0013 amendment).
 
 ## Syncs list, Pause/Resume, Stop (ADR-0014)
-**Built on branch `syncs-list` (2026-12-13).** One Syncs page; Add sync adds; one full mirror
+**Merged 2026-12-13.** One Syncs page; Add sync adds; one full mirror
 plus any number of non-overlapping Cloud Files folders and folder pairs; Pause/Resume per
 sync (pairs skip runs, Cloud Files folders hold uploads at the write gate); Stop without
 deleting (pair history set aside; Cloud Files folder unregistered after the engine confirms
@@ -132,7 +132,7 @@ Later: optionally hold changes from pCloud in a paused Cloud Files folder too (f
 and a timed pause ("for 1 hour").
 
 ## Several full mirrors (ADR-0018)
-**Built on branch `multi-mirror` (2026-12-14).** Open: the owner's wizard check and a
+**Merged 2026-12-15.** Open: the owner's wizard check and a
 sandbox run.
 Allow more than one full mirror per PC (for example `/Drew` and `/Wife`), keeping the
 no-overlap rule: a mirror of a folder and of a folder inside it is still refused, in either
@@ -140,6 +140,11 @@ order. Unique names per mirror, one sync kind on the Syncs page, disk-space fit 
 mirror on the drive. Tests: unit, wizard, sandbox (two siblings converge, a parent refused).
 
 ## v0.2.0 — Change-feed checks (before the 365 GB library)
+**Built on branch `change-feed` (2026-12-15, ADR-0020).** One pCloud `diff` listener per
+remote wakes only the syncs an event concerns (at most once a minute each); a full check
+every 6 hours while the feed is healthy, the old interval otherwise. Open: the sandbox live
+check (a web upload to `/pCloud Sync Test` reaches the PC within a minute) and the read-only
+real-library timing (owner approval).
 Today every check runs a full bisync, which downloads the complete remote listing: at
 85k files, an estimated tens of MB per check, 288 checks a day, per PC (hundreds of GB a
 month across 5 PCs, unmeasured). Plan: each PC long-polls pCloud `diff` (already used by the

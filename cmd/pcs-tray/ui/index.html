@@ -635,7 +635,8 @@ function syncBox(k, x) {
     const showDetail = x.last_detail && x.last_outcome && x.last_outcome !== "ok" && !why && x.state !== "low-space";
     detail.push(dl([["Type", esc(kindLabel(k, x))], x.letter && ["Drive letter", esc(x.letter) + ":"],
       ["Last run", `${fmtTime(x.last_run)}${x.last_outcome && x.last_outcome !== "ok" ? " · " + esc(x.last_outcome) : ""}`],
-      x.next_run && !x.next_run.startsWith("0001") && !x.paused && ["Next run", fmtTime(x.next_run)],
+      x.watch && !x.paused && ["Checks", x.watch === "feed" ? "Watching pCloud for changes" : `Checking every ${Math.max(1, Math.round((x.interval_seconds || 300) / 60))} min`],
+      x.next_run && !x.next_run.startsWith("0001") && !x.paused && [x.watch === "feed" ? "Next full check" : "Next run", fmtTime(x.next_run)],
       showDetail && ["Details", `<span class="mono">${esc(x.last_detail)}</span>`], ["On this PC", spaceLine(x)], x.drive_total && ["Drive", driveLine(x)]]));
     if (x.paused) detail.push(`<div class="banner paused"><b>Paused${x.paused_since ? " since " + esc(fmtTime(x.paused_since)) : ""}.</b> Nothing syncs in either direction until you resume. Resuming only catches up on what changed.${x.state === "running" ? " The run that was already going finishes first." : ""}</div>`);
     detail.push(`<div class="actions"><button class="btn" data-open="${esc(x.local)}">Open folder</button>
