@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"pcloudsync/internal/pcloudapi/pcloudfake"
 )
@@ -148,5 +149,35 @@ func TestVerificationCodeLogin(t *testing.T) {
 	}
 	if s, err := SessionLogin(ctx, srv.URL, "me@example.com", "pw", "ABC123"); err != nil || s.Auth == "" {
 		t.Fatalf("login with code: %+v %v", s, err)
+	}
+}
+
+func TestDiffReturnsEventsAfterPosition(t *testing.T) {
+	f, srv := pcloudfake.New()
+	defer srv.Close()
+	c := testClient(srv.URL)
+	ctx := context.Background()
+	p, err := c.DiffLast(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Event("createfile", map[string]any{"parentfolderid": 5, "fileid": 9, "name": "a.txt"})
+	next, ev, err := c.Diff(ctx, p)
+	if err != nil || len(ev) != 1 || ev[0].Event != "createfile" || ev[0].Meta.ParentFolderID != 5 || ev[0].Meta.FileID != 9 || next <= p {
+		t.Fatalf("diff: next=%d %+v %v", next, ev, err)
+	}
+	if n2, ev, err := c.Diff(ctx, next); !errors.Is(err, ErrNoChange) || len(ev) != 0 || n2 != next {
+		t.Fatalf("quiet feed: %d %+v %v", n2, ev, err)
+	}
+	// A waiting diff returns as soon as something changes.
+	go func() { time.Sleep(50 * time.Millisecond); c2 := testClient(srv.URL); c2.CreateFolder(ctx, 0, "new") }()
+	f.Lock(func() { f.BlockFor = 5 * time.Second })
+	start := time.Now()
+	if _, ev, err := c.Diff(ctx, next); err != nil || len(ev) != 1 || ev[0].Event != "createfolder" || !ev[0].Meta.IsFolder || time.Since(start) > 3*time.Second {
+		t.Fatalf("blocking diff: %+v %v after %v", ev, err, time.Since(start))
+	}
+	sub, err := c.Subfolders(ctx, 0)
+	if err != nil || len(sub.Contents) != 1 || sub.Contents[0].Parent != 0 || sub.Contents[0].Name != "new" {
+		t.Fatalf("subfolders: %+v %v", sub, err)
 	}
 }
