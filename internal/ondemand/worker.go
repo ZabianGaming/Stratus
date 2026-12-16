@@ -89,6 +89,7 @@ type Status struct {
 	DeletesBlocked *DeletesBlocked `json:"deletes_blocked,omitempty"`
 	WriteGate      string          `json:"write_gate,omitempty"` // fork P-08: "open"/"closed" when enabled
 	WritesWaiting  int             `json:"writes_waiting"`
+	HydratedBytes  int64           `json:"hydrated_bytes"` // fork P-11: downloaded since the engine started
 	Active         []struct {
 		Operation string `json:"operation"`
 	} `json:"active,omitempty"`
