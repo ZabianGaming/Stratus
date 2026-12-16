@@ -850,6 +850,13 @@ async function loadCache(force) {
   try { cache.st = await call("cache-status"); cache.err = ""; } catch (e) { cache.err = String(e.message || e); }
   renderCache();
 }
+async function saveCache(change) {
+  try {
+    const r = await call("cache-save", change);
+    toast(r?.deferred ? "Saved. It applies once files on the network drive finish uploading." : "Cache settings saved.");
+  } catch (e) { toast(String(e.message || e)); }
+  loadCache(true);
+}
 const fmtMB = n => Number(n).toLocaleString();
 const readMB = v => parseInt(String(v).replace(/[^\d]/g, ""), 10);
 function sizeRow(id, limit) {
