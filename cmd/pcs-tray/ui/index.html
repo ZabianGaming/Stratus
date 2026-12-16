@@ -163,6 +163,15 @@ details.tech summary { font-size: 15px; }
 .meter > span { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
 .meter.warn > span { background: var(--warn); } .meter.bad > span { background: var(--bad); }
 .drive { margin-bottom: 10px; }
+.cachepart { padding: 12px 0; border-top: 1px solid var(--border); }
+.cachepart:first-of-type { border-top: 0; padding-top: 4px; }
+.cachepart h4 { margin: 0 0 6px; }
+.cacherow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; }
+.cacherow label { min-width: 72px; font-weight: 600; }
+.cacherow input[type=number] { width: 110px; }
+.cacherow select { width: auto; }
+.cacherow .path { flex: 1; min-width: 200px; }
+p.warn { color: var(--warn); }
 .drive .top { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
 .drive .top b { font-weight: 600; }
 .drive .top .muted { white-space: nowrap; }
@@ -283,6 +292,10 @@ table.log td.d { white-space: normal; width: 100%; color: var(--muted); }
     <div class="card"><h3>Updates</h3>
       <div id="updateInfo"></div>
       <div class="actions"><button class="btn icon" id="checkUpdate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg>Check now</button></div></div>
+    <div class="card"><h3>Cache</h3>
+      <p class="help">Files you open stay on this PC so they open quickly next time. When a cache is full, the files used longest ago are removed from this PC; they stay in pCloud and download again when opened.</p>
+      <div class="cachepart" id="ndCache"><p class="muted">Loading…</p></div>
+      <div class="cachepart" id="cfCache"></div></div>
     <details class="card tech"><summary>Troubleshooting</summary>
       <h4>Diagnostics bundle</h4>
       <p class="help">Collects logs, recent events, status and settings into a zip. Login tokens, passwords, email addresses and your Windows user name are removed.</p>
@@ -450,6 +463,7 @@ function show(page) {
   if (page === "overview") loadMachine();
   if (page === "netdrive") loadNetDrive();
   if (page === "account") loadAccount();
+  if (page === "settings") loadCache(true);
 }
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => show(b.dataset.page));
 
@@ -473,6 +487,7 @@ async function refresh() {
   try { status = await call("status"); } catch (e) { status = null; }
   renderHeader(); renderOverview(); renderSyncs(); renderSettings(); renderUpdate();
   if ($("page-account").classList.contains("active")) loadAccount(); else renderAccount();
+  if ($("page-settings").classList.contains("active")) loadCache();
   if ($("page-netdrive").classList.contains("active")) loadNetDrive();
   else { const m = (status?.mounts || []).find(x => x.name === "pcloud"); setBadge("badgeNetdrive", m && (m.held || m.warning) ? 1 : 0); }
   // Opened by the tray right after an update: confirm with a fresh check once the agent answers.
@@ -791,6 +806,96 @@ $("checkUpdate").onclick = () => act(() => call("update-check"), "Checked for up
 function renderSettings() {
   $("agentInfo").innerHTML = status ? [["Version", status.version], ["Process ID", status.pid], ["Running since", fmtTime(status.since)]]
     .map(([k, v]) => `<tr><td class="muted">${esc(k)}</td><td>${esc(v)}</td></tr>`).join("") : `<tr><td class="muted">Stratus is not running.</td></tr>`;
+}
+// Cache section (ADR-0022): the Network Drive's cache and the shared limit of
+// downloaded Cloud Files files. Values come from the agent's cache-status.
+let cache = { st: null, at: 0, err: "" };
+const MB = 1 << 20;
+const cachePresets = [1, 2, 5, 10, 20];
+async function loadCache(force) {
+  if (!status) { cache.st = null; return renderCache(); }
+  if (!force && Date.now() - cache.at < 15000) return;
+  cache.at = Date.now();
+  try { cache.st = await call("cache-status"); cache.err = ""; } catch (e) { cache.err = String(e.message || e); }
+  renderCache();
+}
+function sizeRow(id, limit) {
+  const mb = Math.round(limit / MB);
+  return `<div class="cacherow"><label for="${id}">Size</label><input type="number" id="${id}" min="256" step="256" value="${mb}"> MB
+    <select id="${id}Preset" aria-label="Preset sizes"><option value="">Presets…</option>${cachePresets.map(g => `<option value="${g * 1024}">${g} GB</option>`).join("")}</select>
+    <button class="btn" id="${id}Save" disabled>Save</button></div>`;
+}
+function wireSize(id, key, restarts) {
+  const input = $(id), save = $(id + "Save"), start = input.value;
+  input.oninput = () => { save.disabled = input.value === start; };
+  $(id + "Preset").onchange = e => { if (e.target.value) { input.value = e.target.value; e.target.value = ""; save.disabled = input.value === start; } };
+  save.onclick = async () => {
+    const mb = parseInt(input.value, 10);
+    if (!(mb >= 256)) return toast("The cache size must be at least 256 MB.");
+    if (restarts && !(await confirmBox("Change the network drive's cache?", "The network drive restarts briefly. Close files open on P: first.", "Change"))) return;
+    saveCache({ [key]: mb });
+  };
+}
+async function saveCache(change) {
+  try {
+    const r = await call("cache-save", change);
+    toast(r?.deferred ? "Saved. It applies once files on the network drive finish uploading." : "Cache settings saved.");
+  } catch (e) { toast(String(e.message || e)); }
+  loadCache(true);
+}
+function renderCache() {
+  const st = cache.st;
+  if (!st) { $("ndCache").innerHTML = `<p class="muted">${cache.err ? esc(cache.err) : status ? "Loading…" : "Stratus is not running."}</p>`; $("cfCache").innerHTML = ""; return; }
+  const nd = st.netdrive, cf = st.cloudfiles;
+  $("ndCache").innerHTML = `<h4>Network Drive</h4>
+    ${nd.enabled ? "" : `<p class="help">The network drive is off. Turn it on on the Network Drive page; these settings apply then.</p>`}
+    ${sizeRow("ndSize", nd.limit)}
+    <div class="cacherow"><label>Location</label><span class="path mono">${esc(nd.dir || nd.default_dir)}${nd.dir ? "" : ` <span class="muted">(default)</span>`}</span>
+      <button class="btn" id="ndChoose">Choose…</button>${nd.dir ? `<button class="btn" id="ndReset">Reset to default</button>` : ""}</div>
+    <p class="help">Choose a folder on a drive of this PC, outside your syncs. Moving the cache empties it.</p>
+    ${nd.warning ? `<p class="warn">${esc(nd.warning)}</p>` : ""}
+    ${nd.pending_change ? `<p class="muted">Waiting for files on the network drive to finish uploading, then the change applies.</p>` : ""}
+    <div class="drive"><div class="top"><span>${fmtBytes(nd.used)} used of ${fmtBytes(nd.limit)}</span></div>${meter(nd.used, nd.limit)}</div>
+    <div class="actions"><button class="btn" id="ndClear">Clear cache</button></div>`;
+  const last = cf.last || {}, folders = cf.folders || 0;
+  const lastLine = last.freed > 0 ? `Last cleanup: freed ${fmtBytes(last.freed)}, ${fmtShort(last.at)}.` : "";
+  $("cfCache").innerHTML = `<h4>Cloud Files folders</h4>
+    <p class="help">One limit for the downloaded files of all Cloud Files folders. Files marked "Always keep on this PC" are never removed and do not count.</p>
+    ${folders ? "" : `<p class="help">You have no Cloud Files folders yet; the limit applies once you add one.</p>`}
+    ${sizeRow("cfSize", cf.limit)}
+    <div class="drive"><div class="top"><span>${fmtBytes(last.downloaded || 0)} downloaded of ${fmtBytes(cf.limit)}</span>
+      <span class="muted">${fmtBytes(last.pinned || 0)} always kept</span></div>${meter(last.downloaded || 0, cf.limit)}</div>
+    ${last.approximate ? `<p class="help">Windows does not record when files were last opened on this PC, so the order of removal is approximate.</p>` : ""}
+    ${lastLine ? `<p class="muted">${esc(lastLine)}</p>` : ""}
+    <div class="actions"><button class="btn" id="cfClear">Clear cache</button></div>`;
+  wireSize("ndSize", "netdrive_max_mb", nd.enabled);
+  wireSize("cfSize", "cloudfiles_max_mb", false);
+  $("ndChoose").disabled = typeof window.pcsPickFolder !== "function";
+  $("ndChoose").onclick = async () => {
+    let p; try { p = await window.pcsPickFolder(nd.dir || ""); } catch (e) { return toast(String(e.message || e)); }
+    if (!p) return;
+    if (nd.enabled && !(await confirmBox("Move the network drive's cache?", "The cache moves to " + p + " and starts empty. The network drive restarts briefly. Close files open on P: first.", "Move"))) return;
+    saveCache({ netdrive_dir: p });
+  };
+  const reset = $("ndReset");
+  if (reset) reset.onclick = async () => {
+    if (nd.enabled && !(await confirmBox("Move the cache back to its default folder?", "The cache starts empty. The network drive restarts briefly. Close files open on P: first.", "Reset"))) return;
+    saveCache({ netdrive_dir: "" });
+  };
+  $("ndClear").onclick = async () => {
+    if (!(await confirmBox("Clear the network drive's cache?", "Cached files are removed from this PC; they stay in pCloud." + (nd.enabled ? " The network drive restarts briefly. Close files open on P: first." : ""), "Clear cache"))) return;
+    try { const r = await call("cache-clear", { target: "netdrive", confirm: true }); toast(r?.restarting ? "Clearing the cache; the network drive restarts." : "Cache cleared."); }
+    catch (e) { toast(String(e.message || e)); }
+    loadCache(true);
+  };
+  $("cfClear").onclick = async () => {
+    if (!(await confirmBox("Clear the Cloud Files cache?", "Downloaded files are removed from this PC and download again when you open them. Files that are open, waiting to upload or marked Always keep stay.", "Clear cache"))) return;
+    try {
+      const r = await call("cache-clear", { target: "cloudfiles", confirm: true });
+      toast(`Freed ${fmtBytes(r.freed)}.` + (r.unfreed > 0 ? ` ${fmtBytes(r.unfreed)} stayed (in use, waiting to upload or always keep).` : ""));
+    } catch (e) { toast(String(e.message || e)); }
+    loadCache(true);
+  };
 }
 // Account page (ADR-0021): who is signed in, plan, storage and region, from
 // the agent's cached account-info (one pCloud userinfo call).
