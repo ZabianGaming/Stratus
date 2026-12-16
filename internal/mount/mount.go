@@ -74,6 +74,19 @@ func (w *Worker) Health(ctx context.Context) error {
 	return w.proc.Call(ctx, "vfs/stats", nil, &out)
 }
 
+// CacheUsed is the size of the drive's file cache in bytes (vfs/stats).
+func (w *Worker) CacheUsed(ctx context.Context) (int64, error) {
+	var out struct {
+		DiskCache struct {
+			BytesUsed int64 `json:"bytesUsed"`
+		} `json:"diskCache"`
+	}
+	if err := w.proc.Call(ctx, "vfs/stats", nil, &out); err != nil {
+		return 0, err
+	}
+	return out.DiskCache.BytesUsed, nil
+}
+
 // Pending is the number of files the drive still has to upload (written
 // through the drive but not yet in pCloud). Turning the drive off waits for 0.
 func (w *Worker) Pending(ctx context.Context) (int, error) {

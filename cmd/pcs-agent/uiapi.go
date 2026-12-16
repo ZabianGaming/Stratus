@@ -149,6 +149,7 @@ func checkSettings(cfg settings) map[string]any {
 	for _, p := range cfg.Pairs {
 		claim(p.Letter, "pair "+p.Name)
 	}
+	general = append(general, cacheProblems(cfg)...)
 	ok := len(rootErrs) == 0 && len(pairErrs) == 0 && len(mountErrs) == 0 && len(general) == 0
 	errs["ok"] = ok
 	errs["roots"], errs["pairs"], errs["mounts"], errs["general"] = rootErrs, pairErrs, mountErrs, general

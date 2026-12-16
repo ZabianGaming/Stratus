@@ -115,7 +115,6 @@ func core() int {
 	roots := startRoots(ctx, cfg, sup, rec, book, owner)
 	pm := startPairs(ctx, cfg, roots, rec, book, owner)
 	cleaner := startCacheCleaner(ctx, cfg, roots, rec)
-	_ = cleaner // dashboard methods use it (cache-status, cache-save, cache-clear)
 	up := newUpdater(rec)
 	go up.loop(ctx)
 
@@ -156,6 +155,7 @@ func core() int {
 	rf := &remoteFolders{}
 	tv := newTrashView(rec)
 	nd := &netDrive{rr: roots, rec: rec, restart: restartCore}
+	ca := &cacheAPI{cleaner: cleaner, nd: nd, rec: rec}
 	sizes := &remoteSizes{}
 	acct := newAccountView()
 	pipe, err := ipc.AgentPipeName()
@@ -194,6 +194,9 @@ func core() int {
 		"remote-size":        func(p json.RawMessage) (any, error) { return rf.size(ctx, sizes, p) },
 		"account-usage":      func(json.RawMessage) (any, error) { return rf.accountUsage(ctx, sizes) },
 		"account-info":       func(json.RawMessage) (any, error) { return acct.get(ctx) },
+		"cache-status":       func(json.RawMessage) (any, error) { return ca.status(ctx) },
+		"cache-save":         func(p json.RawMessage) (any, error) { return ca.save(p) },
+		"cache-clear":        func(p json.RawMessage) (any, error) { return ca.clear(ctx, p) },
 		"trash-list":         func(p json.RawMessage) (any, error) { return tv.list(ctx, p) },
 		"trash-login":        func(p json.RawMessage) (any, error) { return tv.login(ctx, p) },
 		"trash-logout":       func(json.RawMessage) (any, error) { return tv.logout(ctx) },
