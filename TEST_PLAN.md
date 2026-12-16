@@ -70,7 +70,9 @@
   revoked token, stop on shutdown) and `go test -run Feed ./cmd/pcs-agent` (a wake runs the
   sync at most once per spacing; next check 6 h while watched, the interval otherwise).
   Live (sandbox only, owner): upload a file to `/pCloud Sync Test` on the web; the sync runs
-  within a minute.
+  within a minute. First live run passed on v0.2.0 (2026-12-16, owner's test mirror: an idle
+  hour with no runs, a delete in pCloud reached the PC within seconds;
+  `docs/test-results/2026-12-16-change-feed-live.md`).
 - Installer: `go test ./internal/install` (verified payload, tampered/unlisted files refused,
   update keeps previous and prunes, failed update switches back and discards the broken
   version, rollback, uninstall keeps user data). Real binaries, isolated root and agent home:
