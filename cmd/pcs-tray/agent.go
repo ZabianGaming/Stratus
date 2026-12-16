@@ -22,7 +22,7 @@ var allowed = map[string]bool{
 	"pair": true, "approve-deletes": true, "policy-report": true,
 	"login-start": true, "login-status": true, "login-cancel": true, "logout": true,
 	"remote-folders": true, "remote-mark": true, "update-check": true, "update-install": true,
-	"sync-pause": true, "sync-remove": true, "remote-mkdir": true, "remote-size": true, "account-usage": true, "trash-list": true, "trash-login": true, "trash-logout": true, "trash-weblogin": true, "trash-clear": true, "trash-clear-status": true, "trash-clear-cancel": true, "netdrive-status": true, "netdrive-enable": true, "netdrive-disable": true, "netdrive-retry": true,
+	"sync-pause": true, "sync-remove": true, "remote-mkdir": true, "remote-size": true, "account-usage": true, "account-info": true, "trash-list": true, "trash-login": true, "trash-logout": true, "trash-weblogin": true, "trash-clear": true, "trash-clear-status": true, "trash-clear-cancel": true, "netdrive-status": true, "netdrive-enable": true, "netdrive-disable": true, "netdrive-retry": true,
 }
 
 func agentCall(method string, params json.RawMessage) (json.RawMessage, error) {

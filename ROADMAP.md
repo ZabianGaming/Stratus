@@ -139,6 +139,12 @@ no-overlap rule: a mirror of a folder and of a folder inside it is still refused
 order. Unique names per mirror, one sync kind on the Syncs page, disk-space fit counts every
 mirror on the drive. Tests: unit, wizard, sandbox (two siblings converge, a parent refused).
 
+## Account page (ADR-0021)
+**Built on branch `account-tab` (2026-12-15).** Open: the owner's look at the installed
+version. The pCloud account card moves from Settings to an Account page (sidebar, above
+Settings): email, plan, region, storage, sign in/out, trash. Settings keeps room for
+future toggles.
+
 ## v0.2.0 — Change-feed checks (before the 365 GB library)
 Today every check runs a full bisync, which downloads the complete remote listing: at
 85k files, an estimated tens of MB per check, 288 checks a day, per PC (hundreds of GB a

@@ -287,17 +287,37 @@ func (c *Client) TrashList(ctx context.Context, folder uint64) (TrashItem, error
 	return md, err
 }
 
-// UserID returns the account id of the client's login (userinfo).
-func (c *Client) UserID(ctx context.Context) (uint64, error) {
+// UserInfo is the part of pCloud's userinfo reply Stratus shows on the
+// Account page. Read only.
+type UserInfo struct {
+	UserID          uint64 `json:"userid"`
+	Email           string `json:"email"`
+	EmailVerified   bool   `json:"emailverified"`
+	Premium         bool   `json:"premium"`
+	PremiumLifetime bool   `json:"premiumlifetime"`
+	PremiumExpires  string `json:"premiumexpires"`
+	Business        bool   `json:"business"`
+	Quota           int64  `json:"quota"`
+	UsedQuota       int64  `json:"usedquota"`
+}
+
+// Account returns the login's account details (userinfo).
+func (c *Client) Account(ctx context.Context) (UserInfo, error) {
 	body, _, err := c.send(ctx, "userinfo", false, url.Values{})
 	if err != nil {
-		return 0, err
+		return UserInfo{}, err
 	}
-	var u struct {
-		UserID uint64 `json:"userid"`
+	var u UserInfo
+	if err := json.Unmarshal(body, &u); err != nil {
+		return UserInfo{}, fmt.Errorf("pcloud userinfo: %w", err)
 	}
-	json.Unmarshal(body, &u)
-	return u.UserID, nil
+	return u, nil
+}
+
+// UserID returns the account id of the client's login (userinfo).
+func (c *Client) UserID(ctx context.Context) (uint64, error) {
+	u, err := c.Account(ctx)
+	return u.UserID, err
 }
 
 // Logout ends a password-login session on pCloud's side.

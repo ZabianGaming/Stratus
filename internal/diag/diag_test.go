@@ -17,10 +17,11 @@ path C:\Users\alice\Documents\x and c:\users\ALICE\y`
 	in += `
 {"refresh_token": "REFRESH9", "client_secret":"CS77"}
 GET http://127.0.0.1:53682/?state=ST44&code=CODE55 and https://api.pcloud.com/x?auth=AUTH66&access_token=AT88
-rc user pcs pass=RP99`
+rc user pcs pass=RP99
+{"email":"drew.k+pc@mail.example.co"}`
 	out := Redact(in, `C:\Users\alice`, "alice")
 	for _, bad := range []string{"SECRET123", "abc.DEF-ghi", "hunter2", "hunter3", "alice", "ALICE",
-		"REFRESH9", "CS77", "ST44", "CODE55", "AUTH66", "AT88", "RP99"} {
+		"REFRESH9", "CS77", "ST44", "CODE55", "AUTH66", "AT88", "RP99", "drew.k", "mail.example"} {
 		if strings.Contains(out, bad) {
 			t.Errorf("%q survived redaction:\n%s", bad, out)
 		}
