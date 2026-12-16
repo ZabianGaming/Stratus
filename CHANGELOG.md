@@ -33,6 +33,13 @@ try it on a small or test folder first.
 - Remaining checks before wider use: a 7-day soak and a timing test on a large real library.
 
 ## Unreleased
+- **Syncs check when something changes (ADR-0020).** Instead of comparing everything with
+  pCloud every 5 minutes, each sync now listens to pCloud's change feed and runs only when a
+  change lands in its folder (within seconds, at most once a minute), or when a file changes
+  on this PC. A full check still runs every 6 hours, and whenever the feed is unsure (an
+  error, sleep, lost connection) every sync checks at once and returns to the 5-minute timer
+  until the feed answers again. Much less traffic for large libraries; the sync card shows
+  "Watching pCloud for changes".
 - **Account page (ADR-0021).** The pCloud account moved from Settings to its own Account
   page, at the bottom of the sidebar above Settings. It shows the signed-in email, the plan
   (with its renewal date), the data region and how much pCloud storage is used, with Sign

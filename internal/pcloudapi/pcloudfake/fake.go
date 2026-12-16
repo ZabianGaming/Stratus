@@ -29,6 +29,16 @@ type Cloud struct {
 	// a value is received (tests of work queued meanwhile).
 	ClearGate chan struct{}
 
+	// Change feed (diff). Events are appended by Event and by createfolder;
+	// diff with block=1 waits up to BlockFor for one after the position.
+	events   []map[string]any
+	changed  chan struct{} // closed and replaced on each event
+	BlockFor time.Duration
+	// DiffError, when non-zero, is the result code of the next diff replies
+	// (DiffErrors of them; 0 means one).
+	DiffError  int
+	DiffErrors int
+
 	// Password login, as observed live (2026-12-14): trash_list refuses the
 	// OAuth token (1000) and accepts only a session "auth" from userinfo.
 	UserID   uint64
@@ -52,7 +62,8 @@ type folder struct {
 // New returns the fake and a running server; callers close the server.
 func New() (*Cloud, *httptest.Server) {
 	f := &Cloud{nextID: 100, folders: map[uint64]*folder{0: {id: 0, name: "/"}},
-		Now: time.Now, Calls: map[string]int{}, Drop: map[string]int{}, Token: "good"}
+		Now: time.Now, Calls: map[string]int{}, Drop: map[string]int{}, Token: "good",
+		changed: make(chan struct{}), BlockFor: 200 * time.Millisecond}
 	srv := httptest.NewServer(http.HandlerFunc(f.serve))
 	return f, srv
 }
@@ -67,7 +78,7 @@ func (f *Cloud) child(parent uint64, name string) *folder {
 }
 
 func (f *Cloud) meta(c *folder, withContents bool) map[string]any {
-	m := map[string]any{"folderid": c.id, "name": c.name, "isfolder": true,
+	m := map[string]any{"folderid": c.id, "parentfolderid": c.parent, "name": c.name, "isfolder": true,
 		"created": c.created.UTC().Format(time.RFC1123Z)}
 	if withContents {
 		var kids []any
@@ -90,7 +101,74 @@ func (f *Cloud) deleteTree(id uint64) {
 	delete(f.folders, id)
 }
 
+// Event appends a change-feed event (for example "createfile" with
+// {"fileid": 9, "parentfolderid": 5}) and wakes waiting diff requests.
+func (f *Cloud) Event(kind string, meta map[string]any) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.event(kind, meta)
+}
+
+func (f *Cloud) event(kind string, meta map[string]any) {
+	f.events = append(f.events, map[string]any{"event": kind, "diffid": len(f.events) + 1, "metadata": meta})
+	close(f.changed)
+	f.changed = make(chan struct{})
+}
+
+// serveDiff answers diff: last=0 gives the current position; diffid with
+// block=1 waits (without holding the lock) for events after it.
+func (f *Cloud) serveDiff(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	f.Calls["diff"]++
+	if r.Header.Get("Authorization") != "Bearer "+f.Token {
+		f.mu.Unlock()
+		json.NewEncoder(w).Encode(map[string]any{"result": 2094, "error": "Invalid 'access_token' provided."})
+		return
+	}
+	if f.DiffError != 0 {
+		code := f.DiffError
+		if f.DiffErrors--; f.DiffErrors <= 0 {
+			f.DiffError, f.DiffErrors = 0, 0
+		}
+		f.mu.Unlock()
+		json.NewEncoder(w).Encode(map[string]any{"result": code, "error": "test fake: diff error"})
+		return
+	}
+	q := r.URL.Query()
+	if q.Get("last") == "0" {
+		pos := len(f.events)
+		f.mu.Unlock()
+		json.NewEncoder(w).Encode(map[string]any{"result": 0, "diffid": pos, "entries": []any{}})
+		return
+	}
+	from, _ := strconv.Atoi(q.Get("diffid"))
+	for {
+		if len(f.events) > from {
+			out := append([]map[string]any{}, f.events[from:]...)
+			pos := len(f.events)
+			f.mu.Unlock()
+			json.NewEncoder(w).Encode(map[string]any{"result": 0, "diffid": pos, "entries": out})
+			return
+		}
+		ch, wait := f.changed, f.BlockFor
+		f.mu.Unlock()
+		select {
+		case <-ch:
+			f.mu.Lock()
+		case <-time.After(wait):
+			json.NewEncoder(w).Encode(map[string]any{"result": 0, "diffid": from, "entries": []any{}})
+			return
+		case <-r.Context().Done():
+			return
+		}
+	}
+}
+
 func (f *Cloud) serve(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/diff" {
+		f.serveDiff(w, r)
+		return
+	}
 	if r.URL.Path == "/trash_clear" && f.ClearGate != nil {
 		<-f.ClearGate
 	}
@@ -245,6 +323,7 @@ func (f *Cloud) serve(w http.ResponseWriter, r *http.Request) {
 		c := &folder{id: f.nextID, parent: id, name: name, created: f.Now()}
 		f.folders[c.id] = c
 		out["metadata"] = f.meta(c, false)
+		f.event("createfolder", f.meta(c, false))
 	case "listfolder":
 		md := f.meta(cur, true)
 		if r.Form.Get("showdeleted") == "1" {

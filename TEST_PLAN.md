@@ -63,6 +63,14 @@
 - One copy at a time: `go test ./cmd/pcs-launch ./internal/single ./internal/agentpath`
   (another folder on the same data is reported, this copy or any installed version of it is
   not, an older unrecorded copy is not; locks are seen without being taken).
+- Change feed (ADR-0020): `go test ./internal/feed` against the fake pCloud `diff` (only syncs
+  containing a change woken, nested folders through `listfolder`, a move out wakes the old
+  sync, the lease folder ignored also when created later, bursts coalesced, an unplaceable
+  event / error / long silence wakes everything and reports unhealthy, recovery, backoff on a
+  revoked token, stop on shutdown) and `go test -run Feed ./cmd/pcs-agent` (a wake runs the
+  sync at most once per spacing; next check 6 h while watched, the interval otherwise).
+  Live (sandbox only, owner): upload a file to `/pCloud Sync Test` on the web; the sync runs
+  within a minute.
 - Installer: `go test ./internal/install` (verified payload, tampered/unlisted files refused,
   update keeps previous and prunes, failed update switches back and discards the broken
   version, rollback, uninstall keeps user data). Real binaries, isolated root and agent home:

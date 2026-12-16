@@ -34,7 +34,17 @@ func TestOpenRefusesPathsOutsideSyncedFolders(t *testing.T) {
 // TestClosingUILeavesAgentRunning: the Phase 4 acceptance criterion. The tray
 // and the dashboard are killed; the agent (same PID) keeps answering.
 func TestClosingUILeavesAgentRunning(t *testing.T) {
-	dir := t.TempDir()
+	// Not t.TempDir: the dashboard's WebView2 helper processes outlive the
+	// killed window for a moment and keep files open in its data folder.
+	dir, err := os.MkdirTemp("", "pcs-tray-ui")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for end := time.Now().Add(15 * time.Second); os.RemoveAll(dir) != nil && time.Now().Before(end); {
+			time.Sleep(250 * time.Millisecond)
+		}
+	})
 	agent, tray := filepath.Join(dir, "pcs-agent.exe"), filepath.Join(dir, "pcs-tray.exe")
 	for _, b := range [][]string{{agent, "../pcs-agent"}, {tray, "."}} {
 		if out, err := exec.Command("go", "build", "-o", b[0], b[1]).CombinedOutput(); err != nil {

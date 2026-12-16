@@ -1,6 +1,8 @@
 # ADR-0004: Sync ownership and independent folder pairs
 
-Status: **Accepted; implemented in Phase 3 (2026-12-11)**.
+Status: **Accepted; implemented in Phase 3 (2026-12-11)**. Scheduling amended by ADR-0020
+(2026-12-15): pCloud changes wake a sync through the change feed; the timer only ensures a
+full check every 6 hours while the feed is healthy.
 
 ## Decision
 - **Exactly one engine owns a remote subtree on a given device.** The CFAPI engine owns its

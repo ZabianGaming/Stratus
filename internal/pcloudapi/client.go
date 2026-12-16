@@ -51,6 +51,7 @@ func IsNotFound(err error) bool { c := code(err); return c == 2005 || c == 2009 
 
 type Folder struct {
 	ID         uint64    `json:"folderid"`
+	Parent     uint64    `json:"parentfolderid"`
 	Name       string    `json:"name"`
 	Created    string    `json:"created"`
 	Contents   []Folder  `json:"contents"`
@@ -141,6 +142,10 @@ func (c *Client) do(ctx context.Context, method string, write bool, params url.V
 
 // send makes one paced request and returns the body of a successful reply.
 func (c *Client) send(ctx context.Context, method string, write bool, params url.Values) ([]byte, time.Time, error) {
+	return c.sendWith(ctx, c.HTTP, method, write, params)
+}
+
+func (c *Client) sendWith(ctx context.Context, hc *http.Client, method string, write bool, params url.Values) ([]byte, time.Time, error) {
 	if err := c.pace(ctx); err != nil {
 		return nil, time.Time{}, err
 	}
@@ -169,7 +174,7 @@ func (c *Client) send(ctx context.Context, method string, write bool, params url
 	if err != nil {
 		return nil, time.Time{}, err
 	}
-	return doRequest(c.HTTP, req, method)
+	return doRequest(hc, req, method)
 }
 
 // doRequest runs req and checks pCloud's "result" code.
@@ -217,6 +222,81 @@ func (c *Client) EnsureFolder(ctx context.Context, parent uint64, name string) (
 
 func (c *Client) ListFolder(ctx context.Context, folder uint64) (Folder, error) {
 	return c.call(ctx, "listfolder", false, id(folder))
+}
+
+// Subfolders lists folder's direct subfolders (no files): the cheap way to
+// learn a folder's parent and its children's IDs.
+func (c *Client) Subfolders(ctx context.Context, folder uint64) (Folder, error) {
+	p := id(folder)
+	p.Set("nofiles", "1")
+	return c.call(ctx, "listfolder", false, p)
+}
+
+// Change feed (ADR-0020).
+
+// DiffEntry is one change-feed event. Only the fields the feed needs.
+type DiffEntry struct {
+	Event string   `json:"event"`
+	Meta  DiffMeta `json:"metadata"`
+}
+
+type DiffMeta struct {
+	FolderID       uint64 `json:"folderid"`
+	ParentFolderID uint64 `json:"parentfolderid"`
+	FileID         uint64 `json:"fileid"`
+	IsFolder       bool   `json:"isfolder"`
+	Name           string `json:"name"`
+}
+
+// ErrNoChange: a long-poll ended without events (normal; ask again).
+var ErrNoChange = errors.New("pcloud diff: no change")
+
+// DiffWait bounds one long-poll (pCloud holds a blocking diff open while
+// nothing changes).
+var DiffWait = 90 * time.Second
+
+type diffReply struct {
+	DiffID  int64       `json:"diffid"`
+	Entries []DiffEntry `json:"entries"`
+}
+
+// DiffLast returns the feed's current position.
+func (c *Client) DiffLast(ctx context.Context) (int64, error) {
+	body, _, err := c.send(ctx, "diff", false, url.Values{"last": {"0"}})
+	if err != nil {
+		return 0, err
+	}
+	var r diffReply
+	if err := json.Unmarshal(body, &r); err != nil {
+		return 0, fmt.Errorf("pcloud diff: bad reply: %w", err)
+	}
+	return r.DiffID, nil
+}
+
+// Diff waits for the events after position from and returns them with the
+// new position. When the wait ends with nothing, it returns ErrNoChange.
+func (c *Client) Diff(ctx context.Context, from int64) (int64, []DiffEntry, error) {
+	wctx, cancel := context.WithTimeout(ctx, DiffWait)
+	defer cancel()
+	hc := &http.Client{Transport: c.HTTP.Transport} // no overall timeout: wctx bounds the wait
+	body, _, err := c.sendWith(wctx, hc, "diff", false, url.Values{"diffid": {strconv.FormatInt(from, 10)}, "block": {"1"}})
+	if err != nil {
+		if ctx.Err() == nil && wctx.Err() != nil {
+			return from, nil, ErrNoChange
+		}
+		return from, nil, err
+	}
+	var r diffReply
+	if err := json.Unmarshal(body, &r); err != nil {
+		return from, nil, fmt.Errorf("pcloud diff: bad reply: %w", err)
+	}
+	if len(r.Entries) == 0 {
+		if r.DiffID == 0 {
+			r.DiffID = from
+		}
+		return r.DiffID, nil, ErrNoChange
+	}
+	return r.DiffID, r.Entries, nil
 }
 
 func (c *Client) RenameFolder(ctx context.Context, folder uint64, toname string) (Folder, error) {

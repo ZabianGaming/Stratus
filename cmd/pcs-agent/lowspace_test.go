@@ -17,6 +17,13 @@ import (
 // a fake free-space reading.
 func lowSpaceRig(t *testing.T, files int) (*pairManager, chan pairs.Op, string, string, *atomic.Uint64) {
 	t.Helper()
+	return pairRig(t, files, nil)
+}
+
+// pairRig is lowSpaceRig with setup applied to the manager before its loop
+// starts (fields the loop reads must not change under it).
+func pairRig(t *testing.T, files int, setup func(*pairManager)) (*pairManager, chan pairs.Op, string, string, *atomic.Uint64) {
+	t.Helper()
 	rcl, _ := filepath.Abs("../../.poc-fixtures/bin/rclone.exe")
 	if _, err := os.Stat(rcl); err != nil {
 		t.Skip("rclone not available")
@@ -35,6 +42,7 @@ func lowSpaceRig(t *testing.T, files int) (*pairManager, chan pairs.Op, string, 
 	os.WriteFile(helper, []byte("@echo off\r\necho Space-Pass\r\n"), 0o600)
 	free := &atomic.Uint64{}
 	m := newTestPairs(t)
+	free.Store(1 << 40)
 	m.freeBytes = func(string) (uint64, uint64, error) { return free.Load(), 1 << 40, nil }
 	m.minFree, m.spaceTick = 20<<30, 5*time.Millisecond
 	r := &pairs.Runner{Pair: pairs.Pair{Name: "docs", Local: local, Remote: "fx:", Mode: pairs.TwoWay, SingleWriter: true},
@@ -42,6 +50,9 @@ func lowSpaceRig(t *testing.T, files int) (*pairManager, chan pairs.Op, string, 
 	kick := make(chan pairs.Op, 4)
 	m.state["docs"] = &pairState{Name: "docs", State: "idle"}
 	m.kicks["docs"] = kick
+	if setup != nil {
+		setup(m)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	go m.loop(ctx, r, kick)
