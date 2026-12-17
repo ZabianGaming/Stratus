@@ -11,6 +11,7 @@ import (
 	"github.com/rclone/rclone/cmd"
 	_ "github.com/rclone/rclone/cmd/lsjson"
 	_ "github.com/rclone/rclone/cmd/ondemand"
+	_ "github.com/rclone/rclone/cmd/pcsmount"
 	_ "github.com/rclone/rclone/cmd/version"
 	_ "github.com/rclone/rclone/lib/plugin"
 )

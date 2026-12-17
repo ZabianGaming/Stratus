@@ -92,9 +92,35 @@ func freeLetter() string {
 // official rclone + WinFsp, reads and writes through the drive letter, and
 // checks the letter disappears when the process dies.
 func TestMountServesAndWritesThrough(t *testing.T) {
-	bin, _ := filepath.Abs("../../.poc-fixtures/bin/rclone.exe")
+	testMountServesAndWritesThrough(t, "../../.poc-fixtures/bin/rclone.exe", false)
+}
+
+// The same with the fork's mount (fork P-12, ADR-0023): a local remote has no
+// pCloud IDs, so every item takes the fallback file ID and must still work.
+func TestForkMountServesAndWritesThrough(t *testing.T) {
+	testMountServesAndWritesThrough(t, "../../.tools/out/pcs-rclone.exe", true)
+}
+
+// fileIndex is the file ID Windows reports for path.
+func fileIndex(t *testing.T, path string) uint64 {
+	t.Helper()
+	h, err := windows.CreateFile(windows.StringToUTF16Ptr(path), 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE,
+		nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(h)
+	var fi windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &fi); err != nil {
+		t.Fatal(err)
+	}
+	return uint64(fi.FileIndexHigh)<<32 | uint64(fi.FileIndexLow)
+}
+
+func testMountServesAndWritesThrough(t *testing.T, rel string, fork bool) {
+	bin, _ := filepath.Abs(rel)
 	if _, err := os.Stat(bin); err != nil {
-		t.Skip("official rclone not available")
+		t.Skip(rel + " not available")
 	}
 	if _, err := os.Stat(`C:\Program Files (x86)\WinFsp\bin\winfsp-x64.dll`); err != nil {
 		t.Skip("WinFsp not installed")
@@ -135,6 +161,11 @@ func TestMountServesAndWritesThrough(t *testing.T) {
 	}
 	if err := w.Health(context.Background()); err != nil {
 		t.Fatalf("health: %v", err)
+	}
+	// The fork reports file IDs from pCloud IDs; a local remote has none, so
+	// it uses the fallback range (bit 63), which the official build never does.
+	if idx := fileIndex(t, root+"hello.txt"); (idx>>63 == 1) != fork {
+		t.Fatalf("file ID %#x: fork=%v", idx, fork)
 	}
 	// WinFsp takes the fixed serial (ADR-0023), so Windows sees the same disk
 	// after every mount.

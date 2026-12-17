@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Assemble and build pcs-rclone.exe: pinned upstream rclone tag + fork/ondemand
-# (as cmd/ondemand) + fork/pcsrclone (minimal main). No tracked upstream file is
+# (as cmd/ondemand) + fork/pcsmount (as cmd/pcsmount, the drive mount, ADR-0023)
+# + fork/pcsrclone (minimal main). No tracked upstream file is
 # modified, so moving to a new rclone tag is a re-pin, not a rebase.
 #   bash fork/build.sh            build .tools/out/pcs-rclone.exe and print SHA256
 #   bash fork/build.sh test       also run the ondemand test suite
@@ -21,9 +22,10 @@ fi
 dirty=$(git -C "$SRC" status --porcelain --untracked-files=no | grep -vE ' (go\.mod|go\.sum)$' || true)
 [ -z "$dirty" ] || { echo "upstream checkout modified:"; echo "$dirty"; exit 1; }
 
-rm -rf "$SRC/cmd/ondemand" "$SRC/pcsrclone"
+rm -rf "$SRC/cmd/ondemand" "$SRC/cmd/pcsmount" "$SRC/pcsrclone"
 cp -r "$ROOT/fork/ondemand" "$SRC/cmd/ondemand"
 rm -rf "$SRC/cmd/ondemand/internal/cfapi/internal/gen"   # binding generator: needs go-winmd, not built
+cp -r "$ROOT/fork/pcsmount" "$SRC/cmd/pcsmount"
 cp -r "$ROOT/fork/pcsrclone" "$SRC/pcsrclone"
 
 cd "$SRC"
@@ -34,5 +36,5 @@ GOOS=windows GOARCH=amd64 go build -trimpath -buildvcs=false \
 echo "built pcs-rclone $FORK_VERSION"
 sha256sum "$ROOT/.tools/out/pcs-rclone.exe"
 if [ "${1:-}" = test ]; then
-  go test -count=1 ./cmd/ondemand/...
+  go test -count=1 ./cmd/ondemand/... ./cmd/pcsmount/...
 fi

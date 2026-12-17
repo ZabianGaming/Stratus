@@ -20,7 +20,8 @@ global instructions wherever the two differ.
   as the automatic first sync of a never-synced pair after a preview with nothing to decide
   (ADR-0015); never after an error or for damaged history. Every cloud-writing run holds the
   account lease.
-- Fork: edit only `fork/ondemand/`. Every change gets a regression test and a row in
+- Fork: add packages only, never edit a tracked rclone file. Fork code lives in
+  `fork/ondemand/`, `fork/pcsmount/` and `fork/pcsindex/` (ADR-0023). Every change gets a regression test and a row in
   `fork/PATCHES.md`. Build and test with `bash fork/build.sh test` (also run by
   `scripts/check.sh`). Never edit the pinned checkout in `.tools/` by hand.
 - Code: `cmd/pcs-agent` (entry point), `internal/*` (one package per concern). Toolchain:
@@ -42,7 +43,7 @@ global instructions wherever the two differ.
   license, actual source paths. Pin versions and record SHA256 checksums.
 - Never copy GPL code (Nextcloud, ownCloud, Proton) into this project. Use it as a
   reference only.
-- Keep fork changes confined to `cmd/ondemand` and keep them rebasable onto rclone
+- Keep fork changes confined to the fork's own packages and keep them rebasable onto rclone
   release tags.
 
 ## Data safety (non-negotiable)
