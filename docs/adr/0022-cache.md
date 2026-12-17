@@ -47,7 +47,8 @@ placeholder; nothing freed them automatically, ADR-0007).
   drive holds only the Network Drive (its page says why and offers Reset to default).
 - Cloud Files folders whose engine is not answering are skipped for that check.
 - An existing `cache_max_size` on the drive becomes its size; otherwise the new 2 GB
-  default replaces 10 GB.
+  default replaces 10 GB. **Amended by ADR-0023 (2026-12-17):** the drive's default is
+  5 GB; Cloud Files folders stay at 2 GB.
 
 ## Evidence
 `docs/test-results/2026-12-16-cache.md`: on real Cloud Files placeholders, opening a

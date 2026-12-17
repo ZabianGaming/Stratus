@@ -49,6 +49,13 @@ type Worker struct {
 	CacheDir        string
 	LogDir          string
 	PasswordCommand []string
+	// VolumeSerial, when not 0, is the drive's fixed volume serial number:
+	// without it WinFsp picks a new one at every mount and Windows treats the
+	// drive as a new disk, rereading everything it had learned (ADR-0023).
+	VolumeSerial uint32
+	// MinFreeSpace, when set (rclone size), stops the cache from filling the
+	// disk it is on below this free space.
+	MinFreeSpace string
 
 	proc rcproc.Proc
 }
@@ -59,13 +66,25 @@ func (w *Worker) Command(ctx context.Context) *exec.Cmd {
 	if size == "" {
 		size = "10G"
 	}
-	return w.proc.Command(ctx, "mount", w.Remote, strings.ToUpper(w.Letter)+":",
+	args := []string{"mount", w.Remote, strings.ToUpper(w.Letter) + ":",
 		"--vfs-cache-mode", "full", "--cache-dir", w.CacheDir, "--vfs-cache-max-size", size,
 		"--vfs-cache-max-age", "87600h", // no age limit: only the size decides (ADR-0022)
+		// The size is checked every 15 s instead of every minute (ADR-0023).
+		"--vfs-cache-poll-interval", "15s",
+		// Read 1 MB past each read instead of 16 MB: previews read small
+		// scattered parts of many files (ADR-0023).
+		"--buffer-size", "1M",
 		"--dir-cache-time", "5m", "--poll-interval", "1m", "--exclude", "*.partial",
 		"--volname", VolumeName,
 		"--log-file", filepath.Join(w.LogDir, "mount-"+w.Name+".log"), "--log-level", "INFO",
-		"--log-file-max-size", "10M", "--log-file-max-backups", "3")
+		"--log-file-max-size", "10M", "--log-file-max-backups", "3"}
+	if w.VolumeSerial != 0 {
+		args = append(args, "-o", fmt.Sprintf("VolumeSerialNumber=%x", w.VolumeSerial))
+	}
+	if w.MinFreeSpace != "" {
+		args = append(args, "--vfs-cache-min-free-space", w.MinFreeSpace)
+	}
+	return w.proc.Command(ctx, args...)
 }
 
 // Health: the mount's rc must answer and report VFS stats.

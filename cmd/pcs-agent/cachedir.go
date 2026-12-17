@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,18 @@ import (
 
 	"pcloudsync/internal/winfs"
 )
+
+// driveVolumeSerial is the drive's fixed volume serial number: the same for a
+// Stratus home and drive name on every start, so Windows sees the same disk
+// and keeps what it learned about it (ADR-0023). A test home gets its own.
+func driveVolumeSerial(homeDir, name string) uint32 {
+	h := fnv.New32a()
+	h.Write([]byte("stratus-drive|" + strings.ToLower(strings.TrimRight(filepath.Clean(homeDir), `\/`)) + "|" + name))
+	if v := h.Sum32(); v != 0 {
+		return v
+	}
+	return 1
+}
 
 // The Network Drive's cache folder (ADR-0022). Stratus only ever writes,
 // clears or deletes its own folder: the default <home>\vfs\<name>, or

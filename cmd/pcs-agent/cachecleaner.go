@@ -23,8 +23,11 @@ type cacheSettings struct {
 }
 
 const (
-	defaultCacheMB = 2048
-	minCacheMB     = 256
+	defaultCacheMB = 2048 // Cloud Files folders
+	// defaultDriveCacheMB is the Network Drive's: 5 GB like pCloud Drive's
+	// own default, so folders of photos and videos fit (ADR-0023).
+	defaultDriveCacheMB = 5120
+	minCacheMB          = 256
 )
 
 // cloudFilesLimit is the shared limit of downloaded Cloud Files files, in bytes.
@@ -49,7 +52,7 @@ func (s settings) netDriveLimit() int64 {
 			}
 		}
 	}
-	return defaultCacheMB << 20
+	return defaultDriveCacheMB << 20
 }
 
 // parseRcloneSize reads sizes like "10G", "512M", "2048K" (binary units, as

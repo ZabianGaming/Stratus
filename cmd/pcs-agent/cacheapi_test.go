@@ -62,7 +62,7 @@ func TestCacheSaveCloudFilesAppliesWithoutRestart(t *testing.T) {
 
 func TestCacheSaveNetDriveRestartsAndKeepsCloudFilesLimit(t *testing.T) {
 	api, restarted, _ := cacheAPIRig(t, `{"remote":"pcs","engine":"none","pairs":[],"cache":{"cloudfiles_max_mb":1024},"mounts":[{"name":"pcloud","remote":"pcs:","letter":"P"}]}`)
-	out, err := api.save(json.RawMessage(`{"netdrive_max_mb":5120}`))
+	out, err := api.save(json.RawMessage(`{"netdrive_max_mb":3072}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestCacheSaveNetDriveRestartsAndKeepsCloudFilesLimit(t *testing.T) {
 	}
 	time.Sleep(400 * time.Millisecond)
 	c := loadSettings().Cache
-	if restarted.Load() != 1 || c.NetDriveMaxMB == nil || *c.NetDriveMaxMB != 5120 || c.CloudFilesMaxMB == nil || *c.CloudFilesMaxMB != 1024 {
+	if restarted.Load() != 1 || c.NetDriveMaxMB == nil || *c.NetDriveMaxMB != 3072 || c.CloudFilesMaxMB == nil || *c.CloudFilesMaxMB != 1024 {
 		t.Fatalf("restarted=%d cache %+v", restarted.Load(), c)
 	}
 }

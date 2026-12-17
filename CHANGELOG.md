@@ -71,7 +71,7 @@ try it on a small or test folder first.
 
 ## Unreleased
 - **Cache settings (ADR-0022).** Settings has a new Cache section. **Network Drive:**
-  choose the cache size (2 GB by default) and its folder, see how much is used, and Clear
+  choose the cache size (5 GB by default) and its folder, see how much is used, and Clear
   cache; files stay until the space is needed. **Cloud Files folders:** downloaded files
   now stay under one size limit (2 GB by default): when it is nearly full, Stratus frees the
   files used longest ago (they stay in pCloud and download again when opened). Files marked
@@ -79,6 +79,13 @@ try it on a small or test folder first.
   when something was downloaded, at start, when disk space runs low and once a day.
   The section opens and closes like a sync on the Syncs page; "?" buttons show the
   explanations.
+- **Faster Network Drive (ADR-0023).** The drive keeps the same identity across restarts, so
+  Windows no longer treats it as a new disk and rereads every file for previews and details.
+  It reads ahead 1 MB instead of 16 MB, so previews of videos and photos download far less;
+  it keeps its cache under the limit within 15 seconds instead of a minute, and stops
+  filling the disk below Stratus's free-space floor. Its default cache is now 5 GB (like
+  pCloud Drive); a size you set stays.
+- Fix: the cache section's Save, Choose… and Reset to default buttons did nothing.
 - Docs: the first live run of the change-feed checks passed on v0.2.0 (an idle hour with
   no runs; a file deleted in pCloud reached the PC within seconds).
 

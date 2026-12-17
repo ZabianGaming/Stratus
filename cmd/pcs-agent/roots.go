@@ -185,7 +185,9 @@ func (rr *rootRunner) startMounts(ctx context.Context, cfg settings, conf, exe s
 			}
 		}
 		w := &mount.Worker{Mount: m, Bin: cfg.Rclone, Config: conf, CacheDir: dir,
-			LogDir: filepath.Join(home(), "logs"), PasswordCommand: []string{exe, "credhelper"}}
+			LogDir: filepath.Join(home(), "logs"), PasswordCommand: []string{exe, "credhelper"},
+			VolumeSerial: driveVolumeSerial(home(), m.Name),
+			MinFreeSpace: fmt.Sprintf("%dM", cfg.minFree()>>20)}
 		rr.mu.Lock()
 		rr.mounts[m.Name] = w
 		delete(rr.mHeld, m.Name)

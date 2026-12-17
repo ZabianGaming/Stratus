@@ -138,6 +138,14 @@ last-access times).
 Later: optionally hold changes from pCloud in a paused Cloud Files folder too (fork change),
 and a timed pause ("for 1 hour").
 
+## Network Drive speed (ADR-0023)
+**Part 1 built on branch `cache` (2026-12-17):** fixed volume serial, 1 MB read-ahead,
+cache size checked every 15 s, free-space floor, 5 GB default. Open: the owner's check on
+the real library (a folder opened before a restart opens fast after it?).
+**Part 2 planned** (`docs/superpowers/plans/2026-12-17-drive-index.md`): rclone fork
+`pcsmount` with stable file IDs, then the `pcsindex` saved index of the whole account kept
+current from pCloud's change feed; adaptive read-ahead decided after measuring.
+
 ## Several full mirrors (ADR-0018)
 **Merged 2026-12-15.** Open: the owner's wizard check and a
 sandbox run.

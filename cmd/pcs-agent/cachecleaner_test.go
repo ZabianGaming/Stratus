@@ -249,7 +249,7 @@ func TestClearFreesAllUnpinnedAndReportsKept(t *testing.T) {
 
 func TestCacheLimitsDefaultsAndLegacy(t *testing.T) {
 	var s settings
-	if s.cloudFilesLimit() != 2048<<20 || s.netDriveLimit() != 2048<<20 {
+	if s.cloudFilesLimit() != 2048<<20 || s.netDriveLimit() != 5120<<20 {
 		t.Fatalf("defaults %d %d", s.cloudFilesLimit(), s.netDriveLimit())
 	}
 	s.Mounts = append(s.Mounts, mountWithCache("10G"))
@@ -260,6 +260,21 @@ func TestCacheLimitsDefaultsAndLegacy(t *testing.T) {
 	s.Cache.NetDriveMaxMB = &mb
 	if s.netDriveLimit() != 512<<20 {
 		t.Fatalf("setting gave %d", s.netDriveLimit())
+	}
+}
+
+// The drive's volume serial is fixed per Stratus home and drive (ADR-0023),
+// so Windows sees the same disk after every restart.
+func TestDriveVolumeSerialIsStable(t *testing.T) {
+	a := driveVolumeSerial(`C:\Users\x\AppData\Local\PcloudSync\agent`, "pcloud")
+	if a == 0 || a != driveVolumeSerial(`C:\Users\x\AppData\Local\PcloudSync\agent`, "pcloud") {
+		t.Fatalf("serial %x not stable or zero", a)
+	}
+	if a == driveVolumeSerial(`C:\Users\x\AppData\Local\PcloudSync-test`, "pcloud") {
+		t.Fatal("a test home must get its own serial")
+	}
+	if a != driveVolumeSerial(`c:\users\x\appdata\local\pcloudsync\agent\`, "pcloud") {
+		t.Fatal("the same folder written differently must give the same serial")
 	}
 }
 

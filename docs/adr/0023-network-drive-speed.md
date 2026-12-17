@@ -1,0 +1,76 @@
+# ADR-0023: Network Drive speed: stable identity, smaller read-ahead, a saved index
+
+Status: **Part 1 accepted and implemented 2026-12-17 (branch `cache`). Part 2 proposed
+2026-12-17 (owner approved planning; plan `docs/superpowers/plans/2026-12-17-drive-index.md`).**
+Amends ADR-0019 (Network Drive) and ADR-0022 (the drive's default cache size). Part 2 extends
+the fork beyond `ondemand` (ADR-0003); AGENTS.md changes with it.
+
+## Context
+On the owner's real library (2026-12-16/17) folders on Stratus's drive opened slowly
+(about 10 s for a 118-photo folder in Details view after a restart; "Working on it…") and
+previews loaded slowly; pCloud Drive has neither problem. Evidence, all read-only:
+- **Identity changes every start.** WinFsp picked a new volume serial at each mount
+  (`CB2A-CBC1` → `D795-7813`) and rclone gives files IDs from a counter in the order it meets
+  them (`0x53`, `0x54` → `0x8e`, `0x8f` for the same photos; `vfs/vfs.go newInode`, passed
+  as `st_ino` → WinFsp `FileInfo->IndexNumber`). Windows saw a new disk with new files and
+  read every file again for previews and details (date taken, dimensions).
+- **16 MB read past every read.** rclone's cache downloader keeps a window of
+  `--buffer-size` (default 16 MiB) ahead of each read (`vfs/vfscache/downloaders`). Previews
+  read small scattered parts of many files; pCloud's library reads ahead 16 KB for scattered
+  reads and grows 128 KB → 16–64 MB only for sequential reads (`pclsync psettings.h`).
+- **Cache trimmed once a minute** (`--vfs-cache-poll-interval` 1m): the log showed 488 MiB
+  against a 256 MiB limit, cut to 250 MiB at the next check; 84 files open at once (Explorer
+  building previews) cannot be removed.
+- **Listings are fetched per folder and kept 5 minutes,** empty after every start. rclone's
+  pCloud backend does follow pCloud's change feed (`ChangeNotify`, long-poll `diff`), but
+  it starts from "now" at every start and notifies only an item's new location (a move
+  leaves the old folder stale until refreshed). pCloud Drive keeps the whole account's
+  metadata in a local database (`pfs.c` readdir/getattr read SQLite) and follows the feed.
+- pCloud Drive registers no thumbnail handler (only overlay icons); Windows makes and keeps
+  the previews on both drives.
+
+## Decision
+**Part 1 (no fork, done):**
+- Fixed volume serial per Stratus home and drive: FNV-32a of `stratus-drive|<home, lower
+  case>|<name>`, passed as `-o VolumeSerialNumber=<hex>` (WinFsp `fuse.c` option). A test
+  home gets its own.
+- `--buffer-size 1M` (rclone's minimum window) instead of 16 MiB.
+- `--vfs-cache-poll-interval 15s`.
+- `--vfs-cache-min-free-space` = Stratus's free-space floor (`min_free_gb`, default 20 GB).
+- The drive's default cache size is **5 GB** (pCloud Drive's default); Cloud Files folders
+  stay at 2 GB. A saved size (including a legacy `cache_max_size`) is kept.
+
+**Part 2 (rclone fork, proposed), each step measured on the owner's library before the next:**
+1. **Stable file IDs.** A copy of `cmd/cmount` in the fork (`fork/pcsmount`, command
+   `pcsmount`) reports each item's `st_ino` from its pCloud ID (`f123` / `d123`) instead of
+   the counter. Go/no-go: after a restart, a folder opened before opens fast in Details
+   view. If Windows still rereads, find what else it checks before step 2.
+2. **Saved index.** A fork backend `pcsindex` wraps the pCloud remote: the whole account's
+   metadata in a local bbolt file, built by one recursive `listfolder` on first use, then
+   kept current from pCloud's `diff` feed resuming at the saved `diffid` (a restart fetches
+   only changes). Listings are served from the index; moves notify both the old and new
+   folder; a feed reset rebuilds from a fresh listing; a full re-list runs daily (events are
+   hints only). The drive keeps listings without a time limit.
+3. **Adaptive read-ahead** is decided after measuring steps 1–2 with the 1 MB window: if
+   video from the drive stutters, choose between a small patch to rclone's downloader (an
+   upstream-file edit, which `fork/build.sh` refuses today) and a larger fixed window.
+
+The fork keeps its rule of adding packages only: no tracked rclone file is edited; the
+copied `cmount` is re-copied and re-patched on each rclone re-pin.
+
+## Consequences
+- The drive moves from the official rclone build to `pcs-rclone.exe`; the official
+  `rclone.exe` stays for bisync and mirrors.
+- New fork code to carry on each rclone update: the `cmount` copy (about 1,000 lines, one
+  change) and the `pcsindex` backend.
+- The index holds names and sizes of the whole account on disk under the Stratus home
+  (same protection as the rest of the home; no file contents).
+
+## Alternatives
+- **rclone `vfs/refresh recursive=true` at each start with a long `--dir-cache-time`**
+  (common for media servers): no fork, but every start reloads the whole account and moves
+  stay stale until the daily refresh. Kept as the fallback if `pcsindex` slips.
+- **Our own file system** (like pCloud's CBFS): fastest, largest effort, commercial driver
+  or a new one. Not now.
+- **Serving pCloud's server-side thumbnails** through an Explorer thumbnail handler:
+  previews before a file is ever read, but a shell extension (AGENTS.md: optional only). Later.

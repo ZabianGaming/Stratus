@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/windows"
+
 	"pcloudsync/internal/drive"
 	"pcloudsync/internal/rcloneconf"
 )
@@ -35,6 +37,27 @@ func TestMountArgsCacheSizeAgeAndDir(t *testing.T) {
 		if !strings.Contains(line, want) {
 			t.Errorf("missing %q in %s", want, line)
 		}
+	}
+}
+
+// The drive's speed flags (ADR-0023): a fixed volume serial so Windows keeps
+// what it learned about the drive across restarts, a small read-ahead for
+// previews, the size checked every 15 s, and a free-space floor.
+func TestMountArgsSpeedFlags(t *testing.T) {
+	w := &Worker{Mount: Mount{Name: "pcloud", Remote: "pcs:", Letter: "P", CacheMaxSize: "5120M"}, Bin: "rclone.exe",
+		Config: `C:\x\rclone.conf`, CacheDir: `C:\x\vfs\pcloud`, LogDir: `C:\x\logs`,
+		VolumeSerial: 0x1a2b3c4d, MinFreeSpace: "20G"}
+	line := strings.Join(w.Command(context.Background()).Args, " ")
+	for _, want := range []string{"-o VolumeSerialNumber=1a2b3c4d", "--buffer-size 1M",
+		"--vfs-cache-poll-interval 15s", "--vfs-cache-min-free-space 20G"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("missing %q in %s", want, line)
+		}
+	}
+	w.VolumeSerial, w.MinFreeSpace = 0, ""
+	line = strings.Join(w.Command(context.Background()).Args, " ")
+	if strings.Contains(line, "VolumeSerialNumber") || strings.Contains(line, "min-free-space") {
+		t.Fatalf("unset serial or floor must not be passed: %s", line)
 	}
 }
 
@@ -90,7 +113,8 @@ func TestMountServesAndWritesThrough(t *testing.T) {
 	helper := filepath.Join(dir, "pw.cmd")
 	os.WriteFile(helper, []byte("@echo off\r\necho Mount-Pass\r\n"), 0o600)
 	w := &Worker{Mount: Mount{Name: "fx", Remote: "fx:", Letter: letter, CacheMaxSize: "1G"}, Bin: bin, Config: conf,
-		CacheDir: filepath.Join(dir, "vfs"), LogDir: dir, PasswordCommand: []string{helper}}
+		CacheDir: filepath.Join(dir, "vfs"), LogDir: dir, PasswordCommand: []string{helper},
+		VolumeSerial: 0x5a17c0de, MinFreeSpace: "1M"}
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := w.Command(ctx)
 	if err := cmd.Start(); err != nil {
@@ -111,6 +135,15 @@ func TestMountServesAndWritesThrough(t *testing.T) {
 	}
 	if err := w.Health(context.Background()); err != nil {
 		t.Fatalf("health: %v", err)
+	}
+	// WinFsp takes the fixed serial (ADR-0023), so Windows sees the same disk
+	// after every mount.
+	var serial uint32
+	if err := windows.GetVolumeInformation(windows.StringToUTF16Ptr(root), nil, 0, &serial, nil, nil, nil, 0); err != nil {
+		t.Fatal(err)
+	}
+	if serial != 0x5a17c0de {
+		t.Fatalf("volume serial %08x, want 5a17c0de", serial)
 	}
 	if err := os.WriteFile(root+"new.txt", []byte("written via mount"), 0o600); err != nil {
 		t.Fatal(err)
