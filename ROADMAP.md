@@ -142,8 +142,10 @@ and a timed pause ("for 1 hour").
 **Part 1 built on branch `cache` (2026-12-17):** fixed volume serial, 1 MB read-ahead,
 cache size checked every 15 s, free-space floor, 5 GB default. Open: the owner's check on
 the real library (a folder opened before a restart opens fast after it?).
-**Part 2 planned** (`docs/superpowers/plans/2026-12-17-drive-index.md`): rclone fork
-`pcsmount` with stable file IDs, then the `pcsindex` saved index of the whole account kept
+**Part 2 in progress on branch `drive-index`** (`docs/superpowers/plans/2026-12-17-drive-index.md`):
+built: fork `pcsmount` (P-12) with stable file IDs, and drives run on `pcs-rclone.exe`
+(fallback: official rclone). Open: the owner's go/no-go (a folder opened before a restart
+opens fast after it, `fsutil file queryfileid` gives the same IDs). Then the `pcsindex` saved index of the whole account kept
 current from pCloud's change feed; adaptive read-ahead decided after measuring.
 
 ## Several full mirrors (ADR-0018)

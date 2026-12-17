@@ -45,6 +45,9 @@ previews loaded slowly; pCloud Drive has neither problem. Evidence, all read-onl
    `pcsmount`) reports each item's `st_ino` from its pCloud ID (`f123` / `d123`) instead of
    the counter. Go/no-go: after a restart, a folder opened before opens fast in Details
    view. If Windows still rereads, find what else it checks before step 2.
+   *Built 2026-12-17 (fork P-12, branch `drive-index`):* `pcsmount` needs no cgo on Windows;
+   all drives run on `pcs-rclone.exe`, falling back to the official rclone (one
+   `mount-engine-fallback` event) when it is missing. Awaiting the owner's go/no-go.
 2. **Saved index.** A fork backend `pcsindex` wraps the pCloud remote: the whole account's
    metadata in a local bbolt file, built by one recursive `listfolder` on first use, then
    kept current from pCloud's `diff` feed resuming at the saved `diffid` (a restart fetches

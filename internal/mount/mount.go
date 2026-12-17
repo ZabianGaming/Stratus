@@ -2,7 +2,8 @@
 // `rclone mount` over WinFsp on its own drive letter, separate from the
 // device's main namespace. Nothing durable lives on disk except the bounded
 // VFS cache, whose dirty files survive a crash and upload on restart (Phase 0
-// R03). Uses the official rclone build (the mount needs cgo/WinFsp).
+// R03). Runs on the fork build (pcs-rclone `mount`, stable file IDs, ADR-0023)
+// or the official rclone; both take the same arguments.
 package mount
 
 import (

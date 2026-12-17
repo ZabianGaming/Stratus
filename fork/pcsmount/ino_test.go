@@ -17,7 +17,7 @@ type fakeNode struct {
 	entry fs.DirEntry
 }
 
-func (n fakeNode) Inode() uint64          { return n.ino }
+func (n fakeNode) Inode() uint64         { return n.ino }
 func (n fakeNode) DirEntry() fs.DirEntry { return n.entry }
 
 func withID(id string) fs.DirEntry { return fs.NewDir("x", time.Time{}).SetID(id) }

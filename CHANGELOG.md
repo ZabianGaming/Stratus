@@ -85,6 +85,10 @@ try it on a small or test folder first.
   it keeps its cache under the limit within 15 seconds instead of a minute, and stops
   filling the disk below Stratus's free-space floor. Its default cache is now 5 GB (like
   pCloud Drive); a size you set stays.
+- **Network Drive files keep their IDs (ADR-0023 part 2, step 1).** The drive now runs on
+  Stratus's own engine, whose mount gives each file and folder its pCloud ID as its Windows
+  file ID, so the same photo is the same file after every restart. Without the engine the
+  drive runs on the official rclone as before and the Activity log says so once.
 - Fix: the cache section's Save, Choose… and Reset to default buttons did nothing.
 - Docs: the first live run of the change-feed checks passed on v0.2.0 (an idle hour with
   no runs; a file deleted in pCloud reached the PC within seconds).

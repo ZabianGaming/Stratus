@@ -40,6 +40,7 @@ type rootRunner struct {
 	mCacheHold func() string
 	mStartHook func(m mount.Mount) // tests: replaces starting the mount process
 	owner      *pauseBook          // roots the owner paused (ADR-0014)
+	mFellBack  bool                // a drive already fell back to the official rclone
 	names      map[string]bool     // configured roots
 }
 
@@ -157,6 +158,21 @@ func startRoots(ctx context.Context, cfg settings, sup *supervisor.Supervisor, r
 	return rr
 }
 
+// mountBin is the program drives run on: the fork build (pcs-rclone), whose
+// mount gives files the same IDs at every start (fork P-12, ADR-0023). If it
+// is missing, the official rclone, with say true the first time only.
+func (rr *rootRunner) mountBin(cfg settings) (bin string, say bool) {
+	if cfg.Engine != "" {
+		if st, err := os.Stat(cfg.Engine); err == nil && !st.IsDir() {
+			return cfg.Engine, false
+		}
+	}
+	rr.mu.Lock()
+	defer rr.mu.Unlock()
+	say, rr.mFellBack = !rr.mFellBack, true
+	return cfg.Rclone, say
+}
+
 // startMounts runs the optional cloud-only drives. A mount letter must be
 // free and not used by a root; A–C are never taken. The network drive
 // (ADR-0019) is also held while the official pCloud app runs or another
@@ -184,7 +200,11 @@ func (rr *rootRunner) startMounts(ctx context.Context, cfg settings, conf, exe s
 				dir = md
 			}
 		}
-		w := &mount.Worker{Mount: m, Bin: cfg.Rclone, Config: conf, CacheDir: dir,
+		bin, say := rr.mountBin(cfg)
+		if say {
+			rr.rec.Record("mount-engine-fallback", m.Name, "the Stratus engine is missing; the drive runs on the official rclone, so files get new IDs at each start and folders open slower")
+		}
+		w := &mount.Worker{Mount: m, Bin: bin, Config: conf, CacheDir: dir,
 			LogDir: filepath.Join(home(), "logs"), PasswordCommand: []string{exe, "credhelper"},
 			VolumeSerial: driveVolumeSerial(home(), m.Name),
 			MinFreeSpace: fmt.Sprintf("%dM", cfg.minFree()>>20)}
