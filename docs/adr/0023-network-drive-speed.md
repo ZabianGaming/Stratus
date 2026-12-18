@@ -51,8 +51,16 @@ previews loaded slowly; pCloud Drive has neither problem. Evidence, all read-onl
    (`docs/test-results/2026-12-18-drive-speed.md`): IDs stay the same across a restart (go);
    listings take about 0.2 s per folder cold; the slow part is Explorer reading photo
    properties, 28 s for 118 cached photos, because every first open of a file calls pCloud's
-   `checksumfile` for its MD5 to compare the cache fingerprint. Next: fingerprints from size
-   and modified time only (a fork wrapper declaring `SlowHash`, with `--vfs-fast-fingerprint`).
+   `checksumfile` for its MD5 to compare the cache fingerprint.
+   *Built 2026-12-18 (fork P-13):* the fork's mount marks the hash slow when the drive runs
+   with `--vfs-fast-fingerprint`, so cached files are checked by size and modified time (a
+   file changed in pCloud with the same size and modified time would be missed; pCloud sets
+   the modified time on upload). Listing a folder prefetches the start and end (64 KB each)
+   of up to 300 photos and videos, 4 at a time, newest folder first, each folder at most once
+   per 10 minutes. Measured: a revisited folder's details 28 s → 4 s; a first visit
+   123 s → about 46 s, bounded by pCloud's download rate to the PC (about 1–1.6 MB/s;
+   12 at a time gained nothing). The cache's 1 MB read-ahead brings about 420 KB per photo;
+   reading only the ranges Windows asks for is the next lever for first visits.
 2. **Saved index.** A fork backend `pcsindex` wraps the pCloud remote: the whole account's
    metadata in a local bbolt file, built by one recursive `listfolder` on first use, then
    kept current from pCloud's `diff` feed resuming at the saved `diffid` (a restart fetches

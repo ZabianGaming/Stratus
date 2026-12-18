@@ -57,6 +57,10 @@ type Worker struct {
 	// MinFreeSpace, when set (rclone size), stops the cache from filling the
 	// disk it is on below this free space.
 	MinFreeSpace string
+	// Prefetch, when > 0, makes the fork's mount read the start and end of up
+	// to this many photos and videos of each folder listed (fork P-13). Only
+	// for pcs-rclone: the official rclone does not know the flag.
+	Prefetch int
 
 	proc rcproc.Proc
 }
@@ -75,6 +79,10 @@ func (w *Worker) Command(ctx context.Context) *exec.Cmd {
 		// Read 1 MB past each read instead of 16 MB: previews read small
 		// scattered parts of many files (ADR-0023).
 		"--buffer-size", "1M",
+		// Check cached files by size and modified time: pCloud's listings have
+		// no MD5, so the hash cost one API call per file opened (ADR-0023).
+		// The fork's mount marks the hash slow so rclone skips it.
+		"--vfs-fast-fingerprint",
 		"--dir-cache-time", "5m", "--poll-interval", "1m", "--exclude", "*.partial",
 		"--volname", VolumeName,
 		"--log-file", filepath.Join(w.LogDir, "mount-"+w.Name+".log"), "--log-level", "INFO",
@@ -84,6 +92,9 @@ func (w *Worker) Command(ctx context.Context) *exec.Cmd {
 	}
 	if w.MinFreeSpace != "" {
 		args = append(args, "--vfs-cache-min-free-space", w.MinFreeSpace)
+	}
+	if w.Prefetch > 0 {
+		args = append(args, "--prefetch-media", fmt.Sprint(w.Prefetch))
 	}
 	return w.proc.Command(ctx, args...)
 }

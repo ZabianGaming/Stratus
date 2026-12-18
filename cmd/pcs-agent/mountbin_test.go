@@ -30,3 +30,14 @@ func TestMountBinUsesEngineAndFallsBackOnce(t *testing.T) {
 		t.Fatalf("no engine configured: got %q", bin)
 	}
 }
+
+// Only the fork's mount knows --prefetch-media (fork P-13).
+func TestDrivePrefetchOnlyOnEngine(t *testing.T) {
+	cfg := settings{Rclone: `C:\a\rclone.exe`, Engine: `C:\a\pcs-rclone.exe`}
+	if n := drivePrefetch(cfg, cfg.Engine); n != drivePrefetchFiles {
+		t.Fatalf("on the engine: %d, want %d", n, drivePrefetchFiles)
+	}
+	if n := drivePrefetch(cfg, cfg.Rclone); n != 0 {
+		t.Fatalf("on the official rclone: %d, want 0", n)
+	}
+}

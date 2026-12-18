@@ -61,6 +61,25 @@ func TestMountArgsSpeedFlags(t *testing.T) {
 	}
 }
 
+// Cached files are checked by size and modified time, not an MD5 pCloud must
+// be asked for per file; the fork's mount prefetches the start and end of
+// photos and videos (fork P-13, ADR-0023). The official rclone does not know
+// --prefetch-media, so it is passed only when set.
+func TestMountArgsFastFingerprintAndPrefetch(t *testing.T) {
+	w := &Worker{Mount: Mount{Name: "pcloud", Remote: "pcs:", Letter: "P"}, Bin: "pcs-rclone.exe",
+		Config: `C:\x\rclone.conf`, CacheDir: `C:\x\vfs\pcloud`, LogDir: `C:\x\logs`, Prefetch: 300}
+	line := strings.Join(w.Command(context.Background()).Args, " ")
+	for _, want := range []string{"--vfs-fast-fingerprint", "--prefetch-media 300"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("missing %q in %s", want, line)
+		}
+	}
+	w.Prefetch = 0
+	if line := strings.Join(w.Command(context.Background()).Args, " "); strings.Contains(line, "prefetch") {
+		t.Fatalf("prefetch passed while off: %s", line)
+	}
+}
+
 func TestValidateRejectsUnsafeLetters(t *testing.T) {
 	for _, l := range []string{"", "C", "c", "A", "1", "PP"} {
 		if err := (Mount{Name: "m", Remote: "pcs:", Letter: l}).Validate(); err == nil {
@@ -141,6 +160,10 @@ func testMountServesAndWritesThrough(t *testing.T, rel string, fork bool) {
 	w := &Worker{Mount: Mount{Name: "fx", Remote: "fx:", Letter: letter, CacheMaxSize: "1G"}, Bin: bin, Config: conf,
 		CacheDir: filepath.Join(dir, "vfs"), LogDir: dir, PasswordCommand: []string{helper},
 		VolumeSerial: 0x5a17c0de, MinFreeSpace: "1M"}
+	if fork { // only the fork knows --prefetch-media (P-13); a jpg makes it run
+		w.Prefetch = 10
+		os.WriteFile(filepath.Join(remote, "photo.jpg"), []byte("jpeg bytes"), 0o600)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := w.Command(ctx)
 	if err := cmd.Start(); err != nil {

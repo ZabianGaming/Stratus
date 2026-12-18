@@ -173,6 +173,20 @@ func (rr *rootRunner) mountBin(cfg settings) (bin string, say bool) {
 	return cfg.Rclone, say
 }
 
+// drivePrefetchFiles is how many photos and videos per listed folder the
+// drive prefetches the start and end of (fork P-13, ADR-0023): about 1 MB
+// each with the read-ahead, so at most about 300 MB per folder.
+const drivePrefetchFiles = 300
+
+// drivePrefetch is the --prefetch-media value for a drive running on bin:
+// only the fork's mount has it.
+func drivePrefetch(cfg settings, bin string) int {
+	if cfg.Engine != "" && bin == cfg.Engine {
+		return drivePrefetchFiles
+	}
+	return 0
+}
+
 // startMounts runs the optional cloud-only drives. A mount letter must be
 // free and not used by a root; A–C are never taken. The network drive
 // (ADR-0019) is also held while the official pCloud app runs or another
@@ -206,7 +220,7 @@ func (rr *rootRunner) startMounts(ctx context.Context, cfg settings, conf, exe s
 		}
 		w := &mount.Worker{Mount: m, Bin: bin, Config: conf, CacheDir: dir,
 			LogDir: filepath.Join(home(), "logs"), PasswordCommand: []string{exe, "credhelper"},
-			VolumeSerial: driveVolumeSerial(home(), m.Name),
+			VolumeSerial: driveVolumeSerial(home(), m.Name), Prefetch: drivePrefetch(cfg, bin),
 			MinFreeSpace: fmt.Sprintf("%dM", cfg.minFree()>>20)}
 		rr.mu.Lock()
 		rr.mounts[m.Name] = w

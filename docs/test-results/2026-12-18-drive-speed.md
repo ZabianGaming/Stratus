@@ -38,3 +38,35 @@ run 2 the cache run 1 left.
 Next: fingerprints without the MD5 call (a fork wrapper that declares `SlowHash`, mounted
 with `--vfs-fast-fingerprint`, so a cached file is checked by size and modified time). See
 ADR-0023.
+
+## Second measurement: checksum fix and prefetch (fork P-13)
+Same method, same folder, `pcs-rclone` built from the branch with P-13: the fork's mount
+marks the hash slow, the drive mounts with `--vfs-fast-fingerprint`, and listing a folder
+prefetches the start and end (64 KB each) of its photos and videos in the background.
+Each "empty cache" run started from a deleted scratch cache.
+
+| Run | Cache | Prefetch | "Date taken" for 118 photos |
+|---|---|---|---|
+| 1 (before P-13) | empty | – | 122.9 s |
+| 2 (before P-13) | kept (restart) | – | 28.1 s |
+| 8 | empty | off | 74.2 s |
+| 3 | empty | 4 at a time | 50.4 s |
+| 6 | empty | 4 at a time | 45.9 s |
+| 5 | empty | 12 at a time | 45.4 s |
+| 7 | empty | 12 at a time | 47.7 s |
+| 4 | kept (restart) | 4 at a time | **4.0 s** |
+
+File IDs and listing times as in the first measurement; no `checksumfile` call any more.
+
+**Why a first visit stays near 45 s: pCloud's download rate to this PC.** Timed requests
+(`--dump headers`, run 6, 4 at a time): `getfilelink` median 0.42 s (once per photo),
+file-server GET median 0.46 s (twice per photo: start and end). With 12 at a time (run 7)
+each request took three times as long (1.39 s and 1.34 s), so the total stayed at about 9
+requests/s and about 1 MB/s. One stream of a large file read 1.6 MB/s from pCloud, while
+the same PC downloaded 31 MB/s from a public speed test. About 50 MB came down per run
+(about 420 KB per photo, the cache's read-ahead beyond the 64 KB asked for), so a first
+visit is bounded by bytes, not by requests. Fewer bytes per photo would be the next lever
+(reading only the ranges Windows asks for, as pCloud Drive does with its 16 KB random
+read-ahead); more parallel reads would not.
+
+Decision: keep 4 at a time (12 gained nothing and costs more requests).

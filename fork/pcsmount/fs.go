@@ -31,6 +31,7 @@ type FS struct {
 	mu        sync.Mutex // to protect the below
 	handles   []vfs.Handle
 	destroyed atomic.Int32
+	prefetch  *prefetcher // fork P-13: nil = off
 }
 
 // NewFS makes a new FS
@@ -41,6 +42,8 @@ func NewFS(VFS *vfs.VFS, opt *mountlib.Options) *FS {
 		opt:   opt,
 		ready: make(chan (struct{})),
 	}
+	fastFingerprints(VFS)                                            // fork P-13
+	fsys.prefetch = newPrefetcher(VFS, prefetchMax, prefetchWorkers) // fork P-13
 	return fsys
 }
 
@@ -173,6 +176,7 @@ func (fsys *FS) Init() {
 func (fsys *FS) Destroy() {
 	defer log.Trace(fsys.f, "")("")
 	fsys.destroyed.Store(1)
+	fsys.prefetch.stop() // fork P-13
 }
 
 // Getattr reads the attributes for path
@@ -224,6 +228,7 @@ func (fsys *FS) Readdir(dirPath string,
 	if err != nil {
 		return translateError(err)
 	}
+	fsys.prefetch.dir(dirPath, nodes) // fork P-13
 
 	// Optionally, create a struct stat that describes the file as
 	// for getattr (but FUSE only looks at st_ino and the

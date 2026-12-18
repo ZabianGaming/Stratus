@@ -1,8 +1,9 @@
 //go:build windows
 
-// Package pcsmount is a copy of rclone's cmd/cmount (v1.76.1) whose only change
-// is stableIno: each file ID comes from the item's pCloud ID (fork P-12, ADR-0023).
-// Re-copy and re-apply that change on each rclone re-pin.
+// Package pcsmount is a copy of rclone's cmd/cmount (v1.76.1) with two changes:
+// stableIno gives each file the ID of its pCloud item (fork P-12), and P-13 skips the
+// per-file checksum call and prefetches media starts and ends (prefetch.go), ADR-0023.
+// Re-copy and re-apply these changes on each rclone re-pin (fork/PATCHES.md).
 //
 // cmount implements a FUSE mounting system for rclone remotes.
 //
@@ -32,6 +33,7 @@ func init() {
 		name = "mount"
 	}
 	cmd := mountlib.NewMountCommand(name, false, mount)
+	addPrefetchFlags(cmd) // fork P-13
 	if cmountOnly {
 		cmd.Aliases = append(cmd.Aliases, "cmount")
 	}

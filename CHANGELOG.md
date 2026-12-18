@@ -89,6 +89,12 @@ try it on a small or test folder first.
   Stratus's own engine, whose mount gives each file and folder its pCloud ID as its Windows
   file ID, so the same photo is the same file after every restart. Without the engine the
   drive runs on the official rclone as before and the Activity log says so once.
+- **Photo folders on the Network Drive open much faster.** The drive no longer asks pCloud
+  for a checksum each time a file is opened; it checks cached files by size and modified
+  time. Showing the details of a 118-photo folder seen before took 28 s and now takes about
+  4 s. When a folder opens, the drive also fetches the start and end of its photos and
+  videos in the background, four at a time, so a first visit took about 46 s instead of
+  123 s. After the update, files already cached download once more.
 - Fix: the cache section's Save, Choose… and Reset to default buttons did nothing.
 - Docs: the first live run of the change-feed checks passed on v0.2.0 (an idle hour with
   no runs; a file deleted in pCloud reached the PC within seconds).
