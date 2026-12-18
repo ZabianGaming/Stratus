@@ -2,8 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Folders on Stratus's Network Drive open instantly and Windows keeps its previews and
-file details across restarts, like pCloud Drive.
+**Goal:** Folders on Stratus's Network Drive open instantly, and Explorer's photo details
+(Details view, small icons) appear from local data for the whole library, like pCloud Drive.
 
 **Architecture:** Additions to the fork (packages only, no tracked rclone file edited), built
 into `pcs-rclone.exe`. `fork/pcsmount` (done) is a copy of rclone's `cmd/cmount` with stable
@@ -12,7 +12,10 @@ backend that wraps the pCloud remote: every folder and file's metadata lives in 
 file, built once by listing the wrapped remote, then kept current from pCloud's `diff` feed
 (resuming at the saved `diffid`). A feed event never edits the index by itself: it names the
 folders that changed, and those folders are re-listed through the wrapped remote. Listings are
-served from the index; the drive keeps them without a time limit.
+served from the index; the drive keeps them without a time limit. A header store in
+`pcsmount` keeps the start and end ranges Explorer reads from each photo and video, fetches
+only those ranges on a first visit, and is filled for the whole library in the background
+from the index.
 
 **Tech Stack:** Go, rclone v1.76.1 (pinned), WinFsp via cgofuse, bbolt (`go.etcd.io/bbolt` v1.5.0, already in rclone's module).
 
@@ -39,7 +42,12 @@ served from the index; the drive keeps them without a time limit.
   errors back off 2 s → 5 min. Never burst (pCloud IP blocks).
 - Never run tests against the owner's library; live checks are the owner's. The `diff` feed
   is account-wide, so even a sandbox live check reads the account's change feed: only with
-  the owner's OK.
+  the owner's OK (given 2026-12-18 for Task 5 Step 5).
+- Header store: its own budget (default 3072 MB, separate from the file cache), never
+  evicted by file-cache pressure; an entry is valid only while the file's ID, size and
+  modified time match. Background fill: on by default, only while the drive has served no
+  user read for 2 minutes, at most 2 requests/s, resumable, newest folders first. Owner
+  target: about 60,000 images over a few days; large thumbnails stay on demand.
 
 ## Review Focus
 
@@ -54,6 +62,8 @@ served from the index; the drive keeps them without a time limit.
   it is never stale without limit (Task 4).
 - The index file missing, corrupt or locked by a second Stratus: rebuild, or the drive runs
   without the index; it never fails to mount because of it (Task 3, Task 5).
+- A photo edited on another device after its header was stored: the old "Date taken" is
+  never shown; the entry is ignored and refetched (Task 8).
 
 ---
 
@@ -202,4 +212,85 @@ from a `Worker` field), tests beside them; sign-out path (delete `<home>\index\`
 - [ ] **Step 5: Owner check on the real library:** first start builds the index (record how
   long, the index file's size, the drive's memory); after a restart, folders open with no
   wait; a file moved on pCloud's website disappears from its old folder and appears in the
-  new one within seconds. Record results; then decide range-only reads (ADR-0023 step 3).
+  new one within seconds. Record results.
+
+### Task 7: Measure what Explorer reads, and where a revisit's 4 s goes
+
+**Files:** Create `docs/test-results/2026-12-18-explorer-reads.md`; modify
+`docs/adr/0023-network-drive-speed.md` (step 3 becomes the header store), `TEST_PLAN.md`.
+
+**Interfaces:** Produces the header ranges for Task 8: per extension, the head size and tail
+size that cover every read Explorer made (rounded up to 16 KB), and the open-path hot spot.
+
+- [ ] **Step 1:** Mount `pcs-rclone.exe` over a **local** folder (no pCloud) with
+  `--log-level DEBUG`, holding sample files of each type found in `P:\pCloud Sync Test` or
+  generated (JPEG with EXIF, PNG, HEIC, a camera RAW, MP4, MOV). Open the folder in Details
+  view with "Date taken", then Small icons, then Large icons, each from a fresh mount.
+- [ ] **Step 2:** From the log's `Read` lines, tabulate per file and view: offsets and
+  lengths read, total bytes, opens per file.
+- [ ] **Step 3:** With the cache warm, profile the Details-view revisit (`--rc` pprof,
+  `go tool pprof` CPU and block profiles) and name where the time goes per open.
+- [ ] **Step 4:** Record both, set the head/tail sizes in the ADR. Commit.
+
+### Task 8: Header store in `pcsmount` (fork P-15)
+
+**Files:** Create `fork/pcsmount/headers.go`, `fork/pcsmount/headers_test.go`; modify
+`fork/pcsmount/fs.go` (`Read` checks the store first), `fork/pcsmount/prefetch.go` (fills the
+store instead of reading through the VFS), `fork/pcsmount/mount.go` (flags),
+`internal/mount/mount.go`, `cmd/pcs-agent/roots.go` (pass the flags on the engine only),
+`fork/PATCHES.md`, docs.
+
+**Interfaces:**
+- Consumes: Task 7's head/tail sizes per extension.
+- Produces:
+  - `func openHeaders(dir string, budget int64) (*headerStore, error)`;
+    `(*headerStore).Get(id string, size int64, mod time.Time, off int64, p []byte) (n int, ok bool)`
+    (ok only if `[off, off+len(p))` lies fully in a stored range of a matching entry, or ends at EOF);
+    `Fill(ctx, o fs.Object, id string) error` (ranged `o.Open(ctx, &fs.RangeOption{…})` for head and tail
+    only, written atomically); `Has(id string, size int64, mod time.Time) bool`; `Forget(id string)`.
+  - Storage: one file per item under `<cache dir>\headers\`, named by pCloud ID, holding size,
+    modtime and the ranges; least recently used entries removed above the budget.
+  - Flags: `--header-cache-dir`, `--header-cache-max-size` (default 3G); `--prefetch-media` keeps its meaning.
+- Read path: a read that `Get` answers never reaches the VFS. A read missing the store on a
+  media file whose head/tail is not stored triggers `Fill` for that file and is then served from
+  it; other reads go to the VFS unchanged. A file opened for writing calls `Forget`.
+
+- [ ] **Step 1: Failing tests:** `TestHeaderServedWithoutVFS` (counting wrapper: a head read after
+  `Fill` makes no backend call); `TestFillFetchesOnlyHeadAndTail` (backend records ranges:
+  exactly the two from Task 7); `TestStaleEntryIgnored` (size or modtime changed → `Get` false);
+  `TestReadOutsideHeaderGoesToVFS`; `TestBudgetEvictsLeastRecent`; `TestWriteForgets`;
+  `TestTornFileIgnored` (truncated entry file → `Get` false, file removed).
+- [ ] **Step 2: Run** `bash fork/build.sh test`. Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** `bash fork/build.sh test`, then `bash scripts/check.sh`. Expected: PASS.
+  Row P-15. Commit, push, CI.
+- [ ] **Step 5:** Repeat the read-only "Date taken" measurement (118-photo folder, empty
+  cache) only with the owner's OK; record bytes downloaded and time against the 46 s baseline.
+
+### Task 9: Background fill of the whole library from the index (fork P-16)
+
+**Files:** Create `fork/pcsmount/fill.go`, `fork/pcsmount/fill_test.go`; modify
+`fork/pcsmount/mount.go` (flags), `fork/pcsindex/store.go` (`MediaNewestFirst`),
+`internal/mount/mount.go`, `cmd/pcs-agent/roots.go` + settings (`drive_header_fill`, default on;
+`drive_header_cache_mb`, default 3072), the dashboard's drive settings (one toggle with a
+one-line explanation, through an allow-listed agent method), docs.
+
+**Interfaces:**
+- Consumes: Task 3's `Store` (via the mounted `pcsindex` Fs, `fs.Fs` type assertion to
+  `interface{ MediaNewestFirst(after string, n int) []Item }`), Task 8's `headerStore`.
+- Produces: `func runFill(ctx, idx mediaLister, f fs.Fs, hs *headerStore, idle func() bool, rate float64)`;
+  progress on rc `pcs/headers` (`stored`, `total`, `bytes`, `running`) for the dashboard.
+  Flags: `--header-fill` (bool), `--header-fill-rate` (default 2 requests/s).
+
+- [ ] **Step 1: Failing tests:** `TestFillSkipsStoredAndResumes` (restart → continues after
+  the last stored item); `TestFillWaitsWhileBusy` (`idle()` false → no backend call);
+  `TestFillRespectsRate` (fake clock: ≤ 2 requests/s); `TestFillOrderNewestFolderFirst`;
+  `TestFillStopsAtBudget` (store full → stops, never evicts what it just filled);
+  `TestFillBacksOffOnErrors` (2 s → 5 min; pCloud error 4000-range → stop for 1 h).
+- [ ] **Step 2: Run** `bash fork/build.sh test`. Expected: FAIL.
+- [ ] **Step 3: Implement.** `idle` = no user read on the drive for 2 minutes.
+- [ ] **Step 4: Run** `bash scripts/check.sh`. Expected: all checks passed. Row P-16. Commit,
+  push, CI, rebuild `Stratus.exe`.
+- [ ] **Step 5: Owner check:** leave Stratus running; the dashboard shows the fill progressing
+  toward about 60,000 images over a few days; afterwards a never-visited photo folder shows
+  "Date taken" in Details view without downloads (record time and the store's size).
