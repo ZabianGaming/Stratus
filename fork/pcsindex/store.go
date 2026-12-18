@@ -45,7 +45,7 @@ type API interface {
 var (
 	bItems = []byte("items")    // ID → Item
 	bKids  = []byte("children") // parent ID + "/" + name → ID
-	bMeta  = []byte("meta")     // account, root, diffid, built
+	bMeta  = []byte("meta")     // account, root, diffid, built, listed
 )
 
 // Store is an open index file. Paths are derived from parent links, never stored.
@@ -295,7 +295,8 @@ func (st *Store) ReplaceAll(root string, items []Item, diffid int64) error {
 		}
 		m := tx.Bucket(bMeta)
 		for k, v := range map[string]string{"account": st.account, "root": root,
-			"diffid": strconv.FormatInt(diffid, 10), "built": "1"} {
+			"diffid": strconv.FormatInt(diffid, 10), "built": "1",
+			"listed": strconv.FormatInt(time.Now().Unix(), 10)} {
 			if err := m.Put([]byte(k), []byte(v)); err != nil {
 				return err
 			}

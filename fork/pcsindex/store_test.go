@@ -7,6 +7,7 @@ import (
 	"path"
 	"path/filepath"
 	"sort"
+	"sync"
 	"testing"
 	"time"
 
@@ -47,9 +48,11 @@ type fakeLister struct {
 	err     error
 	onListR func()
 	lists   []string
+	listRs  []string
 }
 
 func (l *fakeLister) ListR(ctx context.Context, dir string, cb fs.ListRCallback) error {
+	l.listRs = append(l.listRs, dir)
 	if l.onListR != nil {
 		l.onListR()
 	}
@@ -87,6 +90,13 @@ type fakeAPI struct {
 	last    int64
 	diffs   []fakeDiff
 	froms   []int64
+	mu      sync.Mutex
+}
+
+func (a *fakeAPI) Froms() []int64 {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]int64(nil), a.froms...)
 }
 
 type fakeDiff struct {
@@ -99,13 +109,16 @@ type fakeDiff struct {
 func (a *fakeAPI) Account(context.Context) (string, error) { return a.account, nil }
 func (a *fakeAPI) DiffLast(context.Context) (int64, error) { return a.last, nil }
 func (a *fakeAPI) Diff(ctx context.Context, from int64) (int64, []Event, bool, error) {
+	a.mu.Lock()
 	a.froms = append(a.froms, from)
 	if len(a.diffs) == 0 {
+		a.mu.Unlock()
 		<-ctx.Done()
 		return 0, nil, false, ctx.Err()
 	}
 	d := a.diffs[0]
 	a.diffs = a.diffs[1:]
+	a.mu.Unlock()
 	return d.next, d.ev, d.reset, d.err
 }
 
@@ -133,6 +146,7 @@ func built(t *testing.T) (*Store, *fakeLister, *fakeAPI) {
 	if err := Build(context.Background(), api, src, "d0", st); err != nil {
 		t.Fatal(err)
 	}
+	src.listRs = nil
 	return st, src, api
 }
 
