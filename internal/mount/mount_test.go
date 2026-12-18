@@ -80,6 +80,30 @@ func TestMountArgsFastFingerprintAndPrefetch(t *testing.T) {
 	}
 }
 
+// The saved index (fork P-14, ADR-0023): the drive mounts the pcsindex wrapper
+// over its remote and keeps listings without a time limit, since the index's
+// feed reports every change.
+func TestMountArgsIndex(t *testing.T) {
+	w := &Worker{Mount: Mount{Name: "pcloud", Remote: "pcs:", Letter: "P"}, Bin: "pcs-rclone.exe",
+		Config: `C:\x\rclone.conf`, CacheDir: `C:\x\vfs\pcloud`, LogDir: `C:\x\logs`, IndexPath: `C:\x\index\pcloud.db`}
+	line := strings.Join(w.Command(context.Background()).Args, " ")
+	if !strings.Contains(line, `mount :pcsindex,remote='pcs:',index_path='C:\x\index\pcloud.db': P:`) || !strings.Contains(line, "--dir-cache-time 8760h") {
+		t.Fatalf("index not mounted: %s", line)
+	}
+	w.IndexPath = ""
+	if line := strings.Join(w.Command(context.Background()).Args, " "); !strings.Contains(line, "mount pcs: P:") || !strings.Contains(line, "--dir-cache-time 5m") {
+		t.Fatalf("without an index: %s", line)
+	}
+}
+
+func TestIndexRemoteQuotes(t *testing.T) {
+	got := IndexRemote("pcs:", `C:\Users\O'Neil\Stratus home\index\pcloud.db`)
+	want := `:pcsindex,remote='pcs:',index_path='C:\Users\O''Neil\Stratus home\index\pcloud.db':`
+	if got != want {
+		t.Fatalf("got %s\nwant %s", got, want)
+	}
+}
+
 func TestValidateRejectsUnsafeLetters(t *testing.T) {
 	for _, l := range []string{"", "C", "c", "A", "1", "PP"} {
 		if err := (Mount{Name: "m", Remote: "pcs:", Letter: l}).Validate(); err == nil {
@@ -162,6 +186,9 @@ func testMountServesAndWritesThrough(t *testing.T, rel string, fork bool) {
 		VolumeSerial: 0x5a17c0de, MinFreeSpace: "1M"}
 	if fork { // only the fork knows --prefetch-media (P-13); a jpg makes it run
 		w.Prefetch = 10
+		// The pcsindex connection string (P-14) must parse in a real process; over
+		// a non-pCloud remote it serves the remote itself.
+		w.IndexPath = filepath.Join(dir, "index dir", "fx.db")
 		os.WriteFile(filepath.Join(remote, "photo.jpg"), []byte("jpeg bytes"), 0o600)
 	}
 	ctx, cancel := context.WithCancel(context.Background())

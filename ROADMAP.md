@@ -147,9 +147,12 @@ built: fork `pcsmount` (P-12) with stable file IDs, and drives run on `pcs-rclon
 (fallback: official rclone). Measured 2026-12-18: IDs hold across a restart; the slow part
 was a checksum call per file, now gone (fork P-13, `--vfs-fast-fingerprint`), plus a
 background prefetch of photo and video starts and ends: revisited folder details 28 s → 4 s,
-first visits 123 s → about 46 s (bounded by pCloud's download rate). Next candidates:
-read only the ranges Windows asks for on first visits (fewer bytes), then the `pcsindex`
-saved index (listings are about 0.2 s per folder today).
+first visits 123 s → about 46 s (bounded by pCloud's download rate). Built 2026-12-18:
+the `pcsindex` saved index (fork P-14): listings from a local file kept current from
+pCloud's diff feed. Open: the sandbox live check (the sandbox folder is missing for the
+test account), the owner's check on the real library (build time, size, moves). Next
+(plan Tasks 7–9): measure what Explorer reads, a header store with range-only reads, and
+a background fill of photo headers for the whole library (about 60,000 images).
 
 ## Several full mirrors (ADR-0018)
 **Merged 2026-12-15.** Open: the owner's wizard check and a

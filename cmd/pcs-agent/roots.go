@@ -187,11 +187,38 @@ func drivePrefetch(cfg settings, bin string) int {
 	return 0
 }
 
+// driveIndexPath is the saved index file of a drive running on bin (fork
+// P-14, ADR-0023): only the network drive on the fork's engine has one.
+func driveIndexPath(cfg settings, bin, name string) string {
+	if name == netDriveName && cfg.Engine != "" && bin == cfg.Engine {
+		return filepath.Join(indexDir(), name+".db")
+	}
+	return ""
+}
+
+func indexDir() string { return filepath.Join(home(), "index") }
+
+// forgetIndex deletes the saved index (the names of the signed-out account's
+// files). A drive still holding it leaves a marker: clearStaleIndex deletes it
+// at the next start, before any drive mounts.
+func forgetIndex() {
+	if err := os.RemoveAll(indexDir()); err != nil {
+		_ = os.WriteFile(indexDir()+".stale", nil, 0o600)
+	}
+}
+
+func clearStaleIndex() {
+	if _, err := os.Stat(indexDir() + ".stale"); err == nil && os.RemoveAll(indexDir()) == nil {
+		_ = os.Remove(indexDir() + ".stale")
+	}
+}
+
 // startMounts runs the optional cloud-only drives. A mount letter must be
 // free and not used by a root; A–C are never taken. The network drive
 // (ADR-0019) is also held while the official pCloud app runs or another
 // pCloud drive is mounted, and decides only after the boot grace period.
 func (rr *rootRunner) startMounts(ctx context.Context, cfg settings, conf, exe string) {
+	clearStaleIndex()
 	used := map[string]bool{}
 	for _, r := range cfg.Roots {
 		used[strings.ToUpper(r.Letter)] = true
@@ -221,6 +248,7 @@ func (rr *rootRunner) startMounts(ctx context.Context, cfg settings, conf, exe s
 		w := &mount.Worker{Mount: m, Bin: bin, Config: conf, CacheDir: dir,
 			LogDir: filepath.Join(home(), "logs"), PasswordCommand: []string{exe, "credhelper"},
 			VolumeSerial: driveVolumeSerial(home(), m.Name), Prefetch: drivePrefetch(cfg, bin),
+			IndexPath:    driveIndexPath(cfg, bin, m.Name),
 			MinFreeSpace: fmt.Sprintf("%dM", cfg.minFree()>>20)}
 		rr.mu.Lock()
 		rr.mounts[m.Name] = w

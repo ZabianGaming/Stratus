@@ -61,8 +61,19 @@ type Worker struct {
 	// to this many photos and videos of each folder listed (fork P-13). Only
 	// for pcs-rclone: the official rclone does not know the flag.
 	Prefetch int
+	// IndexPath, when set, mounts the fork's saved index (pcsindex, fork P-14)
+	// over the remote, with this index file, and keeps listings without a time
+	// limit: the index's feed reports every change. Only for pcs-rclone.
+	IndexPath string
 
 	proc rcproc.Proc
+}
+
+// IndexRemote is the connection string of the pcsindex wrapper over remote,
+// keeping its index in path (single quotes doubled inside values).
+func IndexRemote(remote, path string) string {
+	q := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+	return ":pcsindex,remote=" + q(remote) + ",index_path=" + q(path) + ":"
 }
 
 func (w *Worker) Command(ctx context.Context) *exec.Cmd {
@@ -71,7 +82,11 @@ func (w *Worker) Command(ctx context.Context) *exec.Cmd {
 	if size == "" {
 		size = "10G"
 	}
-	args := []string{"mount", w.Remote, strings.ToUpper(w.Letter) + ":",
+	remote, dirCache := w.Remote, "5m"
+	if w.IndexPath != "" {
+		remote, dirCache = IndexRemote(w.Remote, w.IndexPath), "8760h"
+	}
+	args := []string{"mount", remote, strings.ToUpper(w.Letter) + ":",
 		"--vfs-cache-mode", "full", "--cache-dir", w.CacheDir, "--vfs-cache-max-size", size,
 		"--vfs-cache-max-age", "87600h", // no age limit: only the size decides (ADR-0022)
 		// The size is checked every 15 s instead of every minute (ADR-0023).
@@ -83,7 +98,7 @@ func (w *Worker) Command(ctx context.Context) *exec.Cmd {
 		// no MD5, so the hash cost one API call per file opened (ADR-0023).
 		// The fork's mount marks the hash slow so rclone skips it.
 		"--vfs-fast-fingerprint",
-		"--dir-cache-time", "5m", "--poll-interval", "1m", "--exclude", "*.partial",
+		"--dir-cache-time", dirCache, "--poll-interval", "1m", "--exclude", "*.partial",
 		"--volname", VolumeName,
 		"--log-file", filepath.Join(w.LogDir, "mount-"+w.Name+".log"), "--log-level", "INFO",
 		"--log-file-max-size", "10M", "--log-file-max-backups", "3"}

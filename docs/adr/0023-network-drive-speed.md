@@ -67,6 +67,20 @@ previews loaded slowly; pCloud Drive has neither problem. Evidence, all read-onl
    only changes). Listings are served from the index; moves notify both the old and new
    folder; a feed reset rebuilds from a fresh listing; a full re-list runs daily (events are
    hints only). The drive keeps listings without a time limit.
+   *Built 2026-12-18 (fork P-14, branch `drive-index`):* the first build uses the wrapped
+   remote's own recursive listing (pCloud rejects `listfolder folderid=0 recursive=1`; rclone
+   already works around it), so names always come out as the drive shows them. A feed batch
+   never edits the index by itself: it names the folders to re-list (each event's parent
+   and the item's old parent), and the feed position advances only after they are applied.
+   A refused log-in stops the feed (no retries with a bad token); a rate limit pauses it an
+   hour; a locked or unreadable index leaves the drive working without it; another account's
+   index is wiped; signing out deletes it. Only the network drive on `pcs-rclone.exe` mounts
+   it (`:pcsindex,remote='pcs:',index_path='<home>\index\pcloud.db':`, `--dir-cache-time
+   8760h`). rclone's own pCloud feed (still used without the index) ignores folders the
+   drive has not opened since start and does not refresh the folder a file left.
+   *Not yet measured:* the sandbox live check (`fork/pcsindex/live_test.go`) found the
+   sandbox folder missing for the test account; build time and size on the real library
+   are the owner's check.
 3. **Adaptive read-ahead** is decided after measuring steps 1–2 with the 1 MB window: if
    video from the drive stutters, choose between a small patch to rclone's downloader (an
    upstream-file edit, which `fork/build.sh` refuses today) and a larger fixed window.

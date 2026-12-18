@@ -95,6 +95,13 @@ try it on a small or test folder first.
   4 s. When a folder opens, the drive also fetches the start and end of its photos and
   videos in the background, four at a time, so a first visit took about 46 s instead of
   123 s. After the update, files already cached download once more.
+- **Network Drive folders open instantly (ADR-0023 part 2).** The drive keeps a list of every
+  folder and file in your pCloud (names, sizes and dates; no file contents) on this PC, so
+  opening a folder no longer waits for pCloud, also right after a restart. The list is built
+  once in the background at the first start (the drive works as before meanwhile) and kept
+  up to date from pCloud's change feed: a file moved on another device leaves its old folder
+  and appears in the new one within seconds. Once a day it is compared with a fresh listing.
+  Signing out deletes it.
 - Fix: the cache section's Save, Choose… and Reset to default buttons did nothing.
 - Docs: the first live run of the change-feed checks passed on v0.2.0 (an idle hour with
   no runs; a file deleted in pCloud reached the PC within seconds).
