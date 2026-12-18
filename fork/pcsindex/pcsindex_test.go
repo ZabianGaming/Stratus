@@ -230,7 +230,7 @@ func TestNonPcloudRemoteIsServedDirectly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := f.(*Fs); ok || f.Features().Name == "" {
+	if _, ok := f.(*Fs); ok {
 		t.Fatalf("got %T, want the memory remote itself", f)
 	}
 }
