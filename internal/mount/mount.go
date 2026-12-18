@@ -65,6 +65,10 @@ type Worker struct {
 	// over the remote, with this index file, and keeps listings without a time
 	// limit: the index's feed reports every change. Only for pcs-rclone.
 	IndexPath string
+	// HeaderCacheDir and HeaderCacheMax (rclone size), when set, keep the start
+	// and end of photos and videos (what Explorer reads for details) in a store of
+	// their own, fetching only those ranges (fork P-15). Only for pcs-rclone.
+	HeaderCacheDir, HeaderCacheMax string
 
 	proc rcproc.Proc
 }
@@ -110,6 +114,9 @@ func (w *Worker) Command(ctx context.Context) *exec.Cmd {
 	}
 	if w.Prefetch > 0 {
 		args = append(args, "--prefetch-media", fmt.Sprint(w.Prefetch))
+	}
+	if w.HeaderCacheMax != "" && w.HeaderCacheDir != "" {
+		args = append(args, "--header-cache-dir", w.HeaderCacheDir, "--header-cache-max-size", w.HeaderCacheMax)
 	}
 	return w.proc.Command(ctx, args...)
 }

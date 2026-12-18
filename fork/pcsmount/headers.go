@@ -1,0 +1,385 @@
+//go:build windows
+
+package pcsmount
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/rclone/rclone/fs"
+	"github.com/rclone/rclone/vfs"
+)
+
+// Fork P-15 (ADR-0023): the header store keeps the parts of photos and videos
+// Explorer reads for details and small thumbnails, apart from the file cache.
+// Measured (docs/test-results/2026-12-18-explorer-reads.md): 64 KB at the start
+// and 64 KB at the end; Windows asks in 64 KB blocks even with direct I/O.
+const (
+	hdrHead  = 64 << 10
+	hdrTail  = 64 << 10
+	hdrMagic = "PCSHDR01"
+	// hdrWhole: files up to this size are kept whole. One request for the
+	// whole file costs less than two for its ends (pCloud answers about 2 a
+	// second per connection), and Explorer's thumbnails can use it all.
+	hdrWhole = 1 << 20
+	hdrMeta  = 8 + 4*8 // magic, size, modified (unix s), head length, tail length
+)
+
+// wholeFile types are read whole by Explorer (PNG even for details): not stored.
+var wholeFile = map[string]bool{".png": true, ".gif": true, ".bmp": true}
+
+// headerType reports whether a file's start and end are kept.
+func headerType(name string) bool {
+	ext := strings.ToLower(path.Ext(name))
+	return mediaExt[ext] && !wholeFile[ext]
+}
+
+// fetchFunc downloads ranges ([start, length]) of object o (pCloud ID id).
+type fetchFunc func(ctx context.Context, o fs.Object, id string, rs [][2]int64) ([][]byte, error)
+
+// rangeFetcher uses the saved index's direct ranged reads (one download link per
+// file, fork P-14) when the remote has them, else ranged opens of the object.
+func rangeFetcher(f fs.Fs) fetchFunc {
+	type ranger interface {
+		ReadRanges(ctx context.Context, id string, rs [][2]int64) ([][]byte, error)
+	}
+	rr, _ := f.(ranger)
+	return func(ctx context.Context, o fs.Object, id string, rs [][2]int64) ([][]byte, error) {
+		if rr != nil {
+			out, err := rr.ReadRanges(ctx, id, rs)
+			if !errors.Is(err, fs.ErrorNotImplemented) {
+				return out, err
+			}
+		}
+		out := make([][]byte, len(rs))
+		for i, r := range rs {
+			rc, err := o.Open(ctx, &fs.RangeOption{Start: r[0], End: r[0] + r[1] - 1})
+			if err != nil {
+				return nil, err
+			}
+			out[i], err = io.ReadAll(io.LimitReader(rc, r[1]))
+			_ = rc.Close()
+			if err != nil {
+				return nil, err
+			}
+		}
+		return out, nil // (fallback, not the pCloud path: one range after the other)
+	}
+}
+
+type hdrEntry struct {
+	size, mod  int64
+	head, tail int64
+	used       time.Time
+	touched    time.Time // last time the file's own time was updated (LRU over restarts)
+}
+
+func (e *hdrEntry) disk() int64 { return hdrMeta + e.head + e.tail }
+
+// headerStore is one file per item (<pCloud ID>.hdr) in dir, at most budget bytes,
+// least recently used entries removed first. Entries are written whole (temporary
+// file, then rename), so a stop or crash loses none and leaves no torn entry.
+type headerStore struct {
+	dir    string
+	budget int64
+	fetch  fetchFunc
+
+	mu       sync.Mutex
+	ents     map[string]*hdrEntry
+	used     int64
+	inflight map[string]chan struct{}
+}
+
+func openHeaders(dir string, budget int64, fetch fetchFunc) (*headerStore, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	h := &headerStore{dir: dir, budget: budget, fetch: fetch, ents: map[string]*hdrEntry{}, inflight: map[string]chan struct{}{}}
+	des, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	for _, de := range des {
+		name := de.Name()
+		p := filepath.Join(dir, name)
+		if !strings.HasSuffix(name, ".hdr") {
+			_ = os.Remove(p) // temporary files of an interrupted write
+			continue
+		}
+		e, err := readMeta(p)
+		if err != nil {
+			fs.Debugf(nil, "headers: dropping %s: %v", name, err)
+			_ = os.Remove(p)
+			continue
+		}
+		h.ents[strings.TrimSuffix(name, ".hdr")] = e
+		h.used += e.disk()
+	}
+	h.mu.Lock()
+	h.evict()
+	h.mu.Unlock()
+	return h, nil
+}
+
+func readMeta(p string) (*hdrEntry, error) {
+	f, err := os.Open(p)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b := make([]byte, hdrMeta)
+	if _, err := io.ReadFull(f, b); err != nil || string(b[:8]) != hdrMagic {
+		return nil, errors.New("not a header entry")
+	}
+	le := binary.LittleEndian
+	e := &hdrEntry{size: int64(le.Uint64(b[8:])), mod: int64(le.Uint64(b[16:])),
+		head: int64(le.Uint64(b[24:])), tail: int64(le.Uint64(b[32:]))}
+	st, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if e.head < 0 || e.tail < 0 || st.Size() != e.disk() {
+		return nil, errors.New("torn entry")
+	}
+	e.used, e.touched = st.ModTime(), st.ModTime()
+	return e, nil
+}
+
+func (h *headerStore) file(id string) string { return filepath.Join(h.dir, id+".hdr") }
+
+// Used is the bytes the store holds.
+func (h *headerStore) Used() int64 {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.used
+}
+
+// entry returns id's entry if it matches size and modified time; a stale entry
+// is removed. Called with mu held.
+func (h *headerStore) entry(id string, size int64, mod time.Time) *hdrEntry {
+	e := h.ents[id]
+	if e == nil {
+		return nil
+	}
+	if e.size != size || e.mod != mod.Unix() {
+		h.remove(id)
+		return nil
+	}
+	return e
+}
+
+func (h *headerStore) remove(id string) {
+	if e := h.ents[id]; e != nil {
+		h.used -= e.disk()
+		delete(h.ents, id)
+		_ = os.Remove(h.file(id))
+	}
+}
+
+// Has reports whether id's start and end are stored for this size and time.
+func (h *headerStore) Has(id string, size int64, mod time.Time) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.entry(id, size, mod) != nil
+}
+
+// Forget drops id's entry.
+func (h *headerStore) Forget(id string) {
+	h.mu.Lock()
+	h.remove(id)
+	h.mu.Unlock()
+}
+
+// Get copies [off, off+len(p)) of the file into p if the store holds all of it
+// (a read reaching the end of the file comes back short).
+func (h *headerStore) Get(id string, size int64, mod time.Time, off int64, p []byte) (int, bool) {
+	h.mu.Lock()
+	e := h.entry(id, size, mod)
+	if e == nil {
+		h.mu.Unlock()
+		return 0, false
+	}
+	end := min(off+int64(len(p)), size)
+	var at int64
+	switch {
+	case off >= size:
+		h.mu.Unlock()
+		return 0, true
+	case end <= e.head:
+		at = hdrMeta + off
+	case off >= size-e.tail:
+		at = hdrMeta + e.head + off - (size - e.tail)
+	default:
+		h.mu.Unlock()
+		return 0, false
+	}
+	now := time.Now()
+	e.used = now
+	touch := now.Sub(e.touched) > time.Hour
+	if touch {
+		e.touched = now
+	}
+	h.mu.Unlock()
+	f, err := os.Open(h.file(id))
+	if err != nil {
+		return 0, false
+	}
+	defer f.Close()
+	n, err := f.ReadAt(p[:end-off], at)
+	if err != nil && n != int(end-off) {
+		return 0, false
+	}
+	if touch {
+		_ = os.Chtimes(h.file(id), now, now)
+	}
+	return n, true
+}
+
+// Fill fetches and stores the start and end of o (pCloud ID id). Concurrent
+// fills of one file share the first's result.
+func (h *headerStore) Fill(ctx context.Context, o fs.Object, id string, size int64, mod time.Time) error {
+	for {
+		h.mu.Lock()
+		if h.entry(id, size, mod) != nil {
+			h.mu.Unlock()
+			return nil
+		}
+		ch, busy := h.inflight[id]
+		if !busy {
+			ch = make(chan struct{})
+			h.inflight[id] = ch
+			h.mu.Unlock()
+			break
+		}
+		h.mu.Unlock()
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	defer func() {
+		h.mu.Lock()
+		close(h.inflight[id])
+		delete(h.inflight, id)
+		h.mu.Unlock()
+	}()
+	head, tail := int64(hdrHead), int64(hdrTail)
+	rs := [][2]int64{{0, head}, {size - tail, tail}}
+	if size <= hdrWhole { // small file: all of it in one request, as the start
+		head, tail, rs = size, 0, [][2]int64{{0, size}}
+	}
+	got, err := h.fetch(ctx, o, id, rs)
+	if err != nil {
+		return err
+	}
+	for i, r := range rs {
+		if int64(len(got[i])) != r[1] {
+			return fmt.Errorf("headers: %s: got %d bytes of range %d, want %d", id, len(got[i]), i, r[1])
+		}
+	}
+	b := make([]byte, hdrMeta, hdrMeta+head+tail)
+	copy(b, hdrMagic)
+	le := binary.LittleEndian
+	le.PutUint64(b[8:], uint64(size))
+	le.PutUint64(b[16:], uint64(mod.Unix()))
+	le.PutUint64(b[24:], uint64(head))
+	le.PutUint64(b[32:], uint64(tail))
+	for _, g := range got {
+		b = append(b, g...)
+	}
+	tmp := h.file(id) + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, h.file(id)); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	now := time.Now()
+	h.mu.Lock()
+	h.remove(id)
+	e := &hdrEntry{size: size, mod: mod.Unix(), head: head, tail: tail, used: now, touched: now}
+	h.ents[id] = e
+	h.used += e.disk()
+	h.evict()
+	h.mu.Unlock()
+	return nil
+}
+
+// evict removes least recently used entries until the store fits its budget,
+// a twentieth of it at a time. Called with mu held.
+func (h *headerStore) evict() {
+	if h.used <= h.budget {
+		return
+	}
+	ids := make([]string, 0, len(h.ents))
+	for id := range h.ents {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool { return h.ents[ids[i]].used.Before(h.ents[ids[j]].used) })
+	target := h.budget - h.budget/20
+	for _, id := range ids {
+		if h.used <= target {
+			break
+		}
+		h.remove(id)
+	}
+}
+
+// pcloudObject is the file's listed object and pCloud ID, if its listing still
+// describes what the drive has (not changed through the drive since).
+func pcloudObject(ctx context.Context, file *vfs.File) (fs.Object, string, bool) {
+	o, ok := file.DirEntry().(fs.Object)
+	if !ok {
+		return nil, "", false
+	}
+	ider, ok := o.(fs.IDer)
+	if !ok || ider.ID() == "" {
+		return nil, "", false
+	}
+	if o.Size() != file.Size() || o.ModTime(ctx).Unix() != file.ModTime().Unix() {
+		return o, ider.ID(), false
+	}
+	return o, ider.ID(), true
+}
+
+// serve answers a read of file from the store, fetching the file's start and end
+// first if the read lies in them. false: the VFS answers it.
+func (h *headerStore) serve(ctx context.Context, file *vfs.File, p []byte, off int64) (int, bool) {
+	if h == nil || !headerType(file.Name()) {
+		return 0, false
+	}
+	o, id, ok := pcloudObject(ctx, file)
+	if !ok {
+		if id != "" {
+			h.Forget(id) // changed through the drive: the stored start may be old
+		}
+		return 0, false
+	}
+	size, mod := o.Size(), o.ModTime(ctx)
+	if n, ok := h.Get(id, size, mod, off, p); ok {
+		return n, true
+	}
+	end := min(off+int64(len(p)), size)
+	if !(end <= min(int64(hdrHead), size) || off >= size-hdrTail) {
+		return 0, false
+	}
+	fctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	if err := h.Fill(fctx, o, id, size, mod); err != nil {
+		fs.Debugf(file.Path(), "headers: %v", err)
+		return 0, false
+	}
+	return h.Get(id, size, mod, off, p)
+}

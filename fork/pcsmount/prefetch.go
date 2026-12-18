@@ -7,12 +7,14 @@ import (
 	"io"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/rclone/rclone/fs"
+	"github.com/rclone/rclone/fs/config"
 	"github.com/rclone/rclone/vfs"
 	"github.com/spf13/cobra"
 )
@@ -56,7 +58,8 @@ func init() {
 // prefetcher is off.
 type prefetcher struct {
 	vfs    *vfs.VFS
-	max    int // files per folder
+	hs     *headerStore // fork P-15: fill the header store instead of reading through the VFS
+	max    int          // files per folder
 	ctx    context.Context
 	cancel context.CancelFunc
 	wake   chan struct{}
@@ -170,6 +173,20 @@ func (p *prefetcher) work() {
 // fetch reads the start and end of one file through the VFS, which keeps
 // what it reads in the cache. Errors only cost the prefetch.
 func (p *prefetcher) fetch(name string) {
+	if p.hs != nil { // fork P-15: only the start and end, into the header store
+		if node, err := p.vfs.Stat(name); err == nil {
+			if file, ok := node.(*vfs.File); ok && headerType(name) {
+				if o, id, ok := pcloudObject(p.ctx, file); ok {
+					if err := p.hs.Fill(p.ctx, o, id, o.Size(), o.ModTime(p.ctx)); err != nil {
+						fs.Debugf(name, "prefetch: %v", err)
+						return
+					}
+					p.fetched.Add(1)
+					return
+				}
+			}
+		}
+	}
 	h, err := p.vfs.OpenFile(name, os.O_RDONLY, 0)
 	if err != nil {
 		fs.Debugf(name, "prefetch: open: %v", err)
@@ -206,4 +223,31 @@ func addPrefetchFlags(cmd *cobra.Command) {
 		"Stratus: when a folder is listed, read the start and end of up to this many photos and videos in it (0 = off)")
 	cmd.Flags().IntVar(&prefetchWorkers, "prefetch-workers", 4,
 		"Stratus: files prefetched at the same time")
+	cmd.Flags().StringVar(&headerDir, "header-cache-dir", "",
+		"Stratus: folder of the header store (default: pcsheaders under --cache-dir)")
+	cmd.Flags().Var(&headerMax, "header-cache-max-size",
+		"Stratus: keep the start and end of photos and videos (what Explorer reads for details) up to this size (0 = off)")
+}
+
+var (
+	headerDir string
+	headerMax fs.SizeSuffix
+)
+
+// newHeaderStore opens the header store when --header-cache-max-size is set; a
+// store that cannot open leaves the drive working without it.
+func newHeaderStore(v *vfs.VFS) *headerStore {
+	if headerMax <= 0 {
+		return nil
+	}
+	dir := headerDir
+	if dir == "" {
+		dir = filepath.Join(config.GetCacheDir(), "pcsheaders", v.Fs().Name())
+	}
+	hs, err := openHeaders(dir, int64(headerMax), rangeFetcher(v.Fs()))
+	if err != nil {
+		fs.Logf(nil, "header store unavailable: %v", err)
+		return nil
+	}
+	return hs
 }

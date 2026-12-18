@@ -102,6 +102,12 @@ try it on a small or test folder first.
   up to date from pCloud's change feed: a file moved on another device leaves its old folder
   and appears in the new one within seconds. Once a day it is compared with a fresh listing.
   Signing out deletes it.
+- **Photo details stay on this PC (ADR-0023).** The Network Drive keeps the start and end of
+  each photo and video it has shown (what Explorer reads for "Date taken", dimensions and
+  small thumbnails) in a store of its own (4 GB, about 32,000 photos), downloading only
+  those parts. A photo folder opened before shows its details at once after a restart
+  (118 photos: 0.5 s, was up to 5 s); a first visit downloads about 128 KB per photo
+  instead of about 1 MB (60 camera photos: 26 s, was 39 s).
 - Fix: the cache section's Save, Choose… and Reset to default buttons did nothing.
 - Docs: the first live run of the change-feed checks passed on v0.2.0 (an idle hour with
   no runs; a file deleted in pCloud reached the PC within seconds).

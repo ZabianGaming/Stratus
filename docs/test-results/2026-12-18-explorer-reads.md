@@ -49,3 +49,24 @@ DEBUG`) and read through the shell what Explorer shows: the Details columns ("Da
 - Header entries are written as soon as they are fetched, so a stop loses none.
 - A revisit's remaining cost on cached data is the mount's per-call overhead (0.6–0.8 s
   for 118 photos), not pCloud.
+
+## Header store measured (fork P-15, sandbox)
+Sandbox `/pCloud Sync Test/large60`: 60 copies of the 5.6 MB JPEG; "Date taken" for all,
+each run from an empty cache, the drive stopped 1 s after each pass.
+
+| Setup | First visit | Revisit after a restart |
+|---|---|---|
+| Before (VFS cache only) | 38.5 s | (4.9 s on the 118-photo folder: re-downloads after a stop) |
+| Header store | 31.6 s | |
+| Header store + prefetch, 4 at a time | 27.8 s | |
+| Header store + prefetch, 8 at a time | 25.8 s | **0.3 s** |
+
+- About 3 requests per photo (a download link, then the start and the end at the same
+  time); runs reached about 7 requests/s, pCloud's rate for this PC (about 9/s measured
+  before). pCloud's file servers ignore a second range in one request (asked for
+  `bytes=0-65535,-65536`, got only the first 64 KB), so 3 per photo is the floor: a
+  first visit is bounded at about 3 photos/s; the background fill (Task 9) removes it.
+- Files up to 1 MB are kept whole with one request (the 118-photo folder of 660 KB
+  photos: 76 s with two ranges each, one after the other, before this rule).
+- A revisit no longer depends on how the drive was stopped: entries are written when
+  fetched.

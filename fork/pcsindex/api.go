@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rclone/rclone/fs/config/configmap"
@@ -194,24 +195,34 @@ func (a *restAPI) ReadRanges(ctx context.Context, id string, rs [][2]int64) ([][
 	}
 	u := a.scheme + "://" + link.Hosts[0] + link.Path
 	out := make([][]byte, len(rs))
-	for i, r := range rs {
-		req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
-		if err != nil {
-			return nil, err
-		}
-		req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", r[0], r[0]+r[1]-1))
-		resp, err := a.dl.Do(req)
-		if err != nil {
-			return nil, err
-		}
-		b, err := readRange(resp, r)
-		resp.Body.Close()
-		if err != nil {
-			return nil, err
-		}
-		out[i] = b
+	errs := make([]error, len(rs))
+	var wg sync.WaitGroup
+	for i, r := range rs { // the ranges at once: each is a round trip to pCloud
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			out[i], errs[i] = a.getRange(ctx, u, r)
+		}()
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
 	}
 	return out, nil
+}
+
+func (a *restAPI) getRange(ctx context.Context, u string, r [2]int64) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", r[0], r[0]+r[1]-1))
+	resp, err := a.dl.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	return readRange(resp, r)
 }
 
 func readRange(resp *http.Response, r [2]int64) ([]byte, error) {

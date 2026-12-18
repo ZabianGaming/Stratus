@@ -3,6 +3,7 @@
 package pcsmount
 
 import (
+	"context"
 	"io"
 	"os"
 	"path"
@@ -31,7 +32,8 @@ type FS struct {
 	mu        sync.Mutex // to protect the below
 	handles   []vfs.Handle
 	destroyed atomic.Int32
-	prefetch  *prefetcher // fork P-13: nil = off
+	prefetch  *prefetcher  // fork P-13: nil = off
+	headers   *headerStore // fork P-15: nil = off
 }
 
 // NewFS makes a new FS
@@ -43,7 +45,11 @@ func NewFS(VFS *vfs.VFS, opt *mountlib.Options) *FS {
 		ready: make(chan (struct{})),
 	}
 	fastFingerprints(VFS)                                            // fork P-13
+	fsys.headers = newHeaderStore(VFS)                               // fork P-15
 	fsys.prefetch = newPrefetcher(VFS, prefetchMax, prefetchWorkers) // fork P-13
+	if fsys.prefetch != nil {
+		fsys.prefetch.hs = fsys.headers
+	}
 	return fsys
 }
 
@@ -375,6 +381,11 @@ func (fsys *FS) Read(path string, buff []byte, ofst int64, fh uint64) (n int) {
 	handle, errc := fsys.getHandle(fh)
 	if errc != 0 {
 		return errc
+	}
+	if file, ok := handle.Node().(*vfs.File); ok && fsys.headers != nil { // fork P-15
+		if n, ok := fsys.headers.serve(context.Background(), file, buff, ofst); ok {
+			return n
+		}
 	}
 	n, err := handle.ReadAt(buff, ofst)
 	if err == io.EOF {

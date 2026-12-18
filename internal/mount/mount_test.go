@@ -96,6 +96,21 @@ func TestMountArgsIndex(t *testing.T) {
 	}
 }
 
+// The header store (fork P-15) is passed only when both its folder and size are set.
+func TestMountArgsHeaderStore(t *testing.T) {
+	w := &Worker{Mount: Mount{Name: "pcloud", Remote: "pcs:", Letter: "P"}, Bin: "pcs-rclone.exe",
+		Config: `C:\x\rclone.conf`, CacheDir: `C:\x\vfs\pcloud`, LogDir: `C:\x\logs`,
+		HeaderCacheDir: `C:\x\vfs\pcloud-headers`, HeaderCacheMax: "4096M"}
+	line := strings.Join(w.Command(context.Background()).Args, " ")
+	if !strings.Contains(line, `--header-cache-dir C:\x\vfs\pcloud-headers --header-cache-max-size 4096M`) {
+		t.Fatalf("header store not passed: %s", line)
+	}
+	w.HeaderCacheMax = ""
+	if line := strings.Join(w.Command(context.Background()).Args, " "); strings.Contains(line, "header-cache") {
+		t.Fatalf("header store passed while off: %s", line)
+	}
+}
+
 func TestIndexRemoteQuotes(t *testing.T) {
 	got := IndexRemote("pcs:", `C:\Users\O'Neil\Stratus home\index\pcloud.db`)
 	want := `:pcsindex,remote='pcs:',index_path='C:\Users\O''Neil\Stratus home\index\pcloud.db':`
@@ -189,6 +204,7 @@ func testMountServesAndWritesThrough(t *testing.T, rel string, fork bool) {
 		// The pcsindex connection string (P-14) must parse in a real process; over
 		// a non-pCloud remote it serves the remote itself.
 		w.IndexPath = filepath.Join(dir, "index dir", "fx.db")
+		w.HeaderCacheDir, w.HeaderCacheMax = filepath.Join(dir, "header store"), "10M" // P-15 flags parse
 		os.WriteFile(filepath.Join(remote, "photo.jpg"), []byte("jpeg bytes"), 0o600)
 	}
 	ctx, cancel := context.WithCancel(context.Background())

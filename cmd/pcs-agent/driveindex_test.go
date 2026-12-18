@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -20,6 +21,22 @@ func TestDriveIndexPathOnlyForNetworkDriveOnEngine(t *testing.T) {
 	}
 	if p := driveIndexPath(cfg, cfg.Engine, "other"); p != "" {
 		t.Fatalf("another drive: %q", p)
+	}
+}
+
+// The header store (fork P-15) is the network drive's on the engine only, in a
+// folder beside the drive's cache.
+func TestDriveHeaderStoreOnlyForNetworkDriveOnEngine(t *testing.T) {
+	cfg := settings{Rclone: `C:\a\rclone.exe`, Engine: `C:\a\pcs-rclone.exe`}
+	dir, max := driveHeaderStore(cfg, cfg.Engine, netDriveName, `D:\cache\pcloud`)
+	if dir != `D:\cache\pcloud-headers` || max != fmt.Sprintf("%dM", driveHeaderMB) {
+		t.Fatalf("engine: %q %q", dir, max)
+	}
+	if dir, max := driveHeaderStore(cfg, cfg.Rclone, netDriveName, `D:\cache\pcloud`); dir != "" || max != "" {
+		t.Fatalf("official rclone: %q %q", dir, max)
+	}
+	if dir, _ := driveHeaderStore(cfg, cfg.Engine, "other", `D:\cache\other`); dir != "" {
+		t.Fatalf("another drive: %q", dir)
 	}
 }
 

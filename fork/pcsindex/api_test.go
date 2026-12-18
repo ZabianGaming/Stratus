@@ -120,6 +120,7 @@ func TestReadRangesUsesOneLink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	slices.Sort(gets)
 	if links != 1 || len(gets) != 2 || gets[0] != "bytes=0-65535" || gets[1] != "bytes=234464-299999" {
 		t.Fatalf("links %d, ranges %v", links, gets)
 	}

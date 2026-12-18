@@ -198,6 +198,20 @@ func driveIndexPath(cfg settings, bin, name string) string {
 
 func indexDir() string { return filepath.Join(home(), "index") }
 
+// driveHeaderMB is the header store's size (fork P-15): about 128 KB per photo,
+// so 4 GB holds the details of about 32,000 photos, newest used first.
+const driveHeaderMB = 4096
+
+// driveHeaderStore is the header store's folder (beside the drive's cache
+// folder cacheDir) and size for a drive running on bin: only the network drive
+// on the fork's engine has one.
+func driveHeaderStore(cfg settings, bin, name, cacheDir string) (dir, max string) {
+	if name != netDriveName || cfg.Engine == "" || bin != cfg.Engine {
+		return "", ""
+	}
+	return filepath.Join(filepath.Dir(cacheDir), name+"-headers"), fmt.Sprintf("%dM", driveHeaderMB)
+}
+
 // forgetIndex deletes the saved index (the names of the signed-out account's
 // files). A drive still holding it leaves a marker: clearStaleIndex deletes it
 // at the next start, before any drive mounts.
@@ -250,6 +264,7 @@ func (rr *rootRunner) startMounts(ctx context.Context, cfg settings, conf, exe s
 			VolumeSerial: driveVolumeSerial(home(), m.Name), Prefetch: drivePrefetch(cfg, bin),
 			IndexPath:    driveIndexPath(cfg, bin, m.Name),
 			MinFreeSpace: fmt.Sprintf("%dM", cfg.minFree()>>20)}
+		w.HeaderCacheDir, w.HeaderCacheMax = driveHeaderStore(cfg, bin, m.Name, dir)
 		rr.mu.Lock()
 		rr.mounts[m.Name] = w
 		delete(rr.mHeld, m.Name)
