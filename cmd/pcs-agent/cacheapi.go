@@ -36,7 +36,7 @@ func netDriveOn(cfg settings) bool {
 // cacheProblems lists what is wrong with cfg's cache settings.
 func cacheProblems(cfg settings) []string {
 	var out []string
-	for _, mb := range []*int{cfg.Cache.NetDriveMaxMB, cfg.Cache.CloudFilesMaxMB} {
+	for _, mb := range []*int{cfg.Cache.NetDriveMaxMB, cfg.Cache.CloudFilesMaxMB, cfg.Cache.NetDriveHeaderMB} {
 		if mb != nil && *mb < minCacheMB {
 			out = append(out, fmt.Sprintf("the cache size must be at least %d MB", minCacheMB))
 			break
@@ -74,6 +74,18 @@ func (a *cacheAPI) status(ctx context.Context) (any, error) {
 		used = int64(b)
 	}
 	nd["used"] = used
+	headers := map[string]any{"limit": int64(cfg.headerLimitMB()) << 20, "fill": cfg.headerFill()}
+	if w := a.nd.rr.mountWorker(netDriveName); w != nil {
+		cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		if hs, err := w.HeaderStats(cctx); err == nil {
+			for k, v := range hs {
+				headers[k] = v
+			}
+			headers["limit"] = int64(cfg.headerLimitMB()) << 20
+		}
+		cancel()
+	}
+	nd["headers"] = headers
 	if cfg.Cache.NetDriveDir != "" {
 		if w, err := validateCacheDir(cfg.Cache.NetDriveDir, cfg, cfg.netDriveLimit(), false); err == nil && w != "" {
 			nd["warning"] = w
@@ -91,6 +103,8 @@ func (a *cacheAPI) save(raw json.RawMessage) (any, error) {
 		NetDriveMaxMB   *int    `json:"netdrive_max_mb"`
 		NetDriveDir     *string `json:"netdrive_dir"`
 		CloudFilesMaxMB *int    `json:"cloudfiles_max_mb"`
+		HeaderMB        *int    `json:"netdrive_header_mb"`
+		HeaderFill      *bool   `json:"netdrive_header_fill"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -111,6 +125,14 @@ func (a *cacheAPI) save(raw json.RawMessage) (any, error) {
 		v := *req.CloudFilesMaxMB
 		next.CloudFilesMaxMB = &v
 	}
+	if req.HeaderMB != nil {
+		v := *req.HeaderMB
+		next.NetDriveHeaderMB = &v
+	}
+	if req.HeaderFill != nil {
+		v := *req.HeaderFill
+		next.NetDriveHeaderFill = &v
+	}
 	check := cfg
 	check.Cache = next
 	if p := cacheProblems(check); len(p) > 0 {
@@ -118,7 +140,8 @@ func (a *cacheAPI) save(raw json.RawMessage) (any, error) {
 	}
 	oldDir := netDriveCacheDir(cfg, netDriveName)
 	dirChanged := !strings.EqualFold(netDriveCacheDir(check, netDriveName), oldDir)
-	netChanged := check.netDriveLimit() != cfg.netDriveLimit() || dirChanged
+	netChanged := check.netDriveLimit() != cfg.netDriveLimit() || dirChanged ||
+		check.headerLimitMB() != cfg.headerLimitMB() || check.headerFill() != cfg.headerFill()
 	if dirChanged {
 		if _, running, _ := a.nd.uploadsPending(cfg); !running && cacheHasUnuploaded(oldDir) {
 			return nil, errors.New(unuploadedMessage)

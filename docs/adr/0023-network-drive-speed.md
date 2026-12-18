@@ -93,6 +93,14 @@ previews loaded slowly; pCloud Drive has neither problem. Evidence, all read-onl
    was files downloaded again after a stop: the VFS cache records a file's ranges only when
    its handle closes, 5 s after use; with the records written, a revisit of 118 cached
    photos takes 0.77 s.
+   *Built 2026-12-18 (P-15, P-16):* entries are written when fetched (a stop loses none:
+   revisit 0.3–0.5 s whatever the stop); head and tail are fetched at the same time, files up
+   to 1 MB whole; pCloud's file servers ignore a second range in one request, so a first
+   visit stays bounded at about 3 photos/s (60 camera photos 38.5 s → 25.8 s with prefetch).
+   The background fill (on by default, 2 requests/s, only after 2 minutes without reads,
+   newest first, stops when the 4 GB store is full) made a never-opened folder of 60 photos
+   show its dates in 0.76 s on the sandbox. The owner's library (about 60,000 images) needs
+   about 7.5 GB and about 2 days of idle time; the size is a setting.
 
 The fork keeps its rule of adding packages only: no tracked rclone file is edited; the
 copied `cmount` is re-copied and re-patched on each rclone re-pin.

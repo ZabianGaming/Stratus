@@ -32,8 +32,10 @@ type FS struct {
 	mu        sync.Mutex // to protect the below
 	handles   []vfs.Handle
 	destroyed atomic.Int32
-	prefetch  *prefetcher  // fork P-13: nil = off
-	headers   *headerStore // fork P-15: nil = off
+	prefetch  *prefetcher        // fork P-13: nil = off
+	headers   *headerStore       // fork P-15: nil = off
+	lastRead  atomic.Int64       // fork P-16: unix ns of the last read by a program
+	fillStop  context.CancelFunc // fork P-16
 }
 
 // NewFS makes a new FS
@@ -50,6 +52,7 @@ func NewFS(VFS *vfs.VFS, opt *mountlib.Options) *FS {
 	if fsys.prefetch != nil {
 		fsys.prefetch.hs = fsys.headers
 	}
+	fsys.startFill() // fork P-16
 	return fsys
 }
 
@@ -183,6 +186,9 @@ func (fsys *FS) Destroy() {
 	defer log.Trace(fsys.f, "")("")
 	fsys.destroyed.Store(1)
 	fsys.prefetch.stop() // fork P-13
+	if fsys.fillStop != nil {
+		fsys.fillStop() // fork P-16
+	}
 }
 
 // Getattr reads the attributes for path
@@ -382,6 +388,7 @@ func (fsys *FS) Read(path string, buff []byte, ofst int64, fh uint64) (n int) {
 	if errc != 0 {
 		return errc
 	}
+	fsys.lastRead.Store(time.Now().UnixNano())                            // fork P-16: the fill waits while programs read
 	if file, ok := handle.Node().(*vfs.File); ok && fsys.headers != nil { // fork P-15
 		if n, ok := fsys.headers.serve(context.Background(), file, buff, ofst); ok {
 			return n

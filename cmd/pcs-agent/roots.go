@@ -203,13 +203,13 @@ func indexDir() string { return filepath.Join(home(), "index") }
 const driveHeaderMB = 4096
 
 // driveHeaderStore is the header store's folder (beside the drive's cache
-// folder cacheDir) and size for a drive running on bin: only the network drive
-// on the fork's engine has one.
-func driveHeaderStore(cfg settings, bin, name, cacheDir string) (dir, max string) {
+// folder cacheDir), size and background fill (fork P-15, P-16) for a drive
+// running on bin: only the network drive on the fork's engine has one.
+func driveHeaderStore(cfg settings, bin, name, cacheDir string) (dir, max string, fill bool) {
 	if name != netDriveName || cfg.Engine == "" || bin != cfg.Engine {
-		return "", ""
+		return "", "", false
 	}
-	return filepath.Join(filepath.Dir(cacheDir), name+"-headers"), fmt.Sprintf("%dM", driveHeaderMB)
+	return filepath.Join(filepath.Dir(cacheDir), name+"-headers"), fmt.Sprintf("%dM", cfg.headerLimitMB()), cfg.headerFill()
 }
 
 // forgetIndex deletes the saved index (the names of the signed-out account's
@@ -264,7 +264,7 @@ func (rr *rootRunner) startMounts(ctx context.Context, cfg settings, conf, exe s
 			VolumeSerial: driveVolumeSerial(home(), m.Name), Prefetch: drivePrefetch(cfg, bin),
 			IndexPath:    driveIndexPath(cfg, bin, m.Name),
 			MinFreeSpace: fmt.Sprintf("%dM", cfg.minFree()>>20)}
-		w.HeaderCacheDir, w.HeaderCacheMax = driveHeaderStore(cfg, bin, m.Name, dir)
+		w.HeaderCacheDir, w.HeaderCacheMax, w.HeaderFill = driveHeaderStore(cfg, bin, m.Name, dir)
 		rr.mu.Lock()
 		rr.mounts[m.Name] = w
 		delete(rr.mHeld, m.Name)

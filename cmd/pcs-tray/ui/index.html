@@ -877,6 +877,19 @@ function wireSize(id, key, restarts) {
     saveCache({ [key]: mb });
   };
 }
+// Photo details (ADR-0023, fork P-15/P-16): the start and end of photos and
+// videos kept apart from the cache, filled for the whole library while idle.
+const hdrPaused = { busy: "paused while the drive is in use", full: "the space for photo details is full", "rate-limited": "paused for an hour: pCloud asked Stratus to slow down", error: "retrying" };
+function headerBlock(hd) {
+  let state = "Off: details download when you open a folder.";
+  if (hd.fill && !hd.on) state = "Starts when the network drive is on.";
+  if (hd.on) state = hd.total ? `${Number(hd.stored || 0).toLocaleString()} of ${Number(hd.total).toLocaleString()} photos and videos ready` + (hdrPaused[hd.paused] ? ` (${hdrPaused[hd.paused]})` : "") : "Waiting for the list of your files…";
+  return `<h4>Photo details</h4>
+      <div class="cacherow"><label for="hdFill">Download in the background</label><input type="checkbox" id="hdFill"${hd.fill ? " checked" : ""}></div>
+      <p class="help">Keeps the start and end of every photo and video (about 128 KB each), downloaded while you are not using the drive, so Explorer shows dates and small previews at once, also in folders you have never opened. It is kept apart from the cache above.</p>
+      ${sizeRow("hdSize", hd.limit || 4096 * MB)}
+      <div class="drive"><div class="top"><span>${fmtBytes(hd.used || 0)} used of ${fmtBytes(hd.limit || 4096 * MB)}</span><span class="muted">${esc(state)}</span></div>${meter(hd.used || 0, hd.limit || 4096 * MB)}</div>`;
+}
 const qbtn = (helpId, label) => `<button class="qbtn" type="button" data-help="${helpId}" aria-label="${esc(label)}" aria-expanded="false">?</button>`;
 function renderCache() {
   const box = $("cacheBox");
@@ -900,7 +913,8 @@ function renderCache() {
       ${nd.warning ? `<p class="warn">${esc(nd.warning)}</p>` : ""}
       ${nd.pending_change ? `<p class="muted">Waiting for files on the network drive to finish uploading, then the change applies.</p>` : ""}
       <div class="drive"><div class="top"><span>${fmtBytes(nd.used)} used of ${fmtBytes(nd.limit)}</span></div>${meter(nd.used, nd.limit)}</div>
-      <div class="actions"><button class="btn" id="ndClear">Clear cache</button></div>`;
+      <div class="actions"><button class="btn" id="ndClear">Clear cache</button></div>
+      ${headerBlock(nd.headers || {})}`;
   const cfDetail = `${sizeRow("cfSize", cf.limit)}
       <div class="drive"><div class="top"><span>${fmtBytes(last.downloaded || 0)} downloaded of ${fmtBytes(cf.limit)}</span>
         <span class="muted">${fmtBytes(last.pinned || 0)} always kept</span></div>${meter(last.downloaded || 0, cf.limit)}</div>
@@ -910,6 +924,12 @@ function renderCache() {
   box.innerHTML = expBox("settings:cache", ndHead, ndDetail) + expBox("settings:cloudfiles", cfHead, cfDetail);
   wireSize("ndSize", "netdrive_max_mb", nd.enabled);
   wireSize("cfSize", "cloudfiles_max_mb", false);
+  wireSize("hdSize", "netdrive_header_mb", nd.enabled);
+  $("hdFill").onchange = async e => {
+    const on = e.target.checked;
+    if (nd.enabled && !(await confirmBox(on ? "Download photo details in the background?" : "Stop downloading photo details?", "The network drive restarts briefly. Close files open on P: first.", on ? "Turn on" : "Turn off"))) { e.target.checked = !on; return; }
+    saveCache({ netdrive_header_fill: on });
+  };
   $("ndChoose").disabled = typeof window.pcsPickFolder !== "function";
   $("ndChoose").onclick = async () => {
     let p; try { p = await window.pcsPickFolder(nd.dir || ""); } catch (e) { return toast(String(e.message || e)); }

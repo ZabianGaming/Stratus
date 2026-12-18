@@ -28,14 +28,19 @@ func TestDriveIndexPathOnlyForNetworkDriveOnEngine(t *testing.T) {
 // folder beside the drive's cache.
 func TestDriveHeaderStoreOnlyForNetworkDriveOnEngine(t *testing.T) {
 	cfg := settings{Rclone: `C:\a\rclone.exe`, Engine: `C:\a\pcs-rclone.exe`}
-	dir, max := driveHeaderStore(cfg, cfg.Engine, netDriveName, `D:\cache\pcloud`)
-	if dir != `D:\cache\pcloud-headers` || max != fmt.Sprintf("%dM", driveHeaderMB) {
-		t.Fatalf("engine: %q %q", dir, max)
+	dir, max, fill := driveHeaderStore(cfg, cfg.Engine, netDriveName, `D:\cache\pcloud`)
+	if dir != `D:\cache\pcloud-headers` || max != fmt.Sprintf("%dM", driveHeaderMB) || !fill {
+		t.Fatalf("engine: %q %q %v", dir, max, fill)
 	}
-	if dir, max := driveHeaderStore(cfg, cfg.Rclone, netDriveName, `D:\cache\pcloud`); dir != "" || max != "" {
+	off := false
+	cfg.Cache.NetDriveHeaderFill = &off
+	if _, _, fill := driveHeaderStore(cfg, cfg.Engine, netDriveName, `D:\cache\pcloud`); fill {
+		t.Fatal("fill on although turned off")
+	}
+	if dir, max, _ := driveHeaderStore(cfg, cfg.Rclone, netDriveName, `D:\cache\pcloud`); dir != "" || max != "" {
 		t.Fatalf("official rclone: %q %q", dir, max)
 	}
-	if dir, _ := driveHeaderStore(cfg, cfg.Engine, "other", `D:\cache\other`); dir != "" {
+	if dir, _, _ := driveHeaderStore(cfg, cfg.Engine, "other", `D:\cache\other`); dir != "" {
 		t.Fatalf("another drive: %q", dir)
 	}
 }

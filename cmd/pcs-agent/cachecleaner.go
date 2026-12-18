@@ -20,6 +20,23 @@ type cacheSettings struct {
 	NetDriveMaxMB   *int   `json:"netdrive_max_mb,omitempty"`
 	NetDriveDir     string `json:"netdrive_dir,omitempty"` // "" = <home>\vfs\<drive name>
 	CloudFilesMaxMB *int   `json:"cloudfiles_max_mb,omitempty"`
+	// The Network Drive's header store (fork P-15) and its background fill
+	// (fork P-16, ADR-0023).
+	NetDriveHeaderMB   *int  `json:"netdrive_header_mb,omitempty"`
+	NetDriveHeaderFill *bool `json:"netdrive_header_fill,omitempty"`
+}
+
+// headerLimitMB is the header store's size in MB (default driveHeaderMB).
+func (s settings) headerLimitMB() int {
+	if s.Cache.NetDriveHeaderMB != nil {
+		return *s.Cache.NetDriveHeaderMB
+	}
+	return driveHeaderMB
+}
+
+// headerFill reports whether the background fill runs (default on).
+func (s settings) headerFill() bool {
+	return s.Cache.NetDriveHeaderFill == nil || *s.Cache.NetDriveHeaderFill
 }
 
 const (

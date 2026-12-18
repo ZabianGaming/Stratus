@@ -108,6 +108,13 @@ try it on a small or test folder first.
   those parts. A photo folder opened before shows its details at once after a restart
   (118 photos: 0.5 s, was up to 5 s); a first visit downloads about 128 KB per photo
   instead of about 1 MB (60 camera photos: 26 s, was 39 s).
+- **Photo details for the whole library, in the background (ADR-0023).** While you are not
+  using the Network Drive, Stratus downloads the start and end of every photo and video in
+  your pCloud, newest first and gently (at most 2 requests a second; it pauses while the
+  drive is in use and for an hour if pCloud asks it to slow down). Afterwards a folder you
+  have never opened shows its dates at once (60 photos: under 1 s, was 39 s). Settings →
+  Cache → Photo details turns it off and sets its space (4 GB by default, about 32,000
+  photos; about 128 KB each).
 - Fix: the cache section's Save, Choose… and Reset to default buttons did nothing.
 - Docs: the first live run of the change-feed checks passed on v0.2.0 (an idle hour with
   no runs; a file deleted in pCloud reached the PC within seconds).

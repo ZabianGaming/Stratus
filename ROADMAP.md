@@ -149,10 +149,12 @@ was a checksum call per file, now gone (fork P-13, `--vfs-fast-fingerprint`), pl
 background prefetch of photo and video starts and ends: revisited folder details 28 s → 4 s,
 first visits 123 s → about 46 s (bounded by pCloud's download rate). Built 2026-12-18:
 the `pcsindex` saved index (fork P-14): listings from a local file kept current from
-pCloud's diff feed. Open: the sandbox live check (the sandbox folder is missing for the
-test account), the owner's check on the real library (build time, size, moves). Next
-(plan Tasks 7–9): measure what Explorer reads, a header store with range-only reads, and
-a background fill of photo headers for the whole library (about 60,000 images).
+pCloud's diff feed; sandbox live check passed (sandbox folder recreated). Open: the
+owner's check on the real library (build time, size, moves). Built
+2026-12-18 (plan Tasks 7–9): Explorer's reads measured; header store (fork P-15) and its
+background fill (P-16), with a Photo details setting. Open: the owner's run on the real
+library (fill progress over a few days, then never-opened folders), the header store's
+default size (4 GB holds about 32,000 of about 60,000 photos), the whole-branch review.
 
 ## Several full mirrors (ADR-0018)
 **Merged 2026-12-15.** Open: the owner's wizard check and a

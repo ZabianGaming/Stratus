@@ -225,6 +225,10 @@ func addPrefetchFlags(cmd *cobra.Command) {
 		"Stratus: files prefetched at the same time")
 	cmd.Flags().StringVar(&headerDir, "header-cache-dir", "",
 		"Stratus: folder of the header store (default: pcsheaders under --cache-dir)")
+	cmd.Flags().BoolVar(&fillOn, "header-fill", false,
+		"Stratus: with the saved index, store the start and end of every photo and video in the background while the drive is idle")
+	cmd.Flags().Float64Var(&fillRate, "header-fill-rate", 2,
+		"Stratus: requests per second the background fill makes at most")
 	cmd.Flags().Var(&headerMax, "header-cache-max-size",
 		"Stratus: keep the start and end of photos and videos (what Explorer reads for details) up to this size (0 = off)")
 }

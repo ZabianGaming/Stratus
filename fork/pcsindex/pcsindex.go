@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"sort"
 	"sync"
 	"time"
 
@@ -300,6 +301,53 @@ func (f *Fs) refresh(ctx context.Context, remotes ...string) {
 	if _, err := Refresh(ctx, f.src, f.st, ids); err != nil {
 		fs.Logf(f, "index: %v (the feed will catch up)", err)
 	}
+}
+
+// NewestFiles lists every indexed file whose name keep accepts, most recently
+// modified first (the drive's background header fill, fork P-16); nil until the
+// index is built.
+func (f *Fs) NewestFiles(keep func(name string) bool) []fs.Object {
+	if !f.ready() {
+		return nil
+	}
+	items := f.st.all()
+	byID := make(map[string]Item, len(items))
+	for _, it := range items {
+		byID[it.ID] = it
+	}
+	paths := map[string]string{f.st.Root(): ""}
+	var dirPath func(id string, depth int) (string, bool)
+	dirPath = func(id string, depth int) (string, bool) {
+		if p, ok := paths[id]; ok {
+			return p, true
+		}
+		it, ok := byID[id]
+		if !ok || depth > 4096 {
+			return "", false
+		}
+		pp, ok := dirPath(it.Parent, depth+1)
+		if !ok {
+			return "", false
+		}
+		p := path.Join(pp, it.Name)
+		paths[id] = p
+		return p, true
+	}
+	var out []*Object
+	for _, it := range items {
+		if it.Folder || !keep(it.Name) {
+			continue
+		}
+		if dir, ok := dirPath(it.Parent, 0); ok {
+			out = append(out, &Object{f: f, remote: path.Join(dir, it.Name), it: it})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].it.Modified.After(out[j].it.Modified) })
+	objs := make([]fs.Object, len(out))
+	for i, o := range out {
+		objs[i] = o
+	}
+	return objs
 }
 
 // Put uploads through the wrapped remote and indexes the result.

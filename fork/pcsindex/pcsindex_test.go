@@ -284,3 +284,27 @@ func TestOpeningFilesListsEachFolderOnce(t *testing.T) {
 		t.Fatalf("wrapped listings %d, lookups %d: want one listing of a/b", c.lists, c.objs)
 	}
 }
+
+// The background fill (fork P-16) takes the indexed files it keeps, newest first.
+func TestNewestFilesOrderAndFilter(t *testing.T) {
+	f, _, _ := indexed(t, true)
+	st := f.st
+	st.Put(Item{ID: "f60", Parent: "d3", Name: "new.jpg", Size: 5, Modified: t0.Add(time.Hour)})
+	st.Put(Item{ID: "f61", Parent: "d2", Name: "old.jpg", Size: 5, Modified: t0.Add(-time.Hour)})
+	got := f.NewestFiles(func(name string) bool { return strings.HasSuffix(name, ".jpg") })
+	var names []string
+	for _, o := range got {
+		names = append(names, o.Remote())
+		if o.(fs.IDer).ID() == "" {
+			t.Fatalf("%s without ID", o.Remote())
+		}
+	}
+	want := []string{"x/new.jpg", "a/b/c.jpg", "a/b/d.jpg", "a/b/old.jpg"}
+	if !slices.Equal(names[:1], want[:1]) || names[len(names)-1] != "a/b/old.jpg" || len(names) != 4 {
+		t.Fatalf("got %v, want newest first, only .jpg: %v", names, want)
+	}
+	g, _, _ := indexed(t, false)
+	if g.NewestFiles(func(string) bool { return true }) != nil {
+		t.Fatal("files before the index is built")
+	}
+}

@@ -70,3 +70,10 @@ each run from an empty cache, the drive stopped 1 s after each pass.
   photos: 76 s with two ranges each, one after the other, before this rule).
 - A revisit no longer depends on how the drive was stopped: entries are written when
   fetched.
+
+## Background fill measured (fork P-16, sandbox)
+The drive mounted over the saved index with `--header-fill` (2 requests/s), no folder
+opened: the fill stored 177 of the sandbox's 178 photos (84.9 MB) in 9 minutes (about 0.8
+requests/s in practice: each request takes about 0.4–1 s), then a folder never opened
+before showed all 60 dates in **0.76 s** (31.6 s with the header store alone, 38.5 s
+before). At that pace 60,000 photos take about 2 days of idle time.

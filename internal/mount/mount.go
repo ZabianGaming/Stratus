@@ -69,6 +69,9 @@ type Worker struct {
 	// and end of photos and videos (what Explorer reads for details) in a store of
 	// their own, fetching only those ranges (fork P-15). Only for pcs-rclone.
 	HeaderCacheDir, HeaderCacheMax string
+	// HeaderFill stores the start and end of every photo and video of the saved
+	// index in the background while the drive is idle (fork P-16).
+	HeaderFill bool
 
 	proc rcproc.Proc
 }
@@ -117,6 +120,9 @@ func (w *Worker) Command(ctx context.Context) *exec.Cmd {
 	}
 	if w.HeaderCacheMax != "" && w.HeaderCacheDir != "" {
 		args = append(args, "--header-cache-dir", w.HeaderCacheDir, "--header-cache-max-size", w.HeaderCacheMax)
+		if w.HeaderFill && w.IndexPath != "" {
+			args = append(args, "--header-fill")
+		}
 	}
 	return w.proc.Command(ctx, args...)
 }
@@ -138,6 +144,16 @@ func (w *Worker) CacheUsed(ctx context.Context) (int64, error) {
 		return 0, err
 	}
 	return out.DiskCache.BytesUsed, nil
+}
+
+// HeaderStats is the header store's state and its background fill's progress
+// (rc pcs/headers of the fork's mount: on, stored, total, used, paused).
+func (w *Worker) HeaderStats(ctx context.Context) (map[string]any, error) {
+	var out map[string]any
+	if err := w.proc.Call(ctx, "pcs/headers", nil, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // Pending is the number of files the drive still has to upload (written

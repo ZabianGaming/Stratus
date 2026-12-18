@@ -120,3 +120,36 @@ func TestSettingsCheckValidatesCache(t *testing.T) {
 		t.Fatalf("general %q", g)
 	}
 }
+
+// The header store's size and background fill (fork P-15, P-16) are cache
+// settings: 4 GB and on by default; changing them restarts the drive like its
+// cache size.
+func TestHeaderSettingsDefaultsSaveAndRestart(t *testing.T) {
+	cfg := settings{}
+	if cfg.headerLimitMB() != driveHeaderMB || !cfg.headerFill() {
+		t.Fatalf("defaults: %d MB, fill %v", cfg.headerLimitMB(), cfg.headerFill())
+	}
+	api, restarted, _ := cacheAPIRig(t, `{"remote":"pcs","engine":"none","pairs":[],"mounts":[{"name":"pcloud","remote":"pcs:","letter":"P"}]}`)
+	if _, err := api.save(json.RawMessage(`{"netdrive_header_mb":100}`)); err == nil {
+		t.Fatal("a 100 MB header store accepted")
+	}
+	if _, err := api.save(json.RawMessage(`{"netdrive_header_mb":8192,"netdrive_header_fill":false}`)); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(400 * time.Millisecond)
+	got := loadSettings()
+	if got.headerLimitMB() != 8192 || got.headerFill() {
+		t.Fatalf("saved %d MB, fill %v", got.headerLimitMB(), got.headerFill())
+	}
+	if restarted.Load() == 0 {
+		t.Fatal("the drive was not restarted to apply the header settings")
+	}
+	st, err := api.status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, _ := st.(map[string]any)["netdrive"].(map[string]any)["headers"].(map[string]any)
+	if h == nil || h["limit"] != int64(8192)<<20 || h["fill"] != false {
+		t.Fatalf("status headers %v", h)
+	}
+}

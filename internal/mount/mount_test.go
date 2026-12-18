@@ -105,6 +105,18 @@ func TestMountArgsHeaderStore(t *testing.T) {
 	if !strings.Contains(line, `--header-cache-dir C:\x\vfs\pcloud-headers --header-cache-max-size 4096M`) {
 		t.Fatalf("header store not passed: %s", line)
 	}
+	if strings.Contains(line, "--header-fill") {
+		t.Fatalf("fill without being asked: %s", line)
+	}
+	// The background fill (P-16) needs the saved index: it fills from its list.
+	w.HeaderFill = true
+	if line := strings.Join(w.Command(context.Background()).Args, " "); strings.Contains(line, "--header-fill") {
+		t.Fatalf("fill without the index: %s", line)
+	}
+	w.IndexPath = `C:\x\index\pcloud.db`
+	if line := strings.Join(w.Command(context.Background()).Args, " "); !strings.Contains(line, "--header-fill") {
+		t.Fatalf("fill not passed: %s", line)
+	}
 	w.HeaderCacheMax = ""
 	if line := strings.Join(w.Command(context.Background()).Args, " "); strings.Contains(line, "header-cache") {
 		t.Fatalf("header store passed while off: %s", line)
