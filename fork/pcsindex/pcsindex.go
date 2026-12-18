@@ -61,6 +61,77 @@ type Fs struct {
 	once   sync.Once
 	cancel context.CancelFunc
 	done   chan struct{}
+
+	objMu sync.Mutex
+	objs  map[string]*folderObjs // folder → the wrapped remote's objects in it
+}
+
+// objTTL is how long a folder's wrapped objects are reused to open its files.
+const objTTL = time.Minute
+
+type folderObjs struct {
+	mu   sync.Mutex
+	at   time.Time
+	objs map[string]fs.Object
+}
+
+// wrappedObject finds the wrapped remote's object for remote. pcloud's NewObject
+// lists the whole parent folder each time, so a folder is listed once and its
+// objects reused for a minute: opening 118 photos costs one listing, not 118.
+func (f *Fs) wrappedObject(ctx context.Context, remote string) (fs.Object, error) {
+	dir := parentOf(remote)
+	f.objMu.Lock()
+	if f.objs == nil {
+		f.objs = map[string]*folderObjs{}
+	}
+	for d, fo := range f.objs { // drop stale folders
+		if d != dir && time.Since(fo.at) > objTTL && fo.mu.TryLock() {
+			delete(f.objs, d)
+			fo.mu.Unlock()
+		}
+	}
+	fo := f.objs[dir]
+	if fo == nil {
+		fo = &folderObjs{}
+		f.objs[dir] = fo
+	}
+	f.objMu.Unlock()
+	fo.mu.Lock()
+	defer fo.mu.Unlock()
+	if fo.objs == nil || time.Since(fo.at) > objTTL {
+		entries, err := f.Fs.List(ctx, dir)
+		if err != nil {
+			return f.Fs.NewObject(ctx, remote)
+		}
+		fo.objs, fo.at = make(map[string]fs.Object, len(entries)), time.Now()
+		for _, e := range entries {
+			if o, ok := e.(fs.Object); ok {
+				fo.objs[o.Remote()] = o
+			}
+		}
+	}
+	if o, ok := fo.objs[remote]; ok {
+		return o, nil
+	}
+	return f.Fs.NewObject(ctx, remote)
+}
+
+// forgetObjects drops the reused objects of the folder holding remote (after a write).
+func (f *Fs) forgetObjects(remote string) {
+	f.objMu.Lock()
+	delete(f.objs, parentOf(remote))
+	f.objMu.Unlock()
+}
+
+// ReadRanges downloads byte ranges of a file by its pCloud ID (the drive's header
+// store, fork P-15). Without the pCloud API it is not available.
+func (f *Fs) ReadRanges(ctx context.Context, id string, rs [][2]int64) ([][]byte, error) {
+	if rr, ok := f.api.(interface {
+		ReadRanges(context.Context, string, [][2]int64) ([][]byte, error)
+	}); ok {
+		return rr.ReadRanges(ctx, id, rs)
+	}
+	return nil, fs.ErrorNotImplemented
 }
 
 // NewFs wraps opt.Remote. Anything the index cannot serve (a sub-path, a remote
@@ -198,6 +269,9 @@ func (f *Fs) NewObject(ctx context.Context, remote string) (fs.Object, error) {
 // record puts a file the wrapped remote just wrote into the index. A file
 // without an ID is left to the feed.
 func (f *Fs) record(ctx context.Context, o fs.Object) {
+	if o != nil {
+		f.forgetObjects(o.Remote())
+	}
 	if !f.ready() || o == nil {
 		return
 	}
@@ -386,7 +460,7 @@ func (o *Object) resolve(ctx context.Context) (fs.Object, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.o == nil {
-		w, err := o.f.Fs.NewObject(ctx, o.remote)
+		w, err := o.f.wrappedObject(ctx, o.remote)
 		if err != nil {
 			return nil, err
 		}
@@ -471,6 +545,7 @@ func (o *Object) Remove(ctx context.Context) error {
 	if err := w.Remove(ctx); err != nil {
 		return err
 	}
+	o.f.forgetObjects(o.remote)
 	if o.f.ready() {
 		_ = o.f.st.Remove(o.it.ID)
 	}

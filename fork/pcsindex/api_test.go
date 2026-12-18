@@ -1,6 +1,7 @@
 package pcsindex
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"golang.org/x/oauth2"
 )
@@ -84,5 +86,47 @@ func TestFollowStopsOnAuthError(t *testing.T) {
 	follow(t, st, src, api, func() bool { return len(api.Froms()) >= 2 })
 	if n := len(api.Froms()); n != 1 {
 		t.Fatalf("feed asked %d times after a log-in failure", n)
+	}
+}
+
+// ReadRanges fetches byte ranges of a file by its pCloud ID with one download
+// link and one ranged request per range (the header store, fork P-15).
+func TestReadRangesUsesOneLink(t *testing.T) {
+	body := make([]byte, 300000)
+	for i := range body {
+		body[i] = byte(i % 251)
+	}
+	var mu sync.Mutex
+	links, gets := 0, []string{}
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if r.URL.Path == "/getfilelink" {
+			links++
+			if r.URL.Query().Get("fileid") != "77" {
+				t.Errorf("fileid %q", r.URL.Query().Get("fileid"))
+			}
+			w.Write([]byte(`{"result":0,"path":"/dl/file.jpg","hosts":["` + srv.Listener.Addr().String() + `"]}`))
+			return
+		}
+		gets = append(gets, r.Header.Get("Range"))
+		http.ServeContent(w, r, "file.jpg", time.Time{}, bytes.NewReader(body))
+	}))
+	defer srv.Close()
+	a := newRestAPI(srv.Client(), srv.URL)
+	a.scheme = "http"
+	got, err := a.ReadRanges(context.Background(), "f77", [][2]int64{{0, 65536}, {300000 - 65536, 65536}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if links != 1 || len(gets) != 2 || gets[0] != "bytes=0-65535" || gets[1] != "bytes=234464-299999" {
+		t.Fatalf("links %d, ranges %v", links, gets)
+	}
+	if !bytes.Equal(got[0], body[:65536]) || !bytes.Equal(got[1], body[300000-65536:]) {
+		t.Fatal("wrong bytes")
+	}
+	if _, err := a.ReadRanges(context.Background(), "d5", [][2]int64{{0, 1}}); err == nil {
+		t.Fatal("a folder ID accepted")
 	}
 }

@@ -234,3 +234,53 @@ func TestNonPcloudRemoteIsServedDirectly(t *testing.T) {
 		t.Fatalf("got %T, want the memory remote itself", f)
 	}
 }
+
+// countFs counts listings and lookups on the wrapped remote.
+type countFs struct {
+	*idFs
+	mu          sync.Mutex
+	lists, objs int
+}
+
+func (c *countFs) List(ctx context.Context, dir string) (fs.DirEntries, error) {
+	c.mu.Lock()
+	c.lists++
+	c.mu.Unlock()
+	entries, err := c.idFs.Fs.List(ctx, dir)
+	for i, e := range entries {
+		if o, ok := e.(fs.Object); ok {
+			entries[i] = idObj{o, c.idFor(o.Remote())}
+		}
+	}
+	return entries, err
+}
+
+func (c *countFs) NewObject(ctx context.Context, remote string) (fs.Object, error) {
+	c.mu.Lock()
+	c.objs++
+	c.mu.Unlock()
+	return c.idFs.NewObject(ctx, remote)
+}
+
+// Opening files listed from the index finds their pCloud objects with one
+// listing per folder: pcloud's NewObject lists the whole parent folder each
+// time, which would be one listing per photo opened.
+func TestOpeningFilesListsEachFolderOnce(t *testing.T) {
+	f, _, _ := indexed(t, true)
+	c := &countFs{idFs: f.Fs.(*idFs)}
+	f.Fs = c
+	for _, name := range []string{"a/b/c.jpg", "a/b/d.jpg", "a/b/c.jpg"} {
+		o, err := f.NewObject(context.Background(), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rc, err := o.Open(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		rc.Close()
+	}
+	if c.lists != 1 || c.objs != 0 {
+		t.Fatalf("wrapped listings %d, lookups %d: want one listing of a/b", c.lists, c.objs)
+	}
+}
