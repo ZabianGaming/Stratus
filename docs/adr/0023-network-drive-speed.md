@@ -47,7 +47,12 @@ previews loaded slowly; pCloud Drive has neither problem. Evidence, all read-onl
    view. If Windows still rereads, find what else it checks before step 2.
    *Built 2026-12-17 (fork P-12, branch `drive-index`):* `pcsmount` needs no cgo on Windows;
    all drives run on `pcs-rclone.exe`, falling back to the official rclone (one
-   `mount-engine-fallback` event) when it is missing. Awaiting the owner's go/no-go.
+   `mount-engine-fallback` event) when it is missing. *Measured 2026-12-18*
+   (`docs/test-results/2026-12-18-drive-speed.md`): IDs stay the same across a restart (go);
+   listings take about 0.2 s per folder cold; the slow part is Explorer reading photo
+   properties, 28 s for 118 cached photos, because every first open of a file calls pCloud's
+   `checksumfile` for its MD5 to compare the cache fingerprint. Next: fingerprints from size
+   and modified time only (a fork wrapper declaring `SlowHash`, with `--vfs-fast-fingerprint`).
 2. **Saved index.** A fork backend `pcsindex` wraps the pCloud remote: the whole account's
    metadata in a local bbolt file, built by one recursive `listfolder` on first use, then
    kept current from pCloud's `diff` feed resuming at the saved `diffid` (a restart fetches
