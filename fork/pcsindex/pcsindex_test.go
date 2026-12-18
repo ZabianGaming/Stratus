@@ -1,0 +1,236 @@
+package pcsindex
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	_ "github.com/rclone/rclone/backend/memory"
+	"github.com/rclone/rclone/fs"
+	"github.com/rclone/rclone/fs/object"
+)
+
+// idFs is a memory remote whose objects carry pCloud-style IDs, like pcloud's.
+type idFs struct {
+	fs.Fs
+	mu   sync.Mutex
+	ids  map[string]string
+	next int
+}
+
+type idObj struct {
+	fs.Object
+	id string
+}
+
+func (o idObj) ID() string { return o.id }
+
+func (w *idFs) idFor(remote string) string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if id, ok := w.ids[remote]; ok {
+		return id
+	}
+	w.next++
+	id := "f" + string(rune('0'+w.next%10)) + "00" + string(rune('0'+w.next/10))
+	w.ids[remote] = id
+	return id
+}
+
+func (w *idFs) NewObject(ctx context.Context, remote string) (fs.Object, error) {
+	o, err := w.Fs.NewObject(ctx, remote)
+	if err != nil {
+		return nil, err
+	}
+	return idObj{o, w.idFor(remote)}, nil
+}
+
+func (w *idFs) Put(ctx context.Context, in io.Reader, src fs.ObjectInfo, options ...fs.OpenOption) (fs.Object, error) {
+	o, err := w.Fs.Put(ctx, in, src, options...)
+	if err != nil {
+		return nil, err
+	}
+	return idObj{o, w.idFor(src.Remote())}, nil
+}
+
+// indexed builds an index from tree() over a memory remote holding the same files.
+func indexed(t *testing.T, build bool) (*Fs, *fakeLister, *fakeAPI) {
+	t.Helper()
+	ctx := context.Background()
+	mem, err := fs.NewFs(ctx, ":memory:"+strings.ReplaceAll(t.Name(), "/", "_"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &idFs{Fs: mem, ids: map[string]string{}}
+	src, api := &fakeLister{entries: tree()}, &fakeAPI{account: "1", last: 7}
+	for _, e := range src.entries {
+		if !e.folder {
+			body := strings.Repeat("x", int(e.size))
+			info := object.NewStaticObjectInfo(e.remote, t0, e.size, true, nil, nil)
+			if _, err := mem.Put(ctx, strings.NewReader(body), info); err != nil {
+				t.Fatal(err)
+			}
+			w.ids[e.remote] = e.id
+		}
+	}
+	f, err := newIndexFs(ctx, "idx", w, src, api, "d0", filepath.Join(t.TempDir(), "pcloud.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { f.Shutdown(ctx) })
+	if build {
+		if err := Build(ctx, api, src, "d0", f.st); err != nil {
+			t.Fatal(err)
+		}
+		src.listRs = nil
+	}
+	return f, src, api
+}
+
+func TestListServedFromIndex(t *testing.T) {
+	f, src, _ := indexed(t, true)
+	entries, err := f.List(context.Background(), "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range entries {
+		got = append(got, e.Remote())
+		if ider, ok := e.(fs.IDer); !ok || ider.ID() == "" {
+			t.Fatalf("%s has no ID", e.Remote())
+		}
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"a/b", "a/e.txt"}) {
+		t.Fatalf("listed %v", got)
+	}
+	if len(src.lists) != 0 || len(src.listRs) != 0 {
+		t.Fatalf("listing reached the remote: %v %v", src.lists, src.listRs)
+	}
+	if _, err := f.List(context.Background(), "nope"); err != fs.ErrorDirNotFound {
+		t.Fatalf("unknown folder: %v", err)
+	}
+}
+
+func TestOpenReadsThroughWrapped(t *testing.T) {
+	f, _, _ := indexed(t, true)
+	o, err := f.NewObject(context.Background(), "a/b/d.jpg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o.Size() != 200 || o.(fs.IDer).ID() != "f11" {
+		t.Fatalf("size %d id %v", o.Size(), o.(fs.IDer).ID())
+	}
+	rc, err := o.Open(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(rc)
+	rc.Close()
+	if string(b) != strings.Repeat("x", 200) {
+		t.Fatalf("content %q", b)
+	}
+	if _, err := f.NewObject(context.Background(), "a/b"); err == nil {
+		t.Fatal("folder returned as an object")
+	}
+}
+
+func TestPutUpdatesIndex(t *testing.T) {
+	f, src, _ := indexed(t, true)
+	info := object.NewStaticObjectInfo("x/new.jpg", t0, 4, true, nil, nil)
+	if _, err := f.Put(context.Background(), bytes.NewReader([]byte("abcd")), info); err != nil {
+		t.Fatal(err)
+	}
+	entries, _ := f.List(context.Background(), "x")
+	found := false
+	for _, e := range entries {
+		found = found || e.Remote() == "x/new.jpg"
+	}
+	if !found || len(src.lists) != 0 {
+		t.Fatalf("new file not listed at once from the index (lists %v)", src.lists)
+	}
+	o, _ := f.NewObject(context.Background(), "x/new.jpg")
+	if err := o.Remove(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.NewObject(context.Background(), "x/new.jpg"); err != fs.ErrorObjectNotFound {
+		t.Fatalf("removed file still indexed: %v", err)
+	}
+}
+
+func TestNotBuiltDelegates(t *testing.T) {
+	f, _, _ := indexed(t, false)
+	entries, err := f.List(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 3 {
+		t.Fatalf("delegated listing: %v", entries)
+	}
+}
+
+func TestLockedIndexRunsWithout(t *testing.T) {
+	f, _, _ := indexed(t, true)
+	g, err := newIndexFs(context.Background(), "idx2", f.Fs, &fakeLister{entries: tree()}, &fakeAPI{account: "1"}, "d0", f.path)
+	if err != nil {
+		t.Fatalf("a locked index must not fail the remote: %v", err)
+	}
+	if g.st != nil {
+		t.Fatal("second process got the index")
+	}
+	if entries, err := g.List(context.Background(), ""); err != nil || len(entries) != 3 {
+		t.Fatalf("delegating list: %v %v", entries, err)
+	}
+}
+
+func TestChangeNotifyReportsChangedFolders(t *testing.T) {
+	backoffMin, backoffMax = time.Millisecond, 5*time.Millisecond
+	t.Cleanup(func() { backoffMin, backoffMax = 2*time.Second, 5*time.Minute })
+	f, src, api := indexed(t, true)
+	moveEntry(src, "a/b/c.jpg", "x/c.jpg")
+	api.diffs = []fakeDiff{{next: 8, ev: []Event{{Kind: "modifyfile", ID: "f10", Parent: "d3"}}}}
+	var mu sync.Mutex
+	got := map[string]fs.EntryType{}
+	ch := make(chan time.Duration)
+	f.ChangeNotify(context.Background(), func(p string, ty fs.EntryType) { mu.Lock(); got[p] = ty; mu.Unlock() }, ch)
+	defer close(ch)
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		mu.Lock()
+		n := len(got)
+		mu.Unlock()
+		if n >= 2 {
+			break
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if got["x"] != fs.EntryDirectory || got["a/b"] != fs.EntryDirectory {
+		t.Fatalf("notified %v", got)
+	}
+}
+
+// The backend registers with its own overview, so starting pcs-rclone logs no
+// "internal error: no overview data found".
+func TestRegisteredWithOverview(t *testing.T) {
+	ri, err := fs.Find("pcsindex")
+	if err != nil || ri.Overview == nil || ri.Overview.Backend != "pcsindex" {
+		t.Fatalf("registration: %v %+v", err, ri)
+	}
+}
+
+// A remote the index cannot serve (not pCloud, or with a path) is returned as is.
+func TestNonPcloudRemoteIsServedDirectly(t *testing.T) {
+	f, err := fs.NewFs(context.Background(), ":pcsindex,remote=':memory:',index_path='"+filepath.Join(t.TempDir(), "x.db")+"':")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := f.(*Fs); ok || f.Features().Name == "" {
+		t.Fatalf("got %T, want the memory remote itself", f)
+	}
+}

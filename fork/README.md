@@ -9,8 +9,9 @@ ours and is listed in `PATCHES.md`.
 `90b51bb9`) as `cmd/ondemand`, together with `fork/pcsrclone` (a minimal `main` that links
 only the pcloud/local/alias/memory backends and the `ondemand`, `lsjson` and `version`
 commands, plus `fork/pcsmount` as `cmd/pcsmount`: a copy of `cmd/cmount` that registers
-`mount` with stable file IDs, P-12, ADR-0023). No upstream file is modified, so moving to a new rclone release is a
+`mount` with stable file IDs, P-12, ADR-0023, and `fork/pcsindex` as `backend/pcsindex`: the
+saved index of the drive's folders, P-14). No upstream file is modified, so moving to a new rclone release is a
 re-pin, not a rebase.
 
     bash fork/build.sh        # -> .tools/out/pcs-rclone.exe + SHA256
-    bash fork/build.sh test   # also runs the ondemand and pcsmount tests
+    bash fork/build.sh test   # also runs the ondemand, pcsmount and pcsindex tests

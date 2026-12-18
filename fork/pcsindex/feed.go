@@ -2,6 +2,7 @@ package pcsindex
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -12,7 +13,8 @@ import (
 )
 
 // Errors back off from backoffMin, doubling to backoffMax, and never clear the index.
-var backoffMin, backoffMax = 2 * time.Second, 5 * time.Minute
+// A pCloud rate limit pauses for rateLimitPause; a refused log-in stops the feed.
+var backoffMin, backoffMax, rateLimitPause = 2 * time.Second, 5 * time.Minute, time.Hour
 
 // Affected names the folders (IDs) to re-list for a batch of feed events: each
 // event's parent and, for an item already indexed, its current (old) parent.
@@ -201,11 +203,19 @@ func Follow(ctx context.Context, api API, src Lister, root string, st *Store, no
 		if ctx.Err() != nil {
 			return false
 		}
-		fs.Logf(nil, "%v; retrying in %v", err, wait)
+		if errors.Is(err, ErrAuth) {
+			fs.Logf(nil, "%v; the index stops following changes until the drive restarts", err)
+			return false
+		}
+		pause := wait
+		if errors.Is(err, ErrRateLimited) {
+			pause = rateLimitPause
+		}
+		fs.Logf(nil, "%v; retrying in %v", err, pause)
 		select {
 		case <-ctx.Done():
 			return false
-		case <-time.After(wait):
+		case <-time.After(pause):
 		}
 		wait = min(wait*2, backoffMax)
 		return true
