@@ -1,0 +1,51 @@
+# What Explorer reads from photos and videos, and where a revisit's time goes (ADR-0023, plan Task 7)
+
+Date: 2026-12-18. Windows 11 Pro 26H2, `pcs-rclone` from branch `drive-index` (fork P-12–P-14).
+
+## Method
+Generated samples (no owner files): a 4032×3024 JPEG with EXIF date and an embedded
+160×120 thumbnail (5.6 MB), the same image as HEIC (no embedded thumbnail, 7.5 MB) and PNG
+(13.5 MB), a 20 s 1080p MP4 with its index (`moov`) at the end and the same as a MOV with
+the index at the start (16 MB each). No camera RAW sample. Each run mounted a fresh local
+folder with `pcs-rclone mount` (`--vfs-cache-mode full`, `--buffer-size 1M`,
+`--vfs-fast-fingerprint`, a new volume serial so no Windows cache applied, `--log-level
+DEBUG`) and read through the shell what Explorer shows: the Details columns ("Date taken",
+"Dimensions", "Media created", "Length", via `Shell.Application`), and thumbnails at 96 and
+256 px (`IShellItemImageFactory`, thumbnail only). Reads were taken from the mount's log.
+
+## What is read
+| Type | Details view | Medium thumbnail (96 px) | Large thumbnail (256 px) |
+|---|---|---|---|
+| JPEG (EXIF + embedded thumbnail) | first 64 KB + last 64 KB | first 64 KB + last 64 KB | whole file |
+| HEIC (no embedded thumbnail) | first 64 KB + last 64 KB | whole file | whole file |
+| MP4 (index at the end) | first 64 KB + last 64 KB | first 192 KB + last 64 KB | same |
+| MOV (index at the start) | first 64 KB | first 128 KB | first 128 KB |
+| PNG | whole file | whole file | whole file |
+
+- Windows asks in 64 KB blocks: the property readers read 64 KB buffers. With `--direct-io`
+  (no Windows file cache) the reads are identical, so 64 KB at each end is the smallest
+  the drive can be asked for; 16 KB is not reachable from the drive side.
+- Details view opens each file 16 (JPEG) to 24 (HEIC) times: about 96 calls per photo into
+  the drive (16 opens, 16 closes, 32 attribute reads, 8 reads).
+- So a photo's details need about 128 KB stored; 60,000 photos about 7.5 GB. PNG needs the
+  whole file and is left out of any header fill.
+
+## Revisit after a restart
+- Local folder, 118 JPEGs, cache warm, first pass after a restart: 0.59 s for "Date taken"
+  (1.9 s for four columns); the same files on plain NTFS: 0.12–0.20 s. Repeated passes in
+  the same mount: 0.43 s for four columns.
+- Sandbox (`/pCloud Sync Test/revisit118`, 118 photos of 660 KB): empty cache 62 s; after a
+  restart **4.9 s** when the drive was stopped 1 s after the previous pass, **0.77 s** when
+  it was stopped 8 s after. With the short stop, 8 photos were downloaded again on every
+  restart (8 `getfilelink` + 8 downloads, about 0.9 s each): the cache writes a file's
+  record (which ranges it holds) only when its last handle closes, 5 s after the last use
+  (`--vfs-handle-caching`), and stopping the process (the agent ends the drive's process)
+  loses records not yet written. That is the 4 s measured on the owner's library.
+
+## Consequences (ADR-0023, plan Task 8)
+- Header store sizes: 64 KB at the start of every photo and video type, 64 KB at the end
+  of JPEG, HEIC/HEIF, AVIF, MP4/M4V/MOV/3GP and camera RAW types (RAW unmeasured; head and
+  tail assumed). PNG, GIF, BMP: not stored (whole file read).
+- Header entries are written as soon as they are fetched, so a stop loses none.
+- A revisit's remaining cost on cached data is the mount's per-call overhead (0.6–0.8 s
+  for 118 photos), not pCloud.

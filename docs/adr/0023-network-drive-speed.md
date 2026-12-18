@@ -78,12 +78,21 @@ previews loaded slowly; pCloud Drive has neither problem. Evidence, all read-onl
    it (`:pcsindex,remote='pcs:',index_path='<home>\index\pcloud.db':`, `--dir-cache-time
    8760h`). rclone's own pCloud feed (still used without the index) ignores folders the
    drive has not opened since start and does not refresh the folder a file left.
-   *Not yet measured:* the sandbox live check (`fork/pcsindex/live_test.go`) found the
-   sandbox folder missing for the test account; build time and size on the real library
-   are the owner's check.
-3. **Adaptive read-ahead** is decided after measuring steps 1–2 with the 1 MB window: if
-   video from the drive stutters, choose between a small patch to rclone's downloader (an
-   upstream-file edit, which `fork/build.sh` refuses today) and a larger fixed window.
+   *Sandbox live check passed 2026-12-18* (`fork/pcsindex/live_test.go`, the sandbox folder
+   recreated as `/pCloud Sync Test`): built in 0.7 s; a folder and a file made directly in
+   pCloud reached the index through the feed. Build time and size on the real library are
+   the owner's check.
+3. **Header store** (replaces "adaptive read-ahead"; measured 2026-12-18,
+   `docs/test-results/2026-12-18-explorer-reads.md`). Explorer's details read 64 KB at the
+   start and 64 KB at the end of a JPEG, HEIC or MP4 (only the start of a MOV with its index
+   first, the whole file for PNG); Windows asks in 64 KB blocks even with direct I/O, so
+   128 KB per photo is the floor (about 7.5 GB for 60,000 photos). `pcsmount` keeps these
+   ranges in a store of its own, separate from the file cache and written as soon as they
+   are fetched, fetches only them on a first visit (fork P-15), and fills them for the whole
+   library in the background from the index (fork P-16). The 4 s revisit measured before
+   was files downloaded again after a stop: the VFS cache records a file's ranges only when
+   its handle closes, 5 s after use; with the records written, a revisit of 118 cached
+   photos takes 0.77 s.
 
 The fork keeps its rule of adding packages only: no tracked rclone file is edited; the
 copied `cmount` is re-copied and re-patched on each rclone re-pin.
