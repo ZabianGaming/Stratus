@@ -154,7 +154,11 @@ owner's check on the real library (build time, size, moves). Built
 2026-12-18 (plan Tasks 7–9): Explorer's reads measured; header store (fork P-15) and its
 background fill (P-16), with a Photo details setting. Open: the owner's run on the real
 library (fill progress over a few days, then never-opened folders), the header store's
-default size (4 GB holds about 32,000 of about 60,000 photos), the whole-branch review.
+default size (4 GB holds about 32,000 of about 60,000 photos). Whole-branch review done
+(fixes in, see `fork/PATCHES.md`); deferred minors: notifications while the index build
+keeps failing, bbolt corruption after open, header entry removal while open on Windows,
+the fill's 10-minute full rescan, size-0 and 200-reply edge cases, header store in the
+free-space checks and its old folder after a cache move.
 
 ## Several full mirrors (ADR-0018)
 **Merged 2026-12-15.** Open: the owner's wizard check and a
