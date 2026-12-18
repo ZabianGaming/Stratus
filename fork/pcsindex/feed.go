@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/rclone/rclone/fs"
@@ -14,7 +15,20 @@ import (
 
 // Errors back off from backoffMin, doubling to backoffMax, and never clear the index.
 // A pCloud rate limit pauses for rateLimitPause; a refused log-in stops the feed.
-var backoffMin, backoffMax, rateLimitPause = 2 * time.Second, 5 * time.Minute, time.Hour
+// A feed reset rebuilds at most every rebuildMin (a whole-account listing).
+var backoffMin, backoffMax, rateLimitPause, rebuildMin = 2 * time.Second, 5 * time.Minute, time.Hour, 30 * time.Minute
+
+var errRebuildSoon = errors.New("pcsindex: the feed asks for a rebuild again; waiting before listing everything")
+
+// folderEvents reports whether a batch changes folders (renamed, moved, deleted).
+func folderEvents(ev []Event) bool {
+	for _, e := range ev {
+		if strings.Contains(e.Kind, "folder") {
+			return true
+		}
+	}
+	return false
+}
 
 // Affected names the folders (IDs) to re-list for a batch of feed events: each
 // event's parent and, for an item already indexed, its current (old) parent.
@@ -62,12 +76,27 @@ func Refresh(ctx context.Context, src Lister, st *Store, dirs []string) ([]strin
 	}
 	var ls []listing
 	changed := map[string]bool{}
+	queued := map[string]bool{}
 	for _, id := range dirs {
+		queued[id] = true
+	}
+	for i := 0; i < len(dirs); i++ {
+		id := dirs[i]
 		p, ok := st.PathOf(id)
 		if !ok {
 			continue
 		}
 		entries, err := src.List(ctx, p)
+		if errors.Is(err, fs.ErrorDirNotFound) && p != "" {
+			// Deleted (or moved away) on pCloud: that is the change. Its parent's
+			// listing drops it (review C1).
+			changed[p] = true
+			if it, ok := st.Lookup(p); ok && !queued[it.Parent] {
+				queued[it.Parent] = true
+				dirs = append(dirs, it.Parent)
+			}
+			continue
+		}
 		if err != nil {
 			return nil, fmt.Errorf("pcsindex: re-list %q: %w", p, err)
 		}
@@ -199,6 +228,14 @@ func union(a, b map[string][]string) map[string]bool {
 // (notifying "" = everything), and re-lists in full every daily.
 func Follow(ctx context.Context, api API, src Lister, root string, st *Store, notify func(path string), daily time.Duration) {
 	wait := backoffMin
+	var lastBuild time.Time
+	rebuild := func() error {
+		if !lastBuild.IsZero() && time.Since(lastBuild) < rebuildMin {
+			return errRebuildSoon
+		}
+		lastBuild = time.Now()
+		return Build(ctx, api, src, root, st)
+	}
 	fail := func(err error) bool {
 		if ctx.Err() != nil {
 			return false
@@ -250,7 +287,7 @@ func Follow(ctx context.Context, api API, src Lister, root string, st *Store, no
 			continue
 		}
 		if reset {
-			if err := Build(ctx, api, src, root, st); err != nil {
+			if err := rebuild(); err != nil {
 				if !fail(err) {
 					return
 				}
@@ -259,6 +296,13 @@ func Follow(ctx context.Context, api API, src Lister, root string, st *Store, no
 			notify("")
 			wait = backoffMin
 			continue
+		}
+		if folderEvents(ev) {
+			// The wrapped remote maps paths to folder IDs; a renamed, moved or
+			// deleted folder leaves that map stale (review I1).
+			if fl, ok := src.(interface{ DirCacheFlush() }); ok {
+				fl.DirCacheFlush()
+			}
 		}
 		changed, err := Refresh(ctx, src, st, st.Affected(ev))
 		if err != nil {

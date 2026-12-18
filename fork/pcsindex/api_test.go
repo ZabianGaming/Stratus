@@ -37,6 +37,8 @@ func TestAPIDiffRequests(t *testing.T) {
 			w.Write([]byte(result))
 		case r.URL.Query().Get("diffid") == "1":
 			w.Write([]byte(`{"result":2000,"error":"Log in failed."}`))
+		case r.URL.Query().Get("diffid") == "4":
+			w.Write([]byte(`{"result":5000,"error":"Internal error. Try again later."}`))
 		case r.URL.Query().Get("diffid") == "2":
 			w.Write([]byte(`{"result":4000,"error":"Too many login tries from this IP address."}`))
 		default:
@@ -68,6 +70,9 @@ func TestAPIDiffRequests(t *testing.T) {
 	}
 	if _, _, _, err := a.Diff(ctx, 2); !errors.Is(err, ErrRateLimited) {
 		t.Fatalf("too many tries: %v, want ErrRateLimited", err)
+	}
+	if _, _, reset, err := a.Diff(ctx, 4); err == nil || reset {
+		t.Fatalf("server fault: reset %v err %v, want a transient error (no whole-account rebuild)", reset, err)
 	}
 	if _, _, reset, err := a.Diff(ctx, 3); err != nil || !reset {
 		t.Fatalf("other API error: reset %v err %v, want a reset", reset, err)

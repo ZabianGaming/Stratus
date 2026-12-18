@@ -126,6 +126,10 @@ func newHeaderFS(t *testing.T, budget int64, files map[string]int) (*FS, *idFs, 
 	if err != nil {
 		t.Fatal(err)
 	}
+	hs.metaRoot = vfsMetaRoot(v)
+	if hs.metaRoot == "" {
+		t.Fatal("no VFS cache record folder")
+	}
 	return &FS{VFS: v, headers: hs}, w, dir
 }
 
@@ -303,5 +307,55 @@ func TestSmallFileKeptWhole(t *testing.T) {
 	}
 	if _, ranges := w.counts(); len(ranges) != 1 || ranges[0] != "RangeOption(0,511999)" {
 		t.Fatalf("fetched %v, want the whole file once", ranges)
+	}
+}
+
+// An edit through the drive that keeps the size and restores the modified time
+// (exiftool -P, "preserve file dates") must never be answered with the old
+// start and end (review I2).
+func TestSameSizeSameTimeEditNotServed(t *testing.T) {
+	fsys, _, _ := newHeaderFS(t, 100*mib, map[string]int{"a.jpg": 3 * mib})
+	ctx := context.Background()
+	node := fileNode(t, fsys, "a.jpg")
+	p := make([]byte, 64<<10)
+	if _, ok := fsys.headers.serve(ctx, node, p, 0); !ok {
+		t.Fatal("not filled")
+	}
+	h, err := node.Open(os.O_RDWR)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.WriteAt([]byte("EDITED"), 10); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := node.SetModTime(hdrTime); err != nil {
+		t.Fatal(err)
+	}
+	if node.Size() != 3*mib || !node.ModTime().Equal(hdrTime) {
+		t.Fatalf("setup: size %d time %v", node.Size(), node.ModTime())
+	}
+	if _, ok := fsys.headers.serve(ctx, node, p, 0); ok {
+		t.Fatal("old start served for a file edited through the drive")
+	}
+}
+
+// A file the drive's cache already holds is read from the cache, not fetched
+// again from pCloud for the header store (review I4).
+func TestCachedFileNotFetched(t *testing.T) {
+	fsys, w, _ := newHeaderFS(t, 100*mib, map[string]int{"a.jpg": 3 * mib})
+	ctx := context.Background()
+	if _, err := fsys.VFS.ReadFile("a.jpg"); err != nil {
+		t.Fatal(err)
+	}
+	_, before := w.counts()
+	p := make([]byte, 64<<10)
+	if _, ok := fsys.headers.serve(ctx, fileNode(t, fsys, "a.jpg"), p, 0); ok {
+		t.Fatal("served from the header store although the cache holds it")
+	}
+	if _, after := w.counts(); len(after) != len(before) {
+		t.Fatalf("fetched %v for a cached file", after[len(before):])
 	}
 }

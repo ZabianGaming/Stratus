@@ -190,7 +190,7 @@ func drivePrefetch(cfg settings, bin string) int {
 // driveIndexPath is the saved index file of a drive running on bin (fork
 // P-14, ADR-0023): only the network drive on the fork's engine has one.
 func driveIndexPath(cfg settings, bin, name string) string {
-	if name == netDriveName && cfg.Engine != "" && bin == cfg.Engine {
+	if name == netDriveName && cfg.Engine != "" && bin == cfg.Engine && !accountDataStale() {
 		return filepath.Join(indexDir(), name+".db")
 	}
 	return ""
@@ -206,23 +206,39 @@ const driveHeaderMB = 4096
 // folder cacheDir), size and background fill (fork P-15, P-16) for a drive
 // running on bin: only the network drive on the fork's engine has one.
 func driveHeaderStore(cfg settings, bin, name, cacheDir string) (dir, max string, fill bool) {
-	if name != netDriveName || cfg.Engine == "" || bin != cfg.Engine {
+	if name != netDriveName || cfg.Engine == "" || bin != cfg.Engine || accountDataStale() {
 		return "", "", false
 	}
 	return filepath.Join(filepath.Dir(cacheDir), name+"-headers"), fmt.Sprintf("%dM", cfg.headerLimitMB()), cfg.headerFill()
 }
 
-// forgetIndex deletes the saved index (the names of the signed-out account's
-// files). A drive still holding it leaves a marker: clearStaleIndex deletes it
-// at the next start, before any drive mounts.
+// headersDir is the network drive's header store folder, beside its cache.
+func headersDir(cfg settings) string {
+	return filepath.Join(filepath.Dir(netDriveCacheDir(cfg, netDriveName)), netDriveName+"-headers")
+}
+
+// forgetIndex deletes what the drive keeps of the signed-out account: the saved
+// index (its file names) and the header store (the starts and ends of its
+// photos). A drive still holding them leaves a marker: until clearStaleIndex
+// deletes them at a start, the drive uses neither (review I5).
 func forgetIndex() {
-	if err := os.RemoveAll(indexDir()); err != nil {
+	e1, e2 := os.RemoveAll(indexDir()), os.RemoveAll(headersDir(loadSettings()))
+	if e1 != nil || e2 != nil {
 		_ = os.WriteFile(indexDir()+".stale", nil, 0o600)
 	}
 }
 
+func accountDataStale() bool {
+	_, err := os.Stat(indexDir() + ".stale")
+	return err == nil
+}
+
 func clearStaleIndex() {
-	if _, err := os.Stat(indexDir() + ".stale"); err == nil && os.RemoveAll(indexDir()) == nil {
+	if !accountDataStale() {
+		return
+	}
+	e1, e2 := os.RemoveAll(indexDir()), os.RemoveAll(headersDir(loadSettings()))
+	if e1 == nil && e2 == nil {
 		_ = os.Remove(indexDir() + ".stale")
 	}
 }
@@ -264,7 +280,7 @@ func (rr *rootRunner) startMounts(ctx context.Context, cfg settings, conf, exe s
 			VolumeSerial: driveVolumeSerial(home(), m.Name), Prefetch: drivePrefetch(cfg, bin),
 			IndexPath:    driveIndexPath(cfg, bin, m.Name),
 			MinFreeSpace: fmt.Sprintf("%dM", cfg.minFree()>>20)}
-		w.HeaderCacheDir, w.HeaderCacheMax, w.HeaderFill = driveHeaderStore(cfg, bin, m.Name, dir)
+		w.HeaderCacheDir, w.HeaderCacheMax, w.HeaderFill = driveHeaderStore(cfg, bin, m.Name, netDriveCacheDir(cfg, m.Name))
 		rr.mu.Lock()
 		rr.mounts[m.Name] = w
 		delete(rr.mHeld, m.Name)

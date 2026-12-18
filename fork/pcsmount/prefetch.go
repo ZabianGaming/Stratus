@@ -15,6 +15,7 @@ import (
 
 	"github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/config"
+	"github.com/rclone/rclone/fs/rc"
 	"github.com/rclone/rclone/vfs"
 	"github.com/spf13/cobra"
 )
@@ -233,6 +234,16 @@ func addPrefetchFlags(cmd *cobra.Command) {
 		"Stratus: keep the start and end of photos and videos (what Explorer reads for details) up to this size (0 = off)")
 }
 
+// vfsMetaRoot is the folder of the VFS cache's per-file records ("" without a cache).
+func vfsMetaRoot(v *vfs.VFS) string {
+	if dc, ok := v.Stats()["diskCache"].(rc.Params); ok {
+		if p, ok := dc["pathMeta"].(string); ok {
+			return p
+		}
+	}
+	return ""
+}
+
 var (
 	headerDir string
 	headerMax fs.SizeSuffix
@@ -253,5 +264,6 @@ func newHeaderStore(v *vfs.VFS) *headerStore {
 		fs.Logf(nil, "header store unavailable: %v", err)
 		return nil
 	}
+	hs.metaRoot = vfsMetaRoot(v)
 	return hs
 }

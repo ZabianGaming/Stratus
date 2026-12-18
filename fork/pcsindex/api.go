@@ -148,8 +148,8 @@ func (a *restAPI) Diff(ctx context.Context, from int64) (int64, []Event, bool, e
 		return from, nil, false, err
 	}
 	if err := r.err(); err != nil {
-		if errors.Is(err, ErrAuth) || errors.Is(err, ErrRateLimited) {
-			return from, nil, false, err
+		if errors.Is(err, ErrAuth) || errors.Is(err, ErrRateLimited) || r.Result >= 5000 {
+			return from, nil, false, err // a server fault is transient: back off
 		}
 		return from, nil, true, nil
 	}

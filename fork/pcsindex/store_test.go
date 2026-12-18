@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"sync"
 	"testing"
@@ -49,7 +50,11 @@ type fakeLister struct {
 	onListR func()
 	lists   []string
 	listRs  []string
+	flushes int
 }
+
+// DirCacheFlush is the wrapped remote's folder-ID cache flush.
+func (l *fakeLister) DirCacheFlush() { l.flushes++ }
 
 func (l *fakeLister) ListR(ctx context.Context, dir string, cb fs.ListRCallback) error {
 	l.listRs = append(l.listRs, dir)
@@ -74,6 +79,9 @@ func (l *fakeLister) List(ctx context.Context, dir string) (fs.DirEntries, error
 	l.lists = append(l.lists, dir)
 	if l.err != nil {
 		return nil, l.err
+	}
+	if dir != "" && !slices.ContainsFunc(l.entries, func(e fakeEntry) bool { return e.folder && e.remote == dir }) {
+		return nil, fs.ErrorDirNotFound
 	}
 	var out fs.DirEntries
 	for _, e := range l.entries {

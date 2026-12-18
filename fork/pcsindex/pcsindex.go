@@ -124,6 +124,17 @@ func (f *Fs) forgetObjects(remote string) {
 	f.objMu.Unlock()
 }
 
+// forgetFolder drops the reused objects of folder dir ("" = all).
+func (f *Fs) forgetFolder(dir string) {
+	f.objMu.Lock()
+	if dir == "" {
+		f.objs = nil
+	} else {
+		delete(f.objs, dir)
+	}
+	f.objMu.Unlock()
+}
+
 // ReadRanges downloads byte ranges of a file by its pCloud ID (the drive's header
 // store, fork P-15). Without the pCloud API it is not available.
 func (f *Fs) ReadRanges(ctx context.Context, id string, rs [][2]int64) ([][]byte, error) {
@@ -474,7 +485,10 @@ func (f *Fs) ChangeNotify(ctx context.Context, notify func(string, fs.EntryType)
 		}()
 		go func() {
 			defer close(f.done)
-			Follow(fctx, f.api, f.src, f.root, f.st, func(p string) { notify(p, fs.EntryDirectory) }, dailyRelist)
+			Follow(fctx, f.api, f.src, f.root, f.st, func(p string) {
+				f.forgetFolder(p) // its files' wrapped objects are stale (review I1)
+				notify(p, fs.EntryDirectory)
+			}, dailyRelist)
 		}()
 	})
 }

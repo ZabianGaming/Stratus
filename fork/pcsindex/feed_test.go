@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -159,5 +160,52 @@ func TestDailyRelistNotifiesOnlyDifferences(t *testing.T) {
 	}
 	if st.DiffID() != 7 {
 		t.Fatalf("diffid %d: a re-list keeps the feed position", st.DiffID())
+	}
+}
+
+// A folder deleted on pCloud: re-listing it fails with "not found"; that is the
+// change, not an error, and its parent drops it (review C1).
+func TestDeletedFolderIsDroppedNotRetried(t *testing.T) {
+	st, src, _ := built(t)
+	var kept []fakeEntry
+	for _, e := range src.entries {
+		if e.remote != "a/b" && !strings.HasPrefix(e.remote, "a/b/") {
+			kept = append(kept, e)
+		}
+	}
+	src.entries = kept
+	// Only the files' events name the deleted folder as their parent.
+	changed, err := Refresh(context.Background(), src, st, st.Affected([]Event{
+		{Kind: "deletefile", ID: "f10", Parent: "d2"}, {Kind: "deletefile", ID: "f11", Parent: "d2"}}))
+	if err != nil {
+		t.Fatalf("a deleted folder made the batch fail (it would be retried forever): %v", err)
+	}
+	if _, ok := st.Lookup("a/b"); ok {
+		t.Fatal("deleted folder still indexed")
+	}
+	if !slices.Contains(changed, "a") {
+		t.Fatalf("changed %v: the parent must refresh", changed)
+	}
+}
+
+// Folder events flush the wrapped remote's folder-ID cache before re-listing:
+// a path renamed and recreated must not resolve to the old folder (review I1).
+func TestFolderEventsFlushWrappedFolderCache(t *testing.T) {
+	st, src, api := built(t)
+	api.diffs = []fakeDiff{{next: 8, ev: []Event{{Kind: "modifyfolder", ID: "d2", Parent: "d1"}}}, {next: 9, ev: []Event{{Kind: "modifyfile", ID: "f10", Parent: "d2"}}}}
+	follow(t, st, src, api, func() bool { return st.DiffID() == 9 })
+	if src.flushes != 1 {
+		t.Fatalf("flushed %d times, want once (folder event only)", src.flushes)
+	}
+}
+
+// pCloud errors other than log-in and rate limit never rebuild back to back:
+// a whole-account listing at most every rebuildMin (review I3).
+func TestRepeatedResetsDoNotRebuildBackToBack(t *testing.T) {
+	st, src, api := built(t)
+	api.diffs = []fakeDiff{{reset: true}, {reset: true}, {reset: true}, {reset: true}}
+	follow(t, st, src, api, func() bool { return len(api.Froms()) >= 5 })
+	if n := len(src.listRs); n > 1 {
+		t.Fatalf("%d whole-account listings in a row", n)
 	}
 }

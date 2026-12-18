@@ -5,6 +5,7 @@ package pcsmount
 import (
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/rclone/rclone/fs"
+	"github.com/rclone/rclone/lib/encoder"
 	"github.com/rclone/rclone/vfs"
 )
 
@@ -90,9 +92,10 @@ func (e *hdrEntry) disk() int64 { return hdrMeta + e.head + e.tail }
 // least recently used entries removed first. Entries are written whole (temporary
 // file, then rename), so a stop or crash loses none and leaves no torn entry.
 type headerStore struct {
-	dir    string
-	budget int64
-	fetch  fetchFunc
+	dir      string
+	budget   int64
+	fetch    fetchFunc
+	metaRoot string // the VFS cache's record folder (vfsMeta): dirty flag and ranges held
 
 	mu       sync.Mutex
 	ents     map[string]*hdrEntry
@@ -354,6 +357,38 @@ func pcloudObject(ctx context.Context, file *vfs.File) (fs.Object, string, bool)
 	return o, ider.ID(), true
 }
 
+// cacheState reads the VFS cache's record of a file: whether it holds changes
+// not uploaded yet (saved at the first write) and which ranges it holds.
+func (h *headerStore) cacheState(remote string) (dirty bool, rs [][2]int64) {
+	if h.metaRoot == "" {
+		return false, nil
+	}
+	b, err := os.ReadFile(filepath.Join(h.metaRoot, filepath.FromSlash(encoder.OS.FromStandardPath(remote))))
+	if err != nil {
+		return false, nil
+	}
+	var info struct {
+		Dirty bool
+		Rs    []struct{ Pos, Size int64 }
+	}
+	if json.Unmarshal(b, &info) != nil {
+		return true, nil // unreadable: assume changed, let the VFS answer
+	}
+	for _, r := range info.Rs {
+		rs = append(rs, [2]int64{r.Pos, r.Size})
+	}
+	return info.Dirty, rs
+}
+
+func holds(rs [][2]int64, off, end int64) bool {
+	for _, r := range rs {
+		if r[0] <= off && end <= r[0]+r[1] {
+			return true
+		}
+	}
+	return false
+}
+
 // serve answers a read of file from the store, fetching the file's start and end
 // first if the read lies in them. false: the VFS answers it.
 func (h *headerStore) serve(ctx context.Context, file *vfs.File, p []byte, off int64) (int, bool) {
@@ -367,15 +402,21 @@ func (h *headerStore) serve(ctx context.Context, file *vfs.File, p []byte, off i
 		}
 		return 0, false
 	}
+	dirty, cached := h.cacheState(file.Path())
+	if dirty { // changed through the drive, maybe keeping size and time (review I2)
+		h.Forget(id)
+		return 0, false
+	}
 	size, mod := o.Size(), o.ModTime(ctx)
 	if n, ok := h.Get(id, size, mod, off, p); ok {
 		return n, true
 	}
 	end := min(off+int64(len(p)), size)
-	if !(end <= min(int64(hdrHead), size) || off >= size-hdrTail) {
-		return 0, false
+	if !(end <= min(int64(hdrHead), size) || off >= size-hdrTail) || holds(cached, off, end) {
+		return 0, false // not a header read, or the cache already holds it (review I4)
 	}
-	fctx, cancel := context.WithTimeout(ctx, time.Minute)
+	// A program waits on this read: give up soon and let the VFS try.
+	fctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	if err := h.Fill(fctx, o, id, size, mod); err != nil {
 		fs.Debugf(file.Path(), "headers: %v", err)

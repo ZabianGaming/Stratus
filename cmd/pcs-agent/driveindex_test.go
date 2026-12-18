@@ -70,3 +70,41 @@ func TestSignOutForgetsIndex(t *testing.T) {
 		t.Fatal("marker left behind")
 	}
 }
+
+// Every sign-out deletes the old account's data on this PC: the index (file
+// names) and the header store (starts and ends of its photos); while a marker
+// says they could not be deleted, the drive uses neither (review I5).
+func TestEverySignOutForgetsAccountData(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("PCS_HOME", h)
+	os.WriteFile(filepath.Join(h, "settings.json"), []byte(`{"remote":"pcs","engine":"x"}`), 0o600)
+	idx := filepath.Join(h, "index")
+	hdr := headersDir(loadSettings())
+	mk := func() {
+		os.MkdirAll(idx, 0o700)
+		os.MkdirAll(hdr, 0o700)
+		os.WriteFile(filepath.Join(hdr, "f1.hdr"), []byte("x"), 0o600)
+	}
+	mk()
+	if code := credsCmd([]string{"logout", "--yes"}); code != 0 {
+		t.Fatalf("logout exit %d", code)
+	}
+	for _, d := range []string{idx, hdr} {
+		if _, err := os.Stat(d); !os.IsNotExist(err) {
+			t.Fatalf("%s left after the command-line sign-out", d)
+		}
+	}
+	mk()
+	os.WriteFile(idx+".stale", nil, 0o600)
+	cfg := settings{Engine: `C:\a\pcs-rclone.exe`}
+	if p := driveIndexPath(cfg, cfg.Engine, netDriveName); p != "" {
+		t.Fatalf("index used while marked for deletion: %q", p)
+	}
+	if d, _, _ := driveHeaderStore(cfg, cfg.Engine, netDriveName, `D:\c\pcloud`); d != "" {
+		t.Fatalf("header store used while marked for deletion: %q", d)
+	}
+	clearStaleIndex()
+	if _, err := os.Stat(hdr); !os.IsNotExist(err) {
+		t.Fatal("header store not cleared at start")
+	}
+}
