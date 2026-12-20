@@ -56,6 +56,7 @@ type fillRig struct {
 	at      []time.Time // fake time of each fetch
 	fail    func(id string) error
 	busy    bool
+	quiet   time.Duration // with busy: how long programs have not read (0: reading now)
 	hs      *headerStore
 }
 
@@ -95,14 +96,26 @@ func newFillRig(t *testing.T, budget int64) *fillRig {
 	return r
 }
 
+// idle is the rig's drive: idle for d when not busy, or quiet for at least d.
+func (r *fillRig) idle(d time.Duration) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return !r.busy || (r.quiet > 0 && r.quiet >= d)
+}
+
 // run fills from src until stop holds (or 5 s pass).
-func (r *fillRig) run(t *testing.T, src fillSrc, stop func() bool) *fillStats {
+func (r *fillRig) run(t *testing.T, src fillSource, stop func() bool) *fillStats {
+	return r.runFocus(t, src, nil, stop)
+}
+
+// runFocus is run with folders browsed (focus) during the fill.
+func (r *fillRig) runFocus(t *testing.T, src fillSource, focus *fillFocus, stop func() bool) *fillStats {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	st := &fillStats{}
 	done := make(chan struct{})
 	go func() {
-		runFill(ctx, src, r.hs, func() bool { r.mu.Lock(); defer r.mu.Unlock(); return !r.busy }, 2, st)
+		runFill(ctx, src, r.hs, r.idle, 2, st, focus)
 		close(done)
 	}()
 	for end := time.Now().Add(5 * time.Second); !stop() && time.Now().Before(end); time.Sleep(time.Millisecond) {
@@ -219,15 +232,19 @@ func TestFillBacksOffOnErrors(t *testing.T) {
 // The fill counts the drive idle only when no program has read from it for 2 minutes.
 func TestIdleAfterTwoMinutesWithoutReads(t *testing.T) {
 	fsys := &FS{}
-	if !fsys.idle() {
+	if !fsys.idle(fillIdle) {
 		t.Fatal("a drive nothing has read from is busy")
 	}
 	fsys.lastRead.Store(time.Now().UnixNano())
-	if fsys.idle() {
+	if fsys.idle(fillIdle) || fsys.idle(fillFocusIdle) {
 		t.Fatal("idle right after a read")
 	}
+	fsys.lastRead.Store(time.Now().Add(-fillFocusIdle - time.Second).UnixNano())
+	if !fsys.idle(fillFocusIdle) || fsys.idle(fillIdle) {
+		t.Fatal("after a short pause: idle for the browsed folder's neighbours only")
+	}
 	fsys.lastRead.Store(time.Now().Add(-fillIdle - time.Second).UnixNano())
-	if !fsys.idle() {
+	if !fsys.idle(fillIdle) {
 		t.Fatal("busy 2 minutes after the last read")
 	}
 }
@@ -256,7 +273,10 @@ func TestFillWaitsForIndex(t *testing.T) {
 	src := &lateSrc{files: objs(2, 3*mib)}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { runFill(ctx, src, r.hs, func() bool { return true }, 2, &fillStats{}); close(done) }()
+	go func() {
+		runFill(ctx, src, r.hs, func(time.Duration) bool { return true }, 2, &fillStats{}, nil)
+		close(done)
+	}()
 	for end := time.Now().Add(5 * time.Second); len(r.fetchedIDs()) < 2 && time.Now().Before(end); time.Sleep(time.Millisecond) {
 	}
 	cancel()
@@ -268,5 +288,129 @@ func TestFillWaitsForIndex(t *testing.T) {
 	}
 	if waited := r.at[0].Sub(start); waited >= fillRest {
 		t.Fatalf("first photo filled %v after start: waited out the rest for the index", waited)
+	}
+}
+
+// tree is an index with photos in several folders, newest first.
+func tree(paths ...string) fillSrc {
+	var s fillSrc
+	for i, p := range paths {
+		s = append(s, fillObj{remote: p, id: fmt.Sprintf("f%d", 100+i), size: 3 * mib})
+	}
+	return s
+}
+
+func (r *fillRig) fetchedNames(src fillSrc) []string {
+	ids := map[string]string{}
+	for _, o := range src {
+		ids[idOf(o)] = o.Remote()
+	}
+	var out []string
+	for _, id := range r.fetchedIDs() {
+		out = append(out, ids[id])
+	}
+	return out
+}
+
+// A browsed part of the library is filled before the rest, newest first within
+// it, and then the fill returns to the whole library (fork P-17).
+func TestFillGoesToBrowsedPartFirst(t *testing.T) {
+	r := newFillRig(t, 100*mib)
+	src := tree("New/a.jpg", "New/b.jpg", "Years/2015/PCB/c.jpg", "Other/d.jpg", "years/2015/Trip/e.jpg")
+	focus := &fillFocus{}
+	focus.set("Years/2015")
+	r.runFocus(t, src, focus, func() bool { return len(r.fetchedIDs()) >= 5 })
+	got := fmt.Sprint(r.fetchedNames(src))
+	want := fmt.Sprint([]string{"Years/2015/PCB/c.jpg", "years/2015/Trip/e.jpg", "New/a.jpg", "New/b.jpg", "Other/d.jpg"})
+	if got != want {
+		t.Fatalf("fill order %s, want %s", got, want)
+	}
+}
+
+// The browsed part fills after a short pause in reading; the rest of the
+// library still waits for the drive to be idle for 2 minutes.
+func TestBrowsedPartNeedsOnlyAShortPause(t *testing.T) {
+	r := newFillRig(t, 100*mib)
+	r.busy, r.quiet = true, fillFocusIdle
+	src := tree("Elsewhere/a.jpg", "Years/2015/b.jpg", "Years/2015/c.jpg")
+	focus := &fillFocus{}
+	focus.set("Years/2015")
+	r.runFocus(t, src, focus, func() bool { r.mu.Lock(); defer r.mu.Unlock(); return len(r.slept) > 40 })
+	if got := fmt.Sprint(r.fetchedNames(src)); got != fmt.Sprint([]string{"Years/2015/b.jpg", "Years/2015/c.jpg"}) {
+		t.Fatalf("filled %s: want only the browsed part while the drive was in use", got)
+	}
+}
+
+// growSrc is an index that gains files after the first pass.
+type growSrc struct {
+	mu    sync.Mutex
+	calls int
+	first fillSrc
+	later fillSrc
+}
+
+func (s *growSrc) NewestFiles(keep func(string) bool) []fs.Object {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls++
+	if s.calls == 1 {
+		return s.first.NewestFiles(keep)
+	}
+	return s.later.NewestFiles(keep)
+}
+
+// Browsing during the fill's rest between passes ends the rest.
+func TestBrowsingEndsTheRest(t *testing.T) {
+	r := newFillRig(t, 100*mib)
+	all := tree("Done/a.jpg", "Years/2015/b.jpg")
+	src := &growSrc{first: all[:1], later: all}
+	focus := &fillFocus{}
+	var restStart time.Time
+	go func() {
+		for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+			r.mu.Lock()
+			resting := len(r.fetched) == 1 && len(r.slept) > 0 && r.slept[len(r.slept)-1] == fillIndexWait
+			if resting {
+				restStart = r.at[0]
+			}
+			r.mu.Unlock()
+			if resting {
+				focus.set("Years/2015")
+				return
+			}
+		}
+	}()
+	r.runFocus(t, src, focus, func() bool { return len(r.fetchedIDs()) >= 2 })
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.at) < 2 {
+		t.Fatal("the browsed folder was not filled")
+	}
+	if waited := r.at[1].Sub(restStart); waited >= fillRest/2 { // with the rest kept: at least 10 min
+		t.Fatalf("browsed folder filled %v after browsing: the rest was not cut short", waited)
+	}
+}
+
+// A listed folder with photos makes its parent the browsed part (its
+// neighbours are likely next); a top-level folder is its own part; a folder
+// without photos or videos changes nothing.
+func TestBrowsedPartOfListedFolder(t *testing.T) {
+	for _, c := range []struct{ dir, want string }{
+		{"/Pictures/Years/2015/PCB 2015", "Pictures/Years/2015"},
+		{"/Pictures", "Pictures"},
+		{"/", ""},
+	} {
+		if got := browsedPart(c.dir); got != c.want {
+			t.Errorf("browsedPart(%q) = %q, want %q", c.dir, got, c.want)
+		}
+	}
+	fsys := &FS{focus: &fillFocus{}}
+	fsys.noteFolder("/A/B", []string{"notes.pdf"})
+	if d, _ := fsys.focus.get(); d != "" {
+		t.Fatalf("a folder without photos set the browsed part: %q", d)
+	}
+	fsys.noteFolder("/A/B", []string{"notes.pdf", "IMG_1.HEIC"})
+	if d, _ := fsys.focus.get(); d != "A" {
+		t.Fatalf("browsed part %q, want A", d)
 	}
 }

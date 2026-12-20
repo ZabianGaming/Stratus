@@ -115,6 +115,11 @@ try it on a small or test folder first.
   have never opened shows its dates at once (60 photos: under 1 s, was 39 s). Settings →
   Cache → Photo details turns it off and sets its space (4 GB by default, about 32,000
   photos; about 128 KB each).
+- **Photo details follow where you browse (ADR-0023).** The background fill now takes the
+  part of your library you are browsing first: open a photo folder and its neighbouring
+  folders (everything in its parent folder) get their details next, after a 10-second
+  pause in reading instead of 2 minutes. Then the fill carries on with the rest. It
+  downloads no more than before and keeps the same gentle rate.
 - Fix: the cache section's Save, Choose… and Reset to default buttons did nothing.
 - Docs: the first live run of the change-feed checks passed on v0.2.0 (an idle hour with
   no runs; a file deleted in pCloud reached the PC within seconds).

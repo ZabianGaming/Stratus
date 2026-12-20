@@ -35,6 +35,7 @@ type FS struct {
 	prefetch  *prefetcher        // fork P-13: nil = off
 	headers   *headerStore       // fork P-15: nil = off
 	lastRead  atomic.Int64       // fork P-16: unix ns of the last read by a program
+	focus     *fillFocus         // fork P-17: the browsed part, filled first
 	fillStop  context.CancelFunc // fork P-16
 }
 
@@ -241,6 +242,15 @@ func (fsys *FS) Readdir(dirPath string,
 		return translateError(err)
 	}
 	fsys.prefetch.dir(dirPath, nodes) // fork P-13
+	if fsys.focus != nil {            // fork P-17: the fill goes here first
+		names := make([]string, 0, len(nodes))
+		for _, n := range nodes {
+			if n.IsFile() {
+				names = append(names, n.Name())
+			}
+		}
+		fsys.noteFolder(dirPath, names)
+	}
 
 	// Optionally, create a struct stat that describes the file as
 	// for getattr (but FUSE only looks at st_ino and the

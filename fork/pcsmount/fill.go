@@ -5,6 +5,8 @@ package pcsmount
 import (
 	"context"
 	"errors"
+	"path"
+	"strings"
 	"sync"
 	"time"
 
@@ -18,9 +20,16 @@ import (
 // folder never opened before shows its details without downloads. It runs only
 // while the drive serves no one (no read for fillIdle), at most fillRate
 // requests a second, and stops when the store is full instead of evicting.
+//
+// Fork P-17: the part of the library being browsed goes first. A listed folder
+// with photos or videos makes its parent folder the browsed part; the fill
+// takes that part's files (newest first) after a short pause in reading
+// (fillFocusIdle), then returns to the whole library. Browsing ends the rest
+// between passes. The order changes, not the amount fetched or the rate.
 
 const (
 	fillIdle      = 2 * time.Minute
+	fillFocusIdle = 10 * time.Second // for the browsed part (P-17)
 	fillRest      = 10 * time.Minute // between passes: new photos come from the index
 	fillIndexWait = 30 * time.Second // until the index is built
 	fillFullPause = time.Hour
@@ -63,6 +72,65 @@ type fillView struct {
 	Bytes, Limit  int64
 	Paused        string // "", "busy", "full", "rate-limited", "error"
 	On            bool
+	Focus         string // the browsed part being filled first (P-17)
+}
+
+// fillFocus is the part of the library being browsed (P-17): a folder path
+// relative to the drive's root, "" for none. seq changes with each new part.
+type fillFocus struct {
+	mu  sync.Mutex
+	dir string
+	seq int
+}
+
+func (f *fillFocus) set(dir string) {
+	if f == nil {
+		return
+	}
+	f.mu.Lock()
+	if dir != f.dir {
+		f.dir = dir
+		f.seq++
+	}
+	f.mu.Unlock()
+}
+
+func (f *fillFocus) get() (string, int) {
+	if f == nil {
+		return "", 0
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.dir, f.seq
+}
+
+// browsedPart is the part of the library a listed folder belongs to: its
+// parent, or the folder itself at the top level.
+func browsedPart(dirPath string) string {
+	p := strings.Trim(dirPath, "/")
+	if p == "" {
+		return ""
+	}
+	if parent := path.Dir(p); parent != "." {
+		return parent
+	}
+	return p
+}
+
+// within is the files of dir and its subfolders (names compared ignoring case,
+// as the drive does on Windows), in the given order.
+func within(files []fs.Object, dir string) []fs.Object {
+	if dir == "" {
+		return nil
+	}
+	pre := strings.ToLower(dir) + "/"
+	var out []fs.Object
+	for _, o := range files {
+		if strings.HasPrefix(strings.ToLower(o.Remote()), pre) {
+			out = append(out, o)
+		}
+	}
+	return out
 }
 
 func (s *fillStats) snapshot() fillView {
@@ -85,7 +153,7 @@ func entrySize(size int64) int64 {
 	return hdrMeta + hdrHead + hdrTail
 }
 
-func runFill(ctx context.Context, src fillSource, hs *headerStore, idle func() bool, rate float64, st *fillStats) {
+func runFill(ctx context.Context, src fillSource, hs *headerStore, idle func(time.Duration) bool, rate float64, st *fillStats, focus *fillFocus) {
 	st.set(func(s *fillView) { s.On, s.Limit = true, hs.budget })
 	var last time.Time
 	wait := fillBackoff
@@ -97,29 +165,52 @@ func runFill(ctx context.Context, src fillSource, hs *headerStore, idle func() b
 			}
 			continue
 		}
-		stored := 0
+		stored := func(o fs.Object) bool {
+			id := idOf(o)
+			return id == "" || hs.Has(id, o.Size(), o.ModTime(ctx))
+		}
+		n := 0
 		for _, o := range files {
-			if id := idOf(o); id != "" && hs.Has(id, o.Size(), o.ModTime(ctx)) {
-				stored++
+			if idOf(o) != "" && stored(o) {
+				n++
 			}
 		}
-		st.set(func(s *fillView) { s.Total, s.Stored, s.Bytes, s.Paused = len(files), stored, hs.Used(), "" })
+		st.set(func(s *fillView) { s.Total, s.Stored, s.Bytes, s.Paused = len(files), n, hs.Used(), "" })
 		pause := fillRest
-		for _, o := range files {
-			id, size, mod := idOf(o), o.Size(), o.ModTime(ctx)
-			if id == "" || hs.Has(id, size, mod) {
-				continue
+		var part []fs.Object // the browsed part's files not yet tried (P-17)
+		seen, i, j := -1, 0, 0
+		for {
+			if dir, seq := focus.get(); seq != seen {
+				seen, part, j = seq, within(files, dir), 0
+				st.set(func(s *fillView) { s.Focus = dir })
 			}
+			for j < len(part) && stored(part[j]) {
+				j++
+			}
+			for i < len(files) && stored(files[i]) {
+				i++
+			}
+			var o fs.Object
+			need := fillIdle
+			if j < len(part) {
+				o, need = part[j], fillFocusIdle
+			} else if i < len(files) {
+				o = files[i]
+			} else {
+				break
+			}
+			id, size, mod := idOf(o), o.Size(), o.ModTime(ctx)
 			if hs.Used()+entrySize(size) > hs.budget-hs.budget/20 {
 				st.set(func(s *fillView) { s.Paused = "full" })
 				pause = fillFullPause
 				break
 			}
-			for !idle() {
+			if !idle(need) {
 				st.set(func(s *fillView) { s.Paused = "busy" })
 				if !fillSleep(ctx, 5*time.Second) {
 					return
 				}
+				continue // the browsed part may have changed meanwhile
 			}
 			reqs := 3.0 // a download link, the start and the end
 			if size <= hdrWhole {
@@ -132,11 +223,17 @@ func runFill(ctx context.Context, src fillSource, hs *headerStore, idle func() b
 			}
 			last = fillNow()
 			err := hs.Fill(ctx, o, id, size, mod)
-			switch {
-			case err == nil:
+			if err == nil {
 				wait = fillBackoff
 				st.set(func(s *fillView) { s.Stored++; s.Bytes, s.Paused = hs.Used(), "" })
 				continue
+			}
+			if j < len(part) && part[j] == o { // move on; the whole-library pass retries it
+				j++
+			} else {
+				i++
+			}
+			switch {
 			case ctx.Err() != nil:
 				return
 			case errors.Is(err, pcsindex.ErrRateLimited):
@@ -158,8 +255,14 @@ func runFill(ctx context.Context, src fillSource, hs *headerStore, idle func() b
 				wait = min(wait*2, fillBackoffTo)
 			}
 		}
-		if !fillSleep(ctx, pause) {
-			return
+		// Rest; browsing a new part ends it (P-17).
+		for waited := time.Duration(0); waited < pause; waited += fillIndexWait {
+			if !fillSleep(ctx, min(fillIndexWait, pause-waited)) {
+				return
+			}
+			if _, seq := focus.get(); seq != seen {
+				break
+			}
 		}
 	}
 }
@@ -190,13 +293,28 @@ func (fsys *FS) startFill() {
 	currentMu.Lock()
 	currentFill = st
 	currentMu.Unlock()
-	go runFill(ctx, src, fsys.headers, fsys.idle, fillRate, st)
+	fsys.focus = &fillFocus{}
+	go runFill(ctx, src, fsys.headers, fsys.idle, fillRate, st, fsys.focus)
 }
 
-// idle reports whether no program has read from the drive for fillIdle.
-func (fsys *FS) idle() bool {
+// idle reports whether no program has read from the drive for d.
+func (fsys *FS) idle(d time.Duration) bool {
 	last := fsys.lastRead.Load()
-	return last == 0 || time.Since(time.Unix(0, last)) >= fillIdle
+	return last == 0 || time.Since(time.Unix(0, last)) >= d
+}
+
+// noteFolder makes a listed folder's part of the library the fill's first
+// (P-17), when the folder holds photos or videos.
+func (fsys *FS) noteFolder(dirPath string, names []string) {
+	if fsys.focus == nil {
+		return
+	}
+	for _, n := range names {
+		if headerType(n) {
+			fsys.focus.set(browsedPart(dirPath))
+			return
+		}
+	}
 }
 
 // currentFill is the running mount's fill progress for rc pcs/headers.
@@ -220,7 +338,7 @@ func init() {
 			}
 			if st != nil {
 				s := st.snapshot()
-				out["on"], out["stored"], out["total"], out["paused"] = s.On, s.Stored, s.Total, s.Paused
+				out["on"], out["stored"], out["total"], out["paused"], out["focus"] = s.On, s.Stored, s.Total, s.Paused, s.Focus
 			}
 			return out, nil
 		},

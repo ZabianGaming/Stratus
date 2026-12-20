@@ -101,6 +101,13 @@ previews loaded slowly; pCloud Drive has neither problem. Evidence, all read-onl
    newest first, stops when the 4 GB store is full) made a never-opened folder of 60 photos
    show its dates in 0.76 s on the sandbox. The owner's library (about 60,000 images) needs
    about 7.5 GB and about 2 days of idle time; the size is a setting.
+   *Built 2026-12-20 (P-17):* the owner's first real-library run (54,118 items indexed in
+   about 13 s; 37,196 photos and videos to fill) showed older folders still slow on a
+   first visit, since the newest-first fill reaches them last. The fill now takes the part
+   of the library being browsed first: a listed folder with photos or videos makes its
+   parent the browsed part (opening `2015/Trip` readies the rest of `2015`), filled newest
+   first after only 10 s without reads, then the fill returns to the whole library;
+   browsing also ends its 10-minute rest. Same requests and rate, only the order changes.
 
 The fork keeps its rule of adding packages only: no tracked rclone file is edited; the
 copied `cmount` is re-copied and re-patched on each rclone re-pin.
