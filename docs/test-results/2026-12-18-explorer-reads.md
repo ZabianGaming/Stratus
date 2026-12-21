@@ -77,3 +77,15 @@ opened: the fill stored 177 of the sandbox's 178 photos (84.9 MB) in 9 minutes (
 requests/s in practice: each request takes about 0.4–1 s), then a folder never opened
 before showed all 60 dates in **0.76 s** (31.6 s with the header store alone, 38.5 s
 before). At that pace 60,000 photos take about 2 days of idle time.
+
+## 2026-12-21: header store on the real library (owner's PC, read-only measurement)
+
+After about 40 hours of the background fill with a 10 GB limit: 31,331 of 37,196 photos and
+videos stored and the fill stopped as full (95 % of the limit). On disk: 11,444 entries
+for files up to 1 MB, kept whole, used 7.72 GB; the other 19,887 entries (start and end,
+128 KB each) used about 2.5 GB. Change (fork P-18): whole only up to 256 KB; older whole
+entries trimmed at start. Estimated result: about 4 GB for the stored photos, about 4.7 GB
+for all of them. Drive log over the same time: 6 change-feed timeouts (each retried after
+2 s), one listing of Stratus's own lease folder after it was removed (retried, recovered),
+the rclone link-query error at each start (now silenced) and about 9,600 unchanged
+cache lines (now dropped).

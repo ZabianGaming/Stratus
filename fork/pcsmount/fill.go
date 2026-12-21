@@ -283,18 +283,22 @@ func (fsys *FS) startFill() {
 	currentMu.Lock()
 	currentHS = fsys.headers
 	currentMu.Unlock()
-	src, ok := fsys.VFS.Fs().(fillSource)
-	if !fillOn || !ok {
-		return
-	}
 	ctx, cancel := context.WithCancel(context.Background())
 	fsys.fillStop = cancel
+	src, ok := fsys.VFS.Fs().(fillSource)
+	if !fillOn || !ok {
+		go fsys.headers.trimWhole(ctx) // fork P-18
+		return
+	}
 	st := &fillStats{}
 	currentMu.Lock()
 	currentFill = st
 	currentMu.Unlock()
 	fsys.focus = &fillFocus{}
-	go runFill(ctx, src, fsys.headers, fsys.idle, fillRate, st, fsys.focus)
+	go func() {
+		fsys.headers.trimWhole(ctx) // fork P-18: frees space before filling
+		runFill(ctx, src, fsys.headers, fsys.idle, fillRate, st, fsys.focus)
+	}()
 }
 
 // idle reports whether no program has read from the drive for d.

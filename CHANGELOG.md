@@ -120,6 +120,12 @@ try it on a small or test folder first.
   folders (everything in its parent folder) get their details next, after a 10-second
   pause in reading instead of 2 minutes. Then the fill carries on with the rest. It
   downloads no more than before and keeps the same gentle rate.
+- **Photo details take less than half the space (ADR-0023).** Photos are now kept whole only
+  up to 256 KB (was 1 MB); larger ones keep just their start and end. Photos already stored
+  are cut down at the next start without downloading anything. A 60,000-photo library
+  fits in about 5 GB instead of filling 10 GB.
+- The Network Drive's log no longer shows a false "symlinks not supported" error at every
+  start, nor a cache line every 15 seconds when nothing changed.
 - Fix: the cache section's Save, Choose… and Reset to default buttons did nothing.
 - Docs: the first live run of the change-feed checks passed on v0.2.0 (an idle hour with
   no runs; a file deleted in pCloud reached the PC within seconds).

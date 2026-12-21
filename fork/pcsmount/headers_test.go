@@ -5,6 +5,8 @@ package pcsmount
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -295,18 +297,128 @@ func TestEntriesSurviveRestartTornDropped(t *testing.T) {
 
 // A small file is kept whole with one request: cheaper than two for its ends.
 func TestSmallFileKeptWhole(t *testing.T) {
-	fsys, w, _ := newHeaderFS(t, 100*mib, map[string]int{"s.jpg": 500 << 10})
+	fsys, w, _ := newHeaderFS(t, 100*mib, map[string]int{"s.jpg": 200 << 10})
 	ctx := context.Background()
 	node := fileNode(t, fsys, "s.jpg")
 	p := make([]byte, 64<<10)
 	if _, ok := fsys.headers.serve(ctx, node, p, 0); !ok {
 		t.Fatal("not served")
 	}
-	if n, ok := fsys.headers.serve(ctx, node, p, 200<<10); !ok || n != len(p) || !bytes.Equal(p, pattern(500 << 10)[200<<10:264<<10]) {
+	if n, ok := fsys.headers.serve(ctx, node, p, 100<<10); !ok || n != len(p) || !bytes.Equal(p, pattern(200 << 10)[100<<10:164<<10]) {
 		t.Fatalf("middle of a small file: n=%d ok=%v", n, ok)
 	}
-	if _, ranges := w.counts(); len(ranges) != 1 || ranges[0] != "RangeOption(0,511999)" {
+	if _, ranges := w.counts(); len(ranges) != 1 || ranges[0] != "RangeOption(0,204799)" {
 		t.Fatalf("fetched %v, want the whole file once", ranges)
+	}
+}
+
+// A photo over 256 KB keeps only its start and end: whole, the 11,444 photos
+// up to 1 MB of a real library took 7.7 GB of a 10 GB store (2026-12-21).
+func TestMidSizeFileKeepsOnlyEnds(t *testing.T) {
+	fsys, _, _ := newHeaderFS(t, 100*mib, map[string]int{"m.jpg": 700 << 10})
+	ctx := context.Background()
+	node := fileNode(t, fsys, "m.jpg")
+	p := make([]byte, 64<<10)
+	if _, ok := fsys.headers.serve(ctx, node, p, 0); !ok {
+		t.Fatal("start not served")
+	}
+	if used := fsys.headers.Used(); used != hdrMeta+hdrHead+hdrTail {
+		t.Fatalf("store holds %d bytes for a 700 KB photo, want only its ends", used)
+	}
+	if n, ok := fsys.headers.serve(ctx, node, p, 700<<10-64<<10); !ok || n != len(p) || !bytes.Equal(p, pattern(700 << 10)[700<<10-64<<10:]) {
+		t.Fatalf("end: n=%d ok=%v", n, ok)
+	}
+}
+
+// writeEntry writes an entry as an older store did: data is the whole file
+// when head is size.
+func writeEntry(t *testing.T, dir, id string, size int64, head, tail int64, data []byte) {
+	t.Helper()
+	b := make([]byte, hdrMeta)
+	copy(b, hdrMagic)
+	le := binary.LittleEndian
+	le.PutUint64(b[8:], uint64(size))
+	le.PutUint64(b[16:], uint64(hdrTime.Unix()))
+	le.PutUint64(b[24:], uint64(head))
+	le.PutUint64(b[32:], uint64(tail))
+	b = append(b, data...)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, id+".hdr"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Whole entries an older store kept for files over the new limit are cut to
+// their ends from the bytes on disk, without downloading; their last use is
+// kept; small whole entries stay whole.
+func TestOldWholeEntriesTrimmed(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "h")
+	big, small := pattern(700<<10), pattern(100<<10)
+	writeEntry(t, dir, "f1", int64(len(big)), int64(len(big)), 0, big)
+	writeEntry(t, dir, "f2", int64(len(small)), int64(len(small)), 0, small)
+	old := time.Now().Add(-48 * time.Hour).Truncate(time.Second)
+	if err := os.Chtimes(filepath.Join(dir, "f1.hdr"), old, old); err != nil {
+		t.Fatal(err)
+	}
+	fetched := 0
+	hs, err := openHeaders(dir, 100*mib, func(context.Context, fs.Object, string, [][2]int64) ([][]byte, error) {
+		fetched++
+		return nil, errors.New("no downloads")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := hs.trimWhole(context.Background()); n != 1 {
+		t.Fatalf("trimmed %d entries, want 1", n)
+	}
+	if st, err := os.Stat(filepath.Join(dir, "f1.hdr")); err != nil || !st.ModTime().Equal(old) || !hs.ents["f1"].used.Equal(old) {
+		t.Fatalf("last use not kept by the trim (eviction order): %v", err)
+	}
+	if want := int64(2*hdrMeta + hdrHead + hdrTail + len(small)); hs.Used() != want {
+		t.Fatalf("store holds %d bytes, want %d", hs.Used(), want)
+	}
+	p := make([]byte, 64<<10)
+	if n, ok := hs.Get("f1", int64(len(big)), hdrTime, 0, p); !ok || n != len(p) || !bytes.Equal(p, big[:64<<10]) {
+		t.Fatalf("start after trim: n=%d ok=%v", n, ok)
+	}
+	if n, ok := hs.Get("f1", int64(len(big)), hdrTime, int64(len(big))-64<<10, p); !ok || n != len(p) || !bytes.Equal(p, big[len(big)-64<<10:]) {
+		t.Fatalf("end after trim: n=%d ok=%v", n, ok)
+	}
+	if _, ok := hs.Get("f1", int64(len(big)), hdrTime, 300<<10, p); ok {
+		t.Fatal("middle served after trim")
+	}
+	if n, ok := hs.Get("f2", int64(len(small)), hdrTime, 30<<10, p); !ok || !bytes.Equal(p[:n], small[30<<10:94<<10]) {
+		t.Fatal("small whole entry changed")
+	}
+	// A restart reads the trimmed entry.
+	hs2, err := openHeaders(dir, 100*mib, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hs2.Has("f1", int64(len(big)), hdrTime) || hs2.trimWhole(context.Background()) != 0 {
+		t.Fatal("trimmed entry not kept over a restart")
+	}
+	if fetched != 0 {
+		t.Fatalf("%d downloads while trimming", fetched)
+	}
+}
+
+// A read that raced a trim of its entry is never answered with bytes of the
+// new layout at the old offsets.
+func TestGetRacingTrimNotServed(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "h")
+	big := pattern(700 << 10)
+	writeEntry(t, dir, "f1", int64(len(big)), int64(len(big)), 0, big)
+	hs, err := openHeaders(dir, 100*mib, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hs.afterLookup = func() { hs.afterLookup = nil; hs.trimWhole(context.Background()) }
+	p := make([]byte, 32<<10)
+	if n, ok := hs.Get("f1", int64(len(big)), hdrTime, 80<<10, p); ok && !bytes.Equal(p[:n], big[80<<10:112<<10]) {
+		t.Fatal("wrong bytes served while the entry was trimmed")
 	}
 }
 

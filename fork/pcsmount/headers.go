@@ -32,8 +32,10 @@ const (
 	hdrMagic = "PCSHDR01"
 	// hdrWhole: files up to this size are kept whole. One request for the
 	// whole file costs less than two for its ends (pCloud answers about 2 a
-	// second per connection), and Explorer's thumbnails can use it all.
-	hdrWhole = 1 << 20
+	// second per connection), and Explorer's thumbnails can use it all. Kept
+	// at 256 KB (at most twice the ends): at 1 MB, whole small photos took
+	// 7.7 GB of a 10 GB store on a real library (fork P-18, 2026-12-21).
+	hdrWhole = 256 << 10
 	hdrMeta  = 8 + 4*8 // magic, size, modified (unix s), head length, tail length
 )
 
@@ -101,6 +103,8 @@ type headerStore struct {
 	ents     map[string]*hdrEntry
 	used     int64
 	inflight map[string]chan struct{}
+
+	afterLookup func() // test hook: between Get's lookup and its read
 }
 
 func openHeaders(dir string, budget int64, fetch fetchFunc) (*headerStore, error) {
@@ -233,6 +237,9 @@ func (h *headerStore) Get(id string, size int64, mod time.Time, off int64, p []b
 		e.touched = now
 	}
 	h.mu.Unlock()
+	if h.afterLookup != nil {
+		h.afterLookup()
+	}
 	f, err := os.Open(h.file(id))
 	if err != nil {
 		return 0, false
@@ -240,6 +247,12 @@ func (h *headerStore) Get(id string, size int64, mod time.Time, off int64, p []b
 	defer f.Close()
 	n, err := f.ReadAt(p[:end-off], at)
 	if err != nil && n != int(end-off) {
+		return 0, false
+	}
+	h.mu.Lock()
+	same := h.ents[id] == e // not replaced (trimmed) while read: the offsets held
+	h.mu.Unlock()
+	if !same {
 		return 0, false
 	}
 	if touch {
@@ -318,6 +331,74 @@ func (h *headerStore) Fill(ctx context.Context, o fs.Object, id string, size int
 	h.evict()
 	h.mu.Unlock()
 	return nil
+}
+
+// trimWhole cuts entries an older store kept whole, for files now over
+// hdrWhole, to their start and end, from the bytes on disk (fork P-18). It
+// keeps each entry's last use and returns how many it cut.
+func (h *headerStore) trimWhole(ctx context.Context) int {
+	h.mu.Lock()
+	var ids []string
+	for id, e := range h.ents {
+		if e.size > hdrWhole && e.head == e.size && e.tail == 0 {
+			ids = append(ids, id)
+		}
+	}
+	h.mu.Unlock()
+	n := 0
+	for _, id := range ids {
+		if ctx.Err() != nil {
+			break
+		}
+		h.mu.Lock()
+		e := h.ents[id]
+		h.mu.Unlock()
+		if e == nil || e.head != e.size || e.tail != 0 {
+			continue
+		}
+		b := make([]byte, hdrMeta+hdrHead+hdrTail)
+		f, err := os.Open(h.file(id))
+		if err != nil {
+			continue
+		}
+		_, err1 := f.ReadAt(b[hdrMeta:hdrMeta+hdrHead], hdrMeta)
+		_, err2 := f.ReadAt(b[hdrMeta+hdrHead:], hdrMeta+e.size-hdrTail)
+		_ = f.Close()
+		if err1 != nil || err2 != nil {
+			continue
+		}
+		copy(b, hdrMagic)
+		le := binary.LittleEndian
+		le.PutUint64(b[8:], uint64(e.size))
+		le.PutUint64(b[16:], uint64(e.mod))
+		le.PutUint64(b[24:], hdrHead)
+		le.PutUint64(b[32:], hdrTail)
+		h.mu.Lock()
+		if h.ents[id] != e { // changed meanwhile
+			h.mu.Unlock()
+			continue
+		}
+		tmp := h.file(id) + ".tmp"
+		if err := os.WriteFile(tmp, b, 0o600); err != nil {
+			h.mu.Unlock()
+			continue
+		}
+		_ = os.Chtimes(tmp, e.touched, e.touched)
+		if err := os.Rename(tmp, h.file(id)); err != nil { // held open: next start
+			_ = os.Remove(tmp)
+			h.mu.Unlock()
+			continue
+		}
+		ne := &hdrEntry{size: e.size, mod: e.mod, head: hdrHead, tail: hdrTail, used: e.used, touched: e.touched}
+		h.used += ne.disk() - e.disk()
+		h.ents[id] = ne
+		h.mu.Unlock()
+		n++
+	}
+	if n > 0 {
+		fs.Infof(nil, "headers: kept only the start and end of %d photos stored whole before", n)
+	}
+	return n
 }
 
 // evict removes least recently used entries until the store fits its budget,

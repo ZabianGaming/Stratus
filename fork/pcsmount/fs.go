@@ -537,6 +537,9 @@ func (fsys *FS) Symlink(target string, newpath string) (errc int) {
 // Readlink reads the target of a symbolic link.
 func (fsys *FS) Readlink(path string) (errc int, linkPath string) {
 	defer log.Trace(path, "")("errc=%v, linkPath=%q", &errc, &linkPath)
+	if !fsys.VFS.Opt.Links { // fork P-18: Windows asks at every start; no error line for it
+		return -fuse.ENOSYS, ""
+	}
 	linkPath, err := fsys.VFS.Readlink(path)
 	return translateError(err), linkPath
 }

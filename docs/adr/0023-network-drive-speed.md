@@ -108,6 +108,14 @@ previews loaded slowly; pCloud Drive has neither problem. Evidence, all read-onl
    parent the browsed part (opening `2015/Trip` readies the rest of `2015`), filled newest
    first after only 10 s without reads, then the fill returns to the whole library;
    browsing also ends its 10-minute rest. Same requests and rate, only the order changes.
+   *Changed 2026-12-21 (P-18):* on the real library the store reached its 10 GB limit at
+   31,331 of 37,196 photos: the 11,444 photos up to 1 MB, kept whole, took 7.72 GB. Files
+   are now kept whole only up to 256 KB (at most twice the 128 KB of ends); older whole
+   entries are cut to their ends at the next start, from the bytes on disk, without
+   downloads, before the fill resumes. The whole library then needs about 4.7 GB. Cost:
+   a medium thumbnail of a 256 KB–1 MB photo downloads on its first view. Also: the drive
+   no longer logs an error for Windows' link query at start, nor the cache's unchanged
+   15-second "cleaned" line.
 
 The fork keeps its rule of adding packages only: no tracked rclone file is edited; the
 copied `cmount` is re-copied and re-patched on each rclone re-pin.

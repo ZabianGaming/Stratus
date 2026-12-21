@@ -152,9 +152,9 @@ the `pcsindex` saved index (fork P-14): listings from a local file kept current 
 pCloud's diff feed; sandbox live check passed (sandbox folder recreated). Open: the
 owner's check on the real library (build time, size, moves). Built
 2026-12-18 (plan Tasks 7–9): Explorer's reads measured; header store (fork P-15) and its
-background fill (P-16), with a Photo details setting; 2026-12-20: the fill goes to the browsed part of the library first (P-17). Open: the owner's run on the real
+background fill (P-16), with a Photo details setting; 2026-12-20: the fill goes to the browsed part of the library first (P-17); 2026-12-21: whole entries only up to 256 KB, older ones trimmed at start (P-18; the real library filled 10 GB at 31,331 of 37,196 photos). Open: the owner's run on the real
 library (fill progress over a few days, then never-opened folders), the header store's
-default size (4 GB holds about 32,000 of about 60,000 photos). Whole-branch review done
+default size (4 GB; the whole library needs about 4.7 GB since P-18). Whole-branch review done
 (fixes in, see `fork/PATCHES.md`); deferred minors: notifications while the index build
 keeps failing, bbolt corruption after open, header entry removal while open on Windows,
 the fill's 10-minute full rescan, size-0 and 200-reply edge cases, header store in the
