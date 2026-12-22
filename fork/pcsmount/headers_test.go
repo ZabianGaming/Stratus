@@ -184,14 +184,14 @@ func TestHeaderServedWithoutVFS(t *testing.T) {
 }
 
 func TestReadOutsideHeaderGoesToVFS(t *testing.T) {
-	fsys, w, _ := newHeaderFS(t, 100*mib, map[string]int{"a.jpg": 3 * mib, "b.png": mib})
+	fsys, w, _ := newHeaderFS(t, 100*mib, map[string]int{"a.jpg": 3 * mib, "b.pdf": mib})
 	ctx := context.Background()
 	p := make([]byte, 64<<10)
 	if _, ok := fsys.headers.serve(ctx, fileNode(t, fsys, "a.jpg"), p, mib); ok {
 		t.Fatal("a read from the middle served by the header store")
 	}
-	if _, ok := fsys.headers.serve(ctx, fileNode(t, fsys, "b.png"), p, 0); ok {
-		t.Fatal("a PNG (read whole by Explorer) served by the header store")
+	if _, ok := fsys.headers.serve(ctx, fileNode(t, fsys, "b.pdf"), p, 0); ok {
+		t.Fatal("a PDF (not a stored type) served by the header store")
 	}
 	if opens, _ := w.counts(); opens != 0 {
 		t.Fatalf("header store fetched for reads it does not serve (%d)", opens)
@@ -335,7 +335,7 @@ func TestMidSizeFileKeepsOnlyEnds(t *testing.T) {
 func writeEntry(t *testing.T, dir, id string, size int64, head, tail int64, data []byte) {
 	t.Helper()
 	b := make([]byte, hdrMeta)
-	copy(b, hdrMagic)
+	copy(b, hdrMagicV1)
 	le := binary.LittleEndian
 	le.PutUint64(b[8:], uint64(size))
 	le.PutUint64(b[16:], uint64(hdrTime.Unix()))
@@ -469,5 +469,59 @@ func TestCachedFileNotFetched(t *testing.T) {
 	}
 	if _, after := w.counts(); len(after) != len(before) {
 		t.Fatalf("fetched %v for a cached file", after[len(before):])
+	}
+}
+
+// Explorer reads a PNG, GIF or BMP whole, even for details: up to 16 MB they
+// are kept whole, every part served from the store (fork P-19).
+func TestPNGKeptWhole(t *testing.T) {
+	fsys, w, _ := newHeaderFS(t, 100*mib, map[string]int{"s.png": 3 * mib})
+	ctx := context.Background()
+	node := fileNode(t, fsys, "s.png")
+	p := make([]byte, 64<<10)
+	for _, off := range []int64{0, mib + 12345, 3*mib - 64<<10} {
+		if n, ok := fsys.headers.serve(ctx, node, p, off); !ok || n != len(p) || !bytes.Equal(p, pattern(3 * mib)[off:off+64<<10]) {
+			t.Fatalf("offset %d: n=%d ok=%v", off, n, ok)
+		}
+	}
+	if _, ranges := w.counts(); len(ranges) != 1 || ranges[0] != "RangeOption(0,3145727)" {
+		t.Fatalf("fetched %v, want the whole file once", ranges)
+	}
+	if used := fsys.headers.Used(); used != hdrMeta+3*mib {
+		t.Fatalf("store holds %d bytes", used)
+	}
+}
+
+// Over 16 MB a PNG is not stored: nothing is fetched for it.
+func TestHugePNGNotStored(t *testing.T) {
+	fsys, w, _ := newHeaderFS(t, 100*mib, map[string]int{"big.png": 20 * mib})
+	node := fileNode(t, fsys, "big.png")
+	if _, ok := fsys.headers.serve(context.Background(), node, make([]byte, 64<<10), 0); ok {
+		t.Fatal("served from the store")
+	}
+	if _, ranges := w.counts(); len(ranges) != 0 {
+		t.Fatalf("fetched %v", ranges)
+	}
+}
+
+// A PNG kept whole is not cut to its ends at the next start.
+func TestWholeTypeNotTrimmed(t *testing.T) {
+	fsys, _, dir := newHeaderFS(t, 100*mib, map[string]int{"s.png": 3 * mib})
+	ctx := context.Background()
+	node := fileNode(t, fsys, "s.png")
+	p := make([]byte, 64<<10)
+	if _, ok := fsys.headers.serve(ctx, node, p, 0); !ok {
+		t.Fatal("not served")
+	}
+	_, id, _ := pcloudObject(ctx, node)
+	hs, err := openHeaders(dir, 100*mib, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := hs.trimWhole(ctx); n != 0 {
+		t.Fatalf("trimmed %d", n)
+	}
+	if _, ok := hs.Get(id, 3*mib, hdrTime, mib, p); !ok {
+		t.Fatal("middle of the PNG lost after a restart")
 	}
 }

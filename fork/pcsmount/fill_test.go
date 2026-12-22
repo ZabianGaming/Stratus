@@ -414,3 +414,27 @@ func TestBrowsedPartOfListedFolder(t *testing.T) {
 		t.Fatalf("browsed part %q, want A", d)
 	}
 }
+
+// The fill stores PNGs whole and leaves out those over 16 MB, which are not
+// counted (fork P-19).
+func TestFillStoresPNGWholeSkipsHuge(t *testing.T) {
+	r := newFillRig(t, 100*mib)
+	src := fillSrc{
+		fillObj{remote: "a.png", id: "f1", size: 3 * mib},
+		fillObj{remote: "huge.png", id: "f2", size: 20 * mib},
+		fillObj{remote: "b.jpg", id: "f3", size: 3 * mib},
+	}
+	st := r.run(t, src, func() bool { return len(r.fetchedIDs()) >= 2 })
+	if got := fmt.Sprint(r.fetchedIDs()); got != "[f1 f3]" {
+		t.Fatalf("filled %s", got)
+	}
+	if !r.hs.Has("f1", 3*mib, hdrTime) {
+		t.Fatal("PNG not stored")
+	}
+	if n, ok := r.hs.Get("f1", 3*mib, hdrTime, mib, make([]byte, 4096)); !ok || n != 4096 {
+		t.Fatal("PNG not kept whole")
+	}
+	if s := st.snapshot(); s.Total != 2 {
+		t.Fatalf("total %d, want 2 (the huge PNG not counted)", s.Total)
+	}
+}

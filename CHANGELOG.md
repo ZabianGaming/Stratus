@@ -124,6 +124,10 @@ try it on a small or test folder first.
   up to 256 KB (was 1 MB); larger ones keep just their start and end. Photos already stored
   are cut down at the next start without downloading anything. A 60,000-photo library
   fits in about 5 GB instead of filling 10 GB.
+- **PNG, GIF and BMP images get their details saved too (ADR-0023).** Explorer reads these
+  whole even just for details, so they were left out; they are now kept whole (up to 16 MB
+  each), so folders of screenshots and graphics show details and thumbnails at once. About
+  2 GB more for a library with 4,000 PNGs.
 - The Network Drive's log no longer shows a false "symlinks not supported" error at every
   start, nor a cache line every 15 seconds when nothing changed.
 - Fix: the cache section's Save, Choose… and Reset to default buttons did nothing.

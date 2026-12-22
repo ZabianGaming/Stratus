@@ -145,9 +145,9 @@ func (s *fillStats) set(f func(*fillView)) {
 	s.mu.Unlock()
 }
 
-// entrySize is what an entry of a file of size takes in the store.
-func entrySize(size int64) int64 {
-	if size <= hdrWhole {
+// entrySize is what an entry of a file takes in the store.
+func entrySize(name string, size int64) int64 {
+	if keepWhole(name, size) {
 		return hdrMeta + size
 	}
 	return hdrMeta + hdrHead + hdrTail
@@ -165,6 +165,13 @@ func runFill(ctx context.Context, src fillSource, hs *headerStore, idle func(tim
 			}
 			continue
 		}
+		kept := files[:0:0]
+		for _, o := range files {
+			if storable(o.Remote(), o.Size()) { // not PNGs over 16 MB (P-19)
+				kept = append(kept, o)
+			}
+		}
+		files = kept
 		stored := func(o fs.Object) bool {
 			id := idOf(o)
 			return id == "" || hs.Has(id, o.Size(), o.ModTime(ctx))
@@ -200,7 +207,7 @@ func runFill(ctx context.Context, src fillSource, hs *headerStore, idle func(tim
 				break
 			}
 			id, size, mod := idOf(o), o.Size(), o.ModTime(ctx)
-			if hs.Used()+entrySize(size) > hs.budget-hs.budget/20 {
+			if hs.Used()+entrySize(o.Remote(), size) > hs.budget-hs.budget/20 {
 				st.set(func(s *fillView) { s.Paused = "full" })
 				pause = fillFullPause
 				break
@@ -213,7 +220,7 @@ func runFill(ctx context.Context, src fillSource, hs *headerStore, idle func(tim
 				continue // the browsed part may have changed meanwhile
 			}
 			reqs := 3.0 // a download link, the start and the end
-			if size <= hdrWhole {
+			if keepWhole(o.Remote(), size) {
 				reqs = 2
 			}
 			if !last.IsZero() {

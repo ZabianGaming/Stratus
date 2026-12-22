@@ -176,7 +176,7 @@ func (p *prefetcher) work() {
 func (p *prefetcher) fetch(name string) {
 	if p.hs != nil { // fork P-15: only the start and end, into the header store
 		if node, err := p.vfs.Stat(name); err == nil {
-			if file, ok := node.(*vfs.File); ok && headerType(name) {
+			if file, ok := node.(*vfs.File); ok && storable(name, file.Size()) {
 				if o, id, ok := pcloudObject(p.ctx, file); ok {
 					if err := p.hs.Fill(p.ctx, o, id, o.Size(), o.ModTime(p.ctx)); err != nil {
 						fs.Debugf(name, "prefetch: %v", err)

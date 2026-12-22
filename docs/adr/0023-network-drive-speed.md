@@ -116,6 +116,13 @@ previews loaded slowly; pCloud Drive has neither problem. Evidence, all read-onl
    a medium thumbnail of a 256 KB–1 MB photo downloads on its first view. Also: the drive
    no longer logs an error for Windows' link query at start, nor the cache's unchanged
    15-second "cleaned" line.
+   *Built 2026-12-21 (P-19):* after the trim the real library's 37,196 photos and videos
+   took 4.5 GB. Explorer reads PNG, GIF and BMP whole even for details, so they were not
+   stored; the library's 3,964 PNGs total only 2.05 GB (GIF and BMP 0.09 GB). They are now
+   kept whole up to 16 MB each (one request per file), filled like photos; the store then
+   holds about 6.6 GB. Entries are written with a new magic (`PCSHDR02`) so the P-18 trim,
+   which cuts only older (`PCSHDR01`) whole entries, never cuts a PNG. Office documents and
+   PDFs: measure Explorer's reads in thumbnail and pane views first (next step).
 
 The fork keeps its rule of adding packages only: no tracked rclone file is edited; the
 copied `cmount` is re-copied and re-patched on each rclone re-pin.

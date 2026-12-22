@@ -29,7 +29,13 @@ import (
 const (
 	hdrHead  = 64 << 10
 	hdrTail  = 64 << 10
-	hdrMagic = "PCSHDR01"
+	hdrMagic = "PCSHDR02"
+	// hdrMagicV1 entries were written before P-19: one kept whole over
+	// hdrWhole is a photo from when the limit was 1 MB (trimWhole cuts it);
+	// since P-19 such an entry is a whole-read type (PNG) and stays.
+	hdrMagicV1 = "PCSHDR01"
+	// hdrWholeMax: PNG, GIF and BMP are kept whole up to this size (P-19).
+	hdrWholeMax = 16 << 20
 	// hdrWhole: files up to this size are kept whole. One request for the
 	// whole file costs less than two for its ends (pCloud answers about 2 a
 	// second per connection), and Explorer's thumbnails can use it all. Kept
@@ -39,13 +45,28 @@ const (
 	hdrMeta  = 8 + 4*8 // magic, size, modified (unix s), head length, tail length
 )
 
-// wholeFile types are read whole by Explorer (PNG even for details): not stored.
+// wholeFile types are read whole by Explorer (PNG even for details): kept
+// whole up to hdrWholeMax (fork P-19; before, not stored).
 var wholeFile = map[string]bool{".png": true, ".gif": true, ".bmp": true}
 
-// headerType reports whether a file's start and end are kept.
-func headerType(name string) bool {
-	ext := strings.ToLower(path.Ext(name))
-	return mediaExt[ext] && !wholeFile[ext]
+func extOf(name string) string { return strings.ToLower(path.Ext(name)) }
+
+// headerType reports whether a file of this type is stored (its start and
+// end, or all of it).
+func headerType(name string) bool { return mediaExt[extOf(name)] }
+
+// storable reports whether this file is stored: a whole-read type only up to
+// hdrWholeMax.
+func storable(name string, size int64) bool {
+	if wholeFile[extOf(name)] {
+		return size <= hdrWholeMax
+	}
+	return headerType(name)
+}
+
+// keepWhole reports whether the whole file is stored rather than its ends.
+func keepWhole(name string, size int64) bool {
+	return size <= hdrWhole || wholeFile[extOf(name)]
 }
 
 // fetchFunc downloads ranges ([start, length]) of object o (pCloud ID id).
@@ -86,6 +107,7 @@ type hdrEntry struct {
 	head, tail int64
 	used       time.Time
 	touched    time.Time // last time the file's own time was updated (LRU over restarts)
+	v1         bool      // written before P-19 (see hdrMagicV1)
 }
 
 func (e *hdrEntry) disk() int64 { return hdrMeta + e.head + e.tail }
@@ -145,12 +167,12 @@ func readMeta(p string) (*hdrEntry, error) {
 	}
 	defer f.Close()
 	b := make([]byte, hdrMeta)
-	if _, err := io.ReadFull(f, b); err != nil || string(b[:8]) != hdrMagic {
+	if _, err := io.ReadFull(f, b); err != nil || (string(b[:8]) != hdrMagic && string(b[:8]) != hdrMagicV1) {
 		return nil, errors.New("not a header entry")
 	}
 	le := binary.LittleEndian
 	e := &hdrEntry{size: int64(le.Uint64(b[8:])), mod: int64(le.Uint64(b[16:])),
-		head: int64(le.Uint64(b[24:])), tail: int64(le.Uint64(b[32:]))}
+		head: int64(le.Uint64(b[24:])), tail: int64(le.Uint64(b[32:])), v1: string(b[:8]) == hdrMagicV1}
 	st, err := f.Stat()
 	if err != nil {
 		return nil, err
@@ -292,7 +314,7 @@ func (h *headerStore) Fill(ctx context.Context, o fs.Object, id string, size int
 	}()
 	head, tail := int64(hdrHead), int64(hdrTail)
 	rs := [][2]int64{{0, head}, {size - tail, tail}}
-	if size <= hdrWhole { // small file: all of it in one request, as the start
+	if keepWhole(o.Remote(), size) { // all of it in one request, as the start
 		head, tail, rs = size, 0, [][2]int64{{0, size}}
 	}
 	got, err := h.fetch(ctx, o, id, rs)
@@ -340,7 +362,7 @@ func (h *headerStore) trimWhole(ctx context.Context) int {
 	h.mu.Lock()
 	var ids []string
 	for id, e := range h.ents {
-		if e.size > hdrWhole && e.head == e.size && e.tail == 0 {
+		if e.v1 && e.size > hdrWhole && e.head == e.size && e.tail == 0 {
 			ids = append(ids, id)
 		}
 	}
@@ -473,7 +495,7 @@ func holds(rs [][2]int64, off, end int64) bool {
 // serve answers a read of file from the store, fetching the file's start and end
 // first if the read lies in them. false: the VFS answers it.
 func (h *headerStore) serve(ctx context.Context, file *vfs.File, p []byte, off int64) (int, bool) {
-	if h == nil || !headerType(file.Name()) {
+	if h == nil || !storable(file.Name(), file.Size()) {
 		return 0, false
 	}
 	o, id, ok := pcloudObject(ctx, file)
@@ -493,7 +515,8 @@ func (h *headerStore) serve(ctx context.Context, file *vfs.File, p []byte, off i
 		return n, true
 	}
 	end := min(off+int64(len(p)), size)
-	if !(end <= min(int64(hdrHead), size) || off >= size-hdrTail) || holds(cached, off, end) {
+	header := end <= min(int64(hdrHead), size) || off >= size-hdrTail || keepWhole(file.Name(), size)
+	if !header || holds(cached, off, end) {
 		return 0, false // not a header read, or the cache already holds it (review I4)
 	}
 	// A program waits on this read: give up soon and let the VFS try.
