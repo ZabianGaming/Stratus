@@ -1,6 +1,6 @@
 # ADR-0022: Cache settings and automatic Cloud Files cleanup
 
-Status: **Accepted 2026-12-16 (owner request); implemented on branch `cache`.** Amends
+Status: **Accepted 2026-12-16 (owner request); released in v0.3.0 (2026-12-23).** Amends
 ADR-0007 (Cloud Files eviction is now automatic) and ADR-0019 (the Network Drive's cache
 size and folder are settings). Design: `docs/superpowers/specs/2026-12-16-cache-design.md`.
 Tracks the cache item of issue #9.

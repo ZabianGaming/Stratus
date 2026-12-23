@@ -1,7 +1,7 @@
 # ADR-0023: Network Drive speed: stable identity, smaller read-ahead, a saved index
 
-Status: **Part 1 accepted and implemented 2026-12-17 (branch `cache`). Part 2 proposed
-2026-12-17 (owner approved planning; plan `docs/superpowers/plans/2026-12-17-drive-index.md`).**
+Status: **Accepted; parts 1 and 2 released in v0.3.0 (2026-12-23).** Part 1 implemented
+2026-12-17; part 2 (plan `docs/superpowers/plans/2026-12-17-drive-index.md`) 2026-12-18 to 2026-12-22.
 Amends ADR-0019 (Network Drive) and ADR-0022 (the drive's default cache size). Part 2 extends
 the fork beyond `ondemand` (ADR-0003); AGENTS.md changes with it.
 

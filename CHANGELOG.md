@@ -1,5 +1,41 @@
 # Changelog
 
+## v0.3.0 (2026-12-23)
+The Network Drive now feels like a local folder: folders open at once, photo folders show
+their dates and thumbnails straight away, and a new Cache section in Settings controls how
+much space Stratus uses. Installed copies update from the tray or Settings → Updates; your
+syncs and settings stay as they are.
+
+**New**
+- **Folders on the Network Drive open instantly.** Stratus keeps a list of every folder and
+  file in your pCloud on this PC (names, sizes and dates, no file contents), kept current
+  from pCloud's change feed, so opening a folder no longer waits for pCloud, even right
+  after a restart. It is built once in the background on first start (under a minute, even
+  for a large library) and deleted when you sign out.
+- **Photo details stay on this PC.** Stratus keeps the small part of each photo and video
+  that Explorer reads for "Date taken", dimensions and thumbnails. While you are not using
+  the drive it fills this in for your whole library, gently, newest first, starting with
+  the folders you browse. PNG, GIF and BMP images are kept whole (up to 16 MB each).
+  Settings → Cache → Photo details shows the progress, turns it off and sets its space
+  (4 GB by default; a 60,000-photo library needs about 5 GB).
+- **Cache settings.** Settings → Cache sets the Network Drive's cache size (5 GB by
+  default) and folder, with Clear cache. Downloaded files in Cloud Files folders now stay
+  under one limit (2 GB by default): the files used longest ago are freed when it is nearly
+  full. They stay in pCloud and download again when opened; files marked Always keep, open
+  files and files waiting to upload are never freed.
+- **A faster drive overall.** The drive keeps the same identity across restarts (Windows no
+  longer rereads every file), reads ahead 1 MB instead of 16 MB, skips a pCloud checksum on
+  every open, and never fills the disk below Stratus's free-space floor.
+
+**After updating**
+- The Network Drive builds its folder list once in the background; it works as before
+  meanwhile. Files the drive had cached download once more.
+
+**Known limits**
+- Not code-signed: Windows SmartScreen may warn (More info → Run anyway).
+- Details of Office files and PDFs are not stored ahead; they load when a folder opens.
+- Remaining checks before wider use: a 7-day soak and a timing test on a large real library.
+
 ## v0.2.0 (2026-12-16)
 Syncs now notice pCloud changes within seconds instead of every 5 minutes, and the dashboard
 gains Syncs, Network Drive and Account pages. Installed copies update from the tray or
@@ -69,7 +105,7 @@ try it on a small or test folder first.
 - Not code-signed. pCloud changes reach a mirror PC on a 5-minute schedule.
 - Remaining checks before wider use: a 7-day soak and a timing test on a large real library.
 
-## Unreleased
+## 0.3.0 development — detailed changes (2026-12-16 to 2026-12-23)
 - **Cache settings (ADR-0022).** Settings has a new Cache section. **Network Drive:**
   choose the cache size (5 GB by default) and its folder, see how much is used, and Clear
   cache; files stay until the space is needed. **Cloud Files folders:** downloaded files
