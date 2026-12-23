@@ -1,5 +1,9 @@
 # ADR-0007: Cache and eviction policy
 
+> **Amended by ADR-0022 (2026-12-16):** Cloud Files downloads are now freed automatically by
+> the agent (oldest last access first, above 95% of a user-set limit, through
+> `ondemand/free`); the rules below about what is never evicted are unchanged.
+
 Status: **Accepted, corrected in Phase 2 (2026-12-11)**.
 
 ## Decision

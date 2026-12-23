@@ -57,6 +57,7 @@ type StatusSnapshot struct {
 	DeletesBlocked *DeletesBlocked  `json:"deletes_blocked,omitempty"`
 	WriteGate      string           `json:"write_gate,omitempty"` // pcs P-08: "open" or "closed" when enabled
 	WritesWaiting  int              `json:"writes_waiting"`       // remote writes held by a closed gate
+	HydratedBytes  int64            `json:"hydrated_bytes"`       // pcs P-11: bytes downloaded into placeholders since start
 }
 
 type activeEntry struct {
@@ -305,6 +306,13 @@ func (t *statusTracker) setWriteGate(state string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.snap.WriteGate = state
+}
+
+// addHydrated counts bytes Windows accepted into a placeholder (pcs P-11).
+func (t *statusTracker) addHydrated(n int64) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.snap.HydratedBytes += n
 }
 
 func (t *statusTracker) setWritesWaiting(n int) {

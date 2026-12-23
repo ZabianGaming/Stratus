@@ -70,6 +70,67 @@ try it on a small or test folder first.
 - Remaining checks before wider use: a 7-day soak and a timing test on a large real library.
 
 ## Unreleased
+- **Cache settings (ADR-0022).** Settings has a new Cache section. **Network Drive:**
+  choose the cache size (5 GB by default) and its folder, see how much is used, and Clear
+  cache; files stay until the space is needed. **Cloud Files folders:** downloaded files
+  now stay under one size limit (2 GB by default): when it is nearly full, Stratus frees the
+  files used longest ago (they stay in pCloud and download again when opened). Files marked
+  Always keep, open files and files waiting to upload are never freed. Stratus checks only
+  when something was downloaded, at start, when disk space runs low and once a day.
+  The section opens and closes like a sync on the Syncs page; "?" buttons show the
+  explanations.
+- **Faster Network Drive (ADR-0023).** The drive keeps the same identity across restarts, so
+  Windows no longer treats it as a new disk and rereads every file for previews and details.
+  It reads ahead 1 MB instead of 16 MB, so previews of videos and photos download far less;
+  it keeps its cache under the limit within 15 seconds instead of a minute, and stops
+  filling the disk below Stratus's free-space floor. Its default cache is now 5 GB (like
+  pCloud Drive); a size you set stays.
+- **Network Drive files keep their IDs (ADR-0023 part 2, step 1).** The drive now runs on
+  Stratus's own engine, whose mount gives each file and folder its pCloud ID as its Windows
+  file ID, so the same photo is the same file after every restart. Without the engine the
+  drive runs on the official rclone as before and the Activity log says so once.
+- **Photo folders on the Network Drive open much faster.** The drive no longer asks pCloud
+  for a checksum each time a file is opened; it checks cached files by size and modified
+  time. Showing the details of a 118-photo folder seen before took 28 s and now takes about
+  4 s. When a folder opens, the drive also fetches the start and end of its photos and
+  videos in the background, four at a time, so a first visit took about 46 s instead of
+  123 s. After the update, files already cached download once more.
+- **Network Drive folders open instantly (ADR-0023 part 2).** The drive keeps a list of every
+  folder and file in your pCloud (names, sizes and dates; no file contents) on this PC, so
+  opening a folder no longer waits for pCloud, also right after a restart. The list is built
+  once in the background at the first start (the drive works as before meanwhile) and kept
+  up to date from pCloud's change feed: a file moved on another device leaves its old folder
+  and appears in the new one within seconds. Once a day it is compared with a fresh listing.
+  Signing out deletes it.
+- **Photo details stay on this PC (ADR-0023).** The Network Drive keeps the start and end of
+  each photo and video it has shown (what Explorer reads for "Date taken", dimensions and
+  small thumbnails) in a store of its own (4 GB, about 32,000 photos), downloading only
+  those parts. A photo folder opened before shows its details at once after a restart
+  (118 photos: 0.5 s, was up to 5 s); a first visit downloads about 128 KB per photo
+  instead of about 1 MB (60 camera photos: 26 s, was 39 s).
+- **Photo details for the whole library, in the background (ADR-0023).** While you are not
+  using the Network Drive, Stratus downloads the start and end of every photo and video in
+  your pCloud, newest first and gently (at most 2 requests a second; it pauses while the
+  drive is in use and for an hour if pCloud asks it to slow down). Afterwards a folder you
+  have never opened shows its dates at once (60 photos: under 1 s, was 39 s). Settings →
+  Cache → Photo details turns it off and sets its space (4 GB by default, about 32,000
+  photos; about 128 KB each).
+- **Photo details follow where you browse (ADR-0023).** The background fill now takes the
+  part of your library you are browsing first: open a photo folder and its neighbouring
+  folders (everything in its parent folder) get their details next, after a 10-second
+  pause in reading instead of 2 minutes. Then the fill carries on with the rest. It
+  downloads no more than before and keeps the same gentle rate.
+- **Photo details take less than half the space (ADR-0023).** Photos are now kept whole only
+  up to 256 KB (was 1 MB); larger ones keep just their start and end. Photos already stored
+  are cut down at the next start without downloading anything. A 60,000-photo library
+  fits in about 5 GB instead of filling 10 GB.
+- **PNG, GIF and BMP images get their details saved too (ADR-0023).** Explorer reads these
+  whole even just for details, so they were left out; they are now kept whole (up to 16 MB
+  each), so folders of screenshots and graphics show details and thumbnails at once. About
+  2 GB more for a library with 4,000 PNGs.
+- The Network Drive's log no longer shows a false "symlinks not supported" error at every
+  start, nor a cache line every 15 seconds when nothing changed.
+- Fix: the cache section's Save, Choose… and Reset to default buttons did nothing.
 - Docs: the first live run of the change-feed checks passed on v0.2.0 (an idle hour with
   no runs; a file deleted in pCloud reached the PC within seconds).
 

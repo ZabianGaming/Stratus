@@ -36,8 +36,12 @@ type rootRunner struct {
 	mHeld   map[string]string   // network drives held (ADR-0019): name -> reason
 	mStart  func(m mount.Mount) // starts one mount (set by startMounts)
 	mCfg    map[string]mount.Mount
-	owner   *pauseBook      // roots the owner paused (ADR-0014)
-	names   map[string]bool // configured roots
+	// mCacheHold is why the network drive's cache location blocks it ("" = none).
+	mCacheHold func() string
+	mStartHook func(m mount.Mount) // tests: replaces starting the mount process
+	owner      *pauseBook          // roots the owner paused (ADR-0014)
+	mFellBack  bool                // a drive already fell back to the official rclone
+	names      map[string]bool     // configured roots
 }
 
 func specName(root string) string { return "ondemand-" + root }
@@ -154,19 +158,129 @@ func startRoots(ctx context.Context, cfg settings, sup *supervisor.Supervisor, r
 	return rr
 }
 
+// mountBin is the program drives run on: the fork build (pcs-rclone), whose
+// mount gives files the same IDs at every start (fork P-12, ADR-0023). If it
+// is missing, the official rclone, with say true the first time only.
+func (rr *rootRunner) mountBin(cfg settings) (bin string, say bool) {
+	if cfg.Engine != "" {
+		if st, err := os.Stat(cfg.Engine); err == nil && !st.IsDir() {
+			return cfg.Engine, false
+		}
+	}
+	rr.mu.Lock()
+	defer rr.mu.Unlock()
+	say, rr.mFellBack = !rr.mFellBack, true
+	return cfg.Rclone, say
+}
+
+// drivePrefetchFiles is how many photos and videos per listed folder the
+// drive prefetches the start and end of (fork P-13, ADR-0023): about 1 MB
+// each with the read-ahead, so at most about 300 MB per folder.
+const drivePrefetchFiles = 300
+
+// drivePrefetch is the --prefetch-media value for a drive running on bin:
+// only the fork's mount has it.
+func drivePrefetch(cfg settings, bin string) int {
+	if cfg.Engine != "" && bin == cfg.Engine {
+		return drivePrefetchFiles
+	}
+	return 0
+}
+
+// driveIndexPath is the saved index file of a drive running on bin (fork
+// P-14, ADR-0023): only the network drive on the fork's engine has one.
+func driveIndexPath(cfg settings, bin, name string) string {
+	if name == netDriveName && cfg.Engine != "" && bin == cfg.Engine && !accountDataStale() {
+		return filepath.Join(indexDir(), name+".db")
+	}
+	return ""
+}
+
+func indexDir() string { return filepath.Join(home(), "index") }
+
+// driveHeaderMB is the header store's size (fork P-15): about 128 KB per photo,
+// so 4 GB holds the details of about 32,000 photos, newest used first.
+const driveHeaderMB = 4096
+
+// driveHeaderStore is the header store's folder (beside the drive's cache
+// folder cacheDir), size and background fill (fork P-15, P-16) for a drive
+// running on bin: only the network drive on the fork's engine has one.
+func driveHeaderStore(cfg settings, bin, name, cacheDir string) (dir, max string, fill bool) {
+	if name != netDriveName || cfg.Engine == "" || bin != cfg.Engine || accountDataStale() {
+		return "", "", false
+	}
+	return filepath.Join(filepath.Dir(cacheDir), name+"-headers"), fmt.Sprintf("%dM", cfg.headerLimitMB()), cfg.headerFill()
+}
+
+// headersDir is the network drive's header store folder, beside its cache.
+func headersDir(cfg settings) string {
+	return filepath.Join(filepath.Dir(netDriveCacheDir(cfg, netDriveName)), netDriveName+"-headers")
+}
+
+// forgetIndex deletes what the drive keeps of the signed-out account: the saved
+// index (its file names) and the header store (the starts and ends of its
+// photos). A drive still holding them leaves a marker: until clearStaleIndex
+// deletes them at a start, the drive uses neither (review I5).
+func forgetIndex() {
+	e1, e2 := os.RemoveAll(indexDir()), os.RemoveAll(headersDir(loadSettings()))
+	if e1 != nil || e2 != nil {
+		_ = os.WriteFile(indexDir()+".stale", nil, 0o600)
+	}
+}
+
+func accountDataStale() bool {
+	_, err := os.Stat(indexDir() + ".stale")
+	return err == nil
+}
+
+func clearStaleIndex() {
+	if !accountDataStale() {
+		return
+	}
+	e1, e2 := os.RemoveAll(indexDir()), os.RemoveAll(headersDir(loadSettings()))
+	if e1 == nil && e2 == nil {
+		_ = os.Remove(indexDir() + ".stale")
+	}
+}
+
 // startMounts runs the optional cloud-only drives. A mount letter must be
 // free and not used by a root; A–C are never taken. The network drive
 // (ADR-0019) is also held while the official pCloud app runs or another
 // pCloud drive is mounted, and decides only after the boot grace period.
 func (rr *rootRunner) startMounts(ctx context.Context, cfg settings, conf, exe string) {
+	clearStaleIndex()
 	used := map[string]bool{}
 	for _, r := range cfg.Roots {
 		used[strings.ToUpper(r.Letter)] = true
 	}
+	rr.mCacheHold = func() string { return netDriveCacheHold(cfg) }
 	rr.mStart = func(m mount.Mount) {
+		if rr.mStartHook != nil {
+			rr.mStartHook(m)
+			rr.mu.Lock()
+			delete(rr.mHeld, m.Name)
+			rr.mu.Unlock()
+			return
+		}
 		l := strings.ToUpper(m.Letter)
-		w := &mount.Worker{Mount: m, Bin: cfg.Rclone, Config: conf, CacheDir: filepath.Join(home(), "vfs", m.Name),
-			LogDir: filepath.Join(home(), "logs"), PasswordCommand: []string{exe, "credhelper"}}
+		dir := filepath.Join(home(), "vfs", m.Name)
+		if m.Name == netDriveName { // cache size and folder from the cache settings (ADR-0022)
+			dir, m.CacheMaxSize = netDriveCacheDir(cfg, m.Name), netDriveMountSize(cfg)
+			if md := applyCacheMarkers(m.Name, dir); md != dir {
+				rr.rec.Record("cache-move-waiting", m.Name, "files written to the drive upload from the old cache folder first; the move completes after that")
+				dir = md
+			}
+		}
+		bin, say := rr.mountBin(cfg)
+		if say {
+			rr.rec.Record("mount-engine-fallback", m.Name, "the Stratus engine is missing; the drive runs on the official rclone, so files get new IDs at each start and folders open slower")
+		}
+		w := &mount.Worker{Mount: m, Bin: bin, Config: conf, CacheDir: dir,
+			LogDir: filepath.Join(home(), "logs"), PasswordCommand: []string{exe, "credhelper"},
+			VolumeSerial: driveVolumeSerial(home(), m.Name), Prefetch: drivePrefetch(cfg, bin),
+			IndexPath:    driveIndexPath(cfg, bin, m.Name),
+			MinFreeSpace: fmt.Sprintf("%dM", cfg.minFree()>>20)}
+		w.HeaderCacheDir, w.HeaderCacheMax, w.HeaderFill = driveHeaderStore(cfg, bin, m.Name, netDriveCacheDir(cfg, m.Name))
 		rr.mu.Lock()
 		rr.mounts[m.Name] = w
 		delete(rr.mHeld, m.Name)
@@ -190,7 +304,11 @@ func (rr *rootRunner) startMounts(ctx context.Context, cfg settings, conf, exe s
 		if m.Name == netDriveName {
 			m := m
 			decide := func() {
-				if why := netDriveHold(l, false); why != "" {
+				why := netDriveCacheHold(cfg)
+				if why == "" {
+					why = netDriveHold(l, false)
+				}
+				if why != "" {
 					rr.mu.Lock()
 					rr.mHeld[m.Name] = why
 					rr.mu.Unlock()
@@ -240,7 +358,15 @@ func (rr *rootRunner) retryMount(name string) string {
 	case why == "waiting":
 		return "Stratus waits a few minutes after Windows starts, so the pCloud app can start first; it decides by itself shortly."
 	}
-	if why = netDriveHold(m.Letter, false); why != "" {
+	if rr.mCacheHold != nil {
+		why = rr.mCacheHold()
+	} else {
+		why = ""
+	}
+	if why == "" {
+		why = netDriveHold(m.Letter, false)
+	}
+	if why != "" {
 		rr.mu.Lock()
 		rr.mHeld[name] = why
 		rr.mu.Unlock()

@@ -126,10 +126,39 @@ tree and Create New Folder; first syncs start by themselves after a preview with
 decide. Dashboard cleanup and disk-space guard (issue #2, ADR-0016).
 Trash view with permanent delete of trash items (ADR-0017); restore waits for an owner
 decision. Later: clean up the trash sign-in into one clear flow.
-Future settings (ADR-0016): free-space limit, a cache (maximum size, Clear cache, location)
-and upload/download speed limits.
+Future settings (ADR-0016): free-space limit and upload/download speed limits (issue #9).
+
+## Cache settings and Cloud Files cleanup (ADR-0022)
+**Built on branch `cache` (2026-12-16).** Settings → Cache: the Network Drive's cache size,
+location and Clear cache; one limit for downloaded Cloud Files files, freed automatically
+(oldest last access first) on downloads, start, low space and daily. Fork P-11 (download
+counter). Open: the owner's look at the page, a real P: with a small limit, and a real
+Cloud Files folder over its limit (watch that the 15-minute engine pass does not refresh
+last-access times).
 Later: optionally hold changes from pCloud in a paused Cloud Files folder too (fork change),
 and a timed pause ("for 1 hour").
+
+## Network Drive speed (ADR-0023)
+**Part 1 built on branch `cache` (2026-12-17):** fixed volume serial, 1 MB read-ahead,
+cache size checked every 15 s, free-space floor, 5 GB default. Open: the owner's check on
+the real library (a folder opened before a restart opens fast after it?).
+**Part 2 in progress on branch `drive-index`** (`docs/superpowers/plans/2026-12-17-drive-index.md`):
+built: fork `pcsmount` (P-12) with stable file IDs, and drives run on `pcs-rclone.exe`
+(fallback: official rclone). Measured 2026-12-18: IDs hold across a restart; the slow part
+was a checksum call per file, now gone (fork P-13, `--vfs-fast-fingerprint`), plus a
+background prefetch of photo and video starts and ends: revisited folder details 28 s → 4 s,
+first visits 123 s → about 46 s (bounded by pCloud's download rate). Built 2026-12-18:
+the `pcsindex` saved index (fork P-14): listings from a local file kept current from
+pCloud's diff feed; sandbox live check passed (sandbox folder recreated). Open: the
+owner's check on the real library (build time, size, moves). Built
+2026-12-18 (plan Tasks 7–9): Explorer's reads measured; header store (fork P-15) and its
+background fill (P-16), with a Photo details setting; 2026-12-20: the fill goes to the browsed part of the library first (P-17); 2026-12-21: whole entries only up to 256 KB, older ones trimmed at start (P-18; the real library filled 10 GB at 31,331 of 37,196 photos; after it, all 37,196 in 4.5 GB); PNG, GIF and BMP kept whole (P-19). Next: measure Explorer's reads of Office files and PDFs in thumbnail and pane views, then decide. Open: the owner's run on the real
+library (fill progress over a few days, then never-opened folders), the header store's
+default size (4 GB; the whole library needs about 4.7 GB since P-18). Whole-branch review done
+(fixes in, see `fork/PATCHES.md`); deferred minors: notifications while the index build
+keeps failing, bbolt corruption after open, header entry removal while open on Windows,
+the fill's 10-minute full rescan, size-0 and 200-reply edge cases, header store in the
+free-space checks and its old folder after a cache move.
 
 ## Several full mirrors (ADR-0018)
 **Merged 2026-12-15.** Open: the owner's wizard check and a

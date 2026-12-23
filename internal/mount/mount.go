@@ -2,7 +2,8 @@
 // `rclone mount` over WinFsp on its own drive letter, separate from the
 // device's main namespace. Nothing durable lives on disk except the bounded
 // VFS cache, whose dirty files survive a crash and upload on restart (Phase 0
-// R03). Uses the official rclone build (the mount needs cgo/WinFsp).
+// R03). Runs on the fork build (pcs-rclone `mount`, stable file IDs, ADR-0023)
+// or the official rclone; both take the same arguments.
 package mount
 
 import (
@@ -20,7 +21,7 @@ type Mount struct {
 	Name         string `json:"name"`
 	Remote       string `json:"remote"`
 	Letter       string `json:"letter"`
-	CacheMaxSize string `json:"cache_max_size,omitempty"` // rclone size suffix, default 10G
+	CacheMaxSize string `json:"cache_max_size,omitempty"` // rclone size suffix; the network drive's comes from the cache settings (ADR-0022)
 }
 
 // VolumeName labels Stratus's own network drive, so its detection of other
@@ -49,8 +50,37 @@ type Worker struct {
 	CacheDir        string
 	LogDir          string
 	PasswordCommand []string
+	// VolumeSerial, when not 0, is the drive's fixed volume serial number:
+	// without it WinFsp picks a new one at every mount and Windows treats the
+	// drive as a new disk, rereading everything it had learned (ADR-0023).
+	VolumeSerial uint32
+	// MinFreeSpace, when set (rclone size), stops the cache from filling the
+	// disk it is on below this free space.
+	MinFreeSpace string
+	// Prefetch, when > 0, makes the fork's mount read the start and end of up
+	// to this many photos and videos of each folder listed (fork P-13). Only
+	// for pcs-rclone: the official rclone does not know the flag.
+	Prefetch int
+	// IndexPath, when set, mounts the fork's saved index (pcsindex, fork P-14)
+	// over the remote, with this index file, and keeps listings without a time
+	// limit: the index's feed reports every change. Only for pcs-rclone.
+	IndexPath string
+	// HeaderCacheDir and HeaderCacheMax (rclone size), when set, keep the start
+	// and end of photos and videos (what Explorer reads for details) in a store of
+	// their own, fetching only those ranges (fork P-15). Only for pcs-rclone.
+	HeaderCacheDir, HeaderCacheMax string
+	// HeaderFill stores the start and end of every photo and video of the saved
+	// index in the background while the drive is idle (fork P-16).
+	HeaderFill bool
 
 	proc rcproc.Proc
+}
+
+// IndexRemote is the connection string of the pcsindex wrapper over remote,
+// keeping its index in path (single quotes doubled inside values).
+func IndexRemote(remote, path string) string {
+	q := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+	return ":pcsindex,remote=" + q(remote) + ",index_path=" + q(path) + ":"
 }
 
 func (w *Worker) Command(ctx context.Context) *exec.Cmd {
@@ -59,18 +89,71 @@ func (w *Worker) Command(ctx context.Context) *exec.Cmd {
 	if size == "" {
 		size = "10G"
 	}
-	return w.proc.Command(ctx, "mount", w.Remote, strings.ToUpper(w.Letter)+":",
+	remote, dirCache := w.Remote, "5m"
+	if w.IndexPath != "" {
+		remote, dirCache = IndexRemote(w.Remote, w.IndexPath), "8760h"
+	}
+	args := []string{"mount", remote, strings.ToUpper(w.Letter) + ":",
 		"--vfs-cache-mode", "full", "--cache-dir", w.CacheDir, "--vfs-cache-max-size", size,
-		"--dir-cache-time", "5m", "--poll-interval", "1m", "--exclude", "*.partial",
+		"--vfs-cache-max-age", "87600h", // no age limit: only the size decides (ADR-0022)
+		// The size is checked every 15 s instead of every minute (ADR-0023).
+		"--vfs-cache-poll-interval", "15s",
+		// Read 1 MB past each read instead of 16 MB: previews read small
+		// scattered parts of many files (ADR-0023).
+		"--buffer-size", "1M",
+		// Check cached files by size and modified time: pCloud's listings have
+		// no MD5, so the hash cost one API call per file opened (ADR-0023).
+		// The fork's mount marks the hash slow so rclone skips it.
+		"--vfs-fast-fingerprint",
+		"--dir-cache-time", dirCache, "--poll-interval", "1m", "--exclude", "*.partial",
 		"--volname", VolumeName,
 		"--log-file", filepath.Join(w.LogDir, "mount-"+w.Name+".log"), "--log-level", "INFO",
-		"--log-file-max-size", "10M", "--log-file-max-backups", "3")
+		"--log-file-max-size", "10M", "--log-file-max-backups", "3"}
+	if w.VolumeSerial != 0 {
+		args = append(args, "-o", fmt.Sprintf("VolumeSerialNumber=%x", w.VolumeSerial))
+	}
+	if w.MinFreeSpace != "" {
+		args = append(args, "--vfs-cache-min-free-space", w.MinFreeSpace)
+	}
+	if w.Prefetch > 0 {
+		args = append(args, "--prefetch-media", fmt.Sprint(w.Prefetch))
+	}
+	if w.HeaderCacheMax != "" && w.HeaderCacheDir != "" {
+		args = append(args, "--header-cache-dir", w.HeaderCacheDir, "--header-cache-max-size", w.HeaderCacheMax)
+		if w.HeaderFill && w.IndexPath != "" {
+			args = append(args, "--header-fill")
+		}
+	}
+	return w.proc.Command(ctx, args...)
 }
 
 // Health: the mount's rc must answer and report VFS stats.
 func (w *Worker) Health(ctx context.Context) error {
 	var out map[string]any
 	return w.proc.Call(ctx, "vfs/stats", nil, &out)
+}
+
+// CacheUsed is the size of the drive's file cache in bytes (vfs/stats).
+func (w *Worker) CacheUsed(ctx context.Context) (int64, error) {
+	var out struct {
+		DiskCache struct {
+			BytesUsed int64 `json:"bytesUsed"`
+		} `json:"diskCache"`
+	}
+	if err := w.proc.Call(ctx, "vfs/stats", nil, &out); err != nil {
+		return 0, err
+	}
+	return out.DiskCache.BytesUsed, nil
+}
+
+// HeaderStats is the header store's state and its background fill's progress
+// (rc pcs/headers of the fork's mount: on, stored, total, used, paused).
+func (w *Worker) HeaderStats(ctx context.Context) (map[string]any, error) {
+	var out map[string]any
+	if err := w.proc.Call(ctx, "pcs/headers", nil, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // Pending is the number of files the drive still has to upload (written

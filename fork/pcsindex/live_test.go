@@ -1,0 +1,94 @@
+package pcsindex
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	_ "github.com/rclone/rclone/backend/pcloud"
+	"github.com/rclone/rclone/fs"
+	"github.com/rclone/rclone/fs/config"
+	"github.com/rclone/rclone/fs/config/configfile"
+	"github.com/rclone/rclone/fs/object"
+	"github.com/rclone/rclone/fs/operations"
+)
+
+// TestLiveSandbox builds an index of the sandbox remote (scoped to /pCloud Sync
+// Test by root_folder_id), serves a listing from it, and sees a file written
+// behind its back arrive through the diff feed. PCS_LIVE=1 only; owner-approved
+// 2026-12-18. The feed is account-wide: events outside the sandbox are dropped.
+func TestLiveSandbox(t *testing.T) {
+	if os.Getenv("PCS_LIVE") != "1" {
+		t.Skip("PCS_LIVE=1 not set")
+	}
+	conf := filepath.Join(os.Getenv("LOCALAPPDATA"), "PcloudSync", "sandbox", "rclone.conf")
+	if _, err := os.Stat(conf); err != nil {
+		t.Skip("sandbox config not present")
+	}
+	if err := config.SetConfigPath(conf); err != nil {
+		t.Fatal(err)
+	}
+	configfile.Install()
+	if id, _ := config.FileGetValue("pcs-sandbox", "root_folder_id"); id == "" || id == "0" || id == "d0" {
+		t.Fatal("sandbox remote is not scoped by root_folder_id; refusing")
+	}
+	ctx := context.Background()
+	idx := filepath.Join(t.TempDir(), "sandbox.db")
+	start := time.Now()
+	f0, err := fs.NewFs(ctx, ":pcsindex,remote='pcs-sandbox:',index_path='"+idx+"':")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := f0.(*Fs)
+	defer f.Shutdown(ctx)
+
+	var mu sync.Mutex
+	notified := map[string]bool{}
+	ch := make(chan time.Duration)
+	defer close(ch)
+	f.ChangeNotify(ctx, func(p string, _ fs.EntryType) { mu.Lock(); notified[p] = true; mu.Unlock() }, ch)
+	waitFor(t, 2*time.Minute, "index built", func() bool { return f.st.Ready() })
+	t.Logf("built in %v", time.Since(start).Round(time.Millisecond))
+
+	// The index lists the sandbox root like the remote does.
+	want, err := f.Fs.List(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.List(ctx, "")
+	if err != nil || len(got) != len(want) {
+		t.Fatalf("index lists %d entries, remote %d (%v)", len(got), len(want), err)
+	}
+
+	// A file written straight to pCloud (not through the index) arrives by the feed.
+	dir := "pcsindex-live-" + time.Now().Format("150405")
+	if err := f.Fs.Mkdir(ctx, dir); err != nil {
+		t.Fatal(err)
+	}
+	defer operations.Purge(ctx, f.Fs, dir)
+	waitFor(t, 2*time.Minute, "new folder via the feed", func() bool { _, ok := f.st.Lookup(dir); return ok })
+	info := object.NewStaticObjectInfo(dir+"/hello.txt", time.Now(), 5, true, nil, nil)
+	if _, err := f.Fs.Put(ctx, strings.NewReader("hello"), info); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 2*time.Minute, "new file via the feed", func() bool { _, ok := f.st.Lookup(dir + "/hello.txt"); return ok })
+	mu.Lock()
+	ok := notified[dir]
+	mu.Unlock()
+	if !ok {
+		t.Fatalf("folder %q not notified (%v)", dir, notified)
+	}
+}
+
+func waitFor(t *testing.T, d time.Duration, what string, cond func() bool) {
+	t.Helper()
+	for end := time.Now().Add(d); !cond(); time.Sleep(500 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+	}
+}

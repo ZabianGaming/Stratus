@@ -149,6 +149,7 @@ func checkSettings(cfg settings) map[string]any {
 	for _, p := range cfg.Pairs {
 		claim(p.Letter, "pair "+p.Name)
 	}
+	general = append(general, cacheProblems(cfg)...)
 	ok := len(rootErrs) == 0 && len(pairErrs) == 0 && len(mountErrs) == 0 && len(general) == 0
 	errs["ok"] = ok
 	errs["roots"], errs["pairs"], errs["mounts"], errs["general"] = rootErrs, pairErrs, mountErrs, general
@@ -409,6 +410,7 @@ func logout(raw json.RawMessage, rec journalRecorder, restart func()) (any, erro
 	if err := store.Logout(); err != nil {
 		return nil, err
 	}
+	forgetIndex() // the drive's saved index holds the account's file names (ADR-0023)
 	rec.Record("logout", "", "stored login deleted by the owner")
 	go func() { time.Sleep(300 * time.Millisecond); restart() }()
 	return map[string]bool{"ok": true}, nil

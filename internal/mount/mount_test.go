@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/windows"
+
 	"pcloudsync/internal/drive"
 	"pcloudsync/internal/rcloneconf"
 )
@@ -24,6 +26,108 @@ func TestCommandIsCloudOnlyVFSMount(t *testing.T) {
 	}
 	if _, p := w.proc.Creds(); strings.Contains(line, p) {
 		t.Fatal("rc password on the command line")
+	}
+}
+
+func TestMountArgsCacheSizeAgeAndDir(t *testing.T) {
+	w := &Worker{Mount: Mount{Name: "pcloud", Remote: "pcs:", Letter: "P", CacheMaxSize: "2048M"}, Bin: "rclone.exe",
+		Config: `C:\x\rclone.conf`, CacheDir: `E:\Stratus cache\pcloud`, LogDir: `C:\x\logs`}
+	line := strings.Join(w.Command(context.Background()).Args, " ")
+	for _, want := range []string{"--vfs-cache-max-size 2048M", "--vfs-cache-max-age 87600h", `--cache-dir E:\Stratus cache\pcloud`} {
+		if !strings.Contains(line, want) {
+			t.Errorf("missing %q in %s", want, line)
+		}
+	}
+}
+
+// The drive's speed flags (ADR-0023): a fixed volume serial so Windows keeps
+// what it learned about the drive across restarts, a small read-ahead for
+// previews, the size checked every 15 s, and a free-space floor.
+func TestMountArgsSpeedFlags(t *testing.T) {
+	w := &Worker{Mount: Mount{Name: "pcloud", Remote: "pcs:", Letter: "P", CacheMaxSize: "5120M"}, Bin: "rclone.exe",
+		Config: `C:\x\rclone.conf`, CacheDir: `C:\x\vfs\pcloud`, LogDir: `C:\x\logs`,
+		VolumeSerial: 0x1a2b3c4d, MinFreeSpace: "20G"}
+	line := strings.Join(w.Command(context.Background()).Args, " ")
+	for _, want := range []string{"-o VolumeSerialNumber=1a2b3c4d", "--buffer-size 1M",
+		"--vfs-cache-poll-interval 15s", "--vfs-cache-min-free-space 20G"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("missing %q in %s", want, line)
+		}
+	}
+	w.VolumeSerial, w.MinFreeSpace = 0, ""
+	line = strings.Join(w.Command(context.Background()).Args, " ")
+	if strings.Contains(line, "VolumeSerialNumber") || strings.Contains(line, "min-free-space") {
+		t.Fatalf("unset serial or floor must not be passed: %s", line)
+	}
+}
+
+// Cached files are checked by size and modified time, not an MD5 pCloud must
+// be asked for per file; the fork's mount prefetches the start and end of
+// photos and videos (fork P-13, ADR-0023). The official rclone does not know
+// --prefetch-media, so it is passed only when set.
+func TestMountArgsFastFingerprintAndPrefetch(t *testing.T) {
+	w := &Worker{Mount: Mount{Name: "pcloud", Remote: "pcs:", Letter: "P"}, Bin: "pcs-rclone.exe",
+		Config: `C:\x\rclone.conf`, CacheDir: `C:\x\vfs\pcloud`, LogDir: `C:\x\logs`, Prefetch: 300}
+	line := strings.Join(w.Command(context.Background()).Args, " ")
+	for _, want := range []string{"--vfs-fast-fingerprint", "--prefetch-media 300"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("missing %q in %s", want, line)
+		}
+	}
+	w.Prefetch = 0
+	if line := strings.Join(w.Command(context.Background()).Args, " "); strings.Contains(line, "prefetch") {
+		t.Fatalf("prefetch passed while off: %s", line)
+	}
+}
+
+// The saved index (fork P-14, ADR-0023): the drive mounts the pcsindex wrapper
+// over its remote and keeps listings without a time limit, since the index's
+// feed reports every change.
+func TestMountArgsIndex(t *testing.T) {
+	w := &Worker{Mount: Mount{Name: "pcloud", Remote: "pcs:", Letter: "P"}, Bin: "pcs-rclone.exe",
+		Config: `C:\x\rclone.conf`, CacheDir: `C:\x\vfs\pcloud`, LogDir: `C:\x\logs`, IndexPath: `C:\x\index\pcloud.db`}
+	line := strings.Join(w.Command(context.Background()).Args, " ")
+	if !strings.Contains(line, `mount :pcsindex,remote='pcs:',index_path='C:\x\index\pcloud.db': P:`) || !strings.Contains(line, "--dir-cache-time 8760h") {
+		t.Fatalf("index not mounted: %s", line)
+	}
+	w.IndexPath = ""
+	if line := strings.Join(w.Command(context.Background()).Args, " "); !strings.Contains(line, "mount pcs: P:") || !strings.Contains(line, "--dir-cache-time 5m") {
+		t.Fatalf("without an index: %s", line)
+	}
+}
+
+// The header store (fork P-15) is passed only when both its folder and size are set.
+func TestMountArgsHeaderStore(t *testing.T) {
+	w := &Worker{Mount: Mount{Name: "pcloud", Remote: "pcs:", Letter: "P"}, Bin: "pcs-rclone.exe",
+		Config: `C:\x\rclone.conf`, CacheDir: `C:\x\vfs\pcloud`, LogDir: `C:\x\logs`,
+		HeaderCacheDir: `C:\x\vfs\pcloud-headers`, HeaderCacheMax: "4096M"}
+	line := strings.Join(w.Command(context.Background()).Args, " ")
+	if !strings.Contains(line, `--header-cache-dir C:\x\vfs\pcloud-headers --header-cache-max-size 4096M`) {
+		t.Fatalf("header store not passed: %s", line)
+	}
+	if strings.Contains(line, "--header-fill") {
+		t.Fatalf("fill without being asked: %s", line)
+	}
+	// The background fill (P-16) needs the saved index: it fills from its list.
+	w.HeaderFill = true
+	if line := strings.Join(w.Command(context.Background()).Args, " "); strings.Contains(line, "--header-fill") {
+		t.Fatalf("fill without the index: %s", line)
+	}
+	w.IndexPath = `C:\x\index\pcloud.db`
+	if line := strings.Join(w.Command(context.Background()).Args, " "); !strings.Contains(line, "--header-fill") {
+		t.Fatalf("fill not passed: %s", line)
+	}
+	w.HeaderCacheMax = ""
+	if line := strings.Join(w.Command(context.Background()).Args, " "); strings.Contains(line, "header-cache") {
+		t.Fatalf("header store passed while off: %s", line)
+	}
+}
+
+func TestIndexRemoteQuotes(t *testing.T) {
+	got := IndexRemote("pcs:", `C:\Users\O'Neil\Stratus home\index\pcloud.db`)
+	want := `:pcsindex,remote='pcs:',index_path='C:\Users\O''Neil\Stratus home\index\pcloud.db':`
+	if got != want {
+		t.Fatalf("got %s\nwant %s", got, want)
 	}
 }
 
@@ -58,9 +162,35 @@ func freeLetter() string {
 // official rclone + WinFsp, reads and writes through the drive letter, and
 // checks the letter disappears when the process dies.
 func TestMountServesAndWritesThrough(t *testing.T) {
-	bin, _ := filepath.Abs("../../.poc-fixtures/bin/rclone.exe")
+	testMountServesAndWritesThrough(t, "../../.poc-fixtures/bin/rclone.exe", false)
+}
+
+// The same with the fork's mount (fork P-12, ADR-0023): a local remote has no
+// pCloud IDs, so every item takes the fallback file ID and must still work.
+func TestForkMountServesAndWritesThrough(t *testing.T) {
+	testMountServesAndWritesThrough(t, "../../.tools/out/pcs-rclone.exe", true)
+}
+
+// fileIndex is the file ID Windows reports for path.
+func fileIndex(t *testing.T, path string) uint64 {
+	t.Helper()
+	h, err := windows.CreateFile(windows.StringToUTF16Ptr(path), 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE,
+		nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(h)
+	var fi windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &fi); err != nil {
+		t.Fatal(err)
+	}
+	return uint64(fi.FileIndexHigh)<<32 | uint64(fi.FileIndexLow)
+}
+
+func testMountServesAndWritesThrough(t *testing.T, rel string, fork bool) {
+	bin, _ := filepath.Abs(rel)
 	if _, err := os.Stat(bin); err != nil {
-		t.Skip("official rclone not available")
+		t.Skip(rel + " not available")
 	}
 	if _, err := os.Stat(`C:\Program Files (x86)\WinFsp\bin\winfsp-x64.dll`); err != nil {
 		t.Skip("WinFsp not installed")
@@ -79,7 +209,16 @@ func TestMountServesAndWritesThrough(t *testing.T) {
 	helper := filepath.Join(dir, "pw.cmd")
 	os.WriteFile(helper, []byte("@echo off\r\necho Mount-Pass\r\n"), 0o600)
 	w := &Worker{Mount: Mount{Name: "fx", Remote: "fx:", Letter: letter, CacheMaxSize: "1G"}, Bin: bin, Config: conf,
-		CacheDir: filepath.Join(dir, "vfs"), LogDir: dir, PasswordCommand: []string{helper}}
+		CacheDir: filepath.Join(dir, "vfs"), LogDir: dir, PasswordCommand: []string{helper},
+		VolumeSerial: 0x5a17c0de, MinFreeSpace: "1M"}
+	if fork { // only the fork knows --prefetch-media (P-13); a jpg makes it run
+		w.Prefetch = 10
+		// The pcsindex connection string (P-14) must parse in a real process; over
+		// a non-pCloud remote it serves the remote itself.
+		w.IndexPath = filepath.Join(dir, "index dir", "fx.db")
+		w.HeaderCacheDir, w.HeaderCacheMax = filepath.Join(dir, "header store"), "10M" // P-15 flags parse
+		os.WriteFile(filepath.Join(remote, "photo.jpg"), []byte("jpeg bytes"), 0o600)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := w.Command(ctx)
 	if err := cmd.Start(); err != nil {
@@ -100,6 +239,20 @@ func TestMountServesAndWritesThrough(t *testing.T) {
 	}
 	if err := w.Health(context.Background()); err != nil {
 		t.Fatalf("health: %v", err)
+	}
+	// The fork reports file IDs from pCloud IDs; a local remote has none, so
+	// it uses the fallback range (bit 63), which the official build never does.
+	if idx := fileIndex(t, root+"hello.txt"); (idx>>63 == 1) != fork {
+		t.Fatalf("file ID %#x: fork=%v", idx, fork)
+	}
+	// WinFsp takes the fixed serial (ADR-0023), so Windows sees the same disk
+	// after every mount.
+	var serial uint32
+	if err := windows.GetVolumeInformation(windows.StringToUTF16Ptr(root), nil, 0, &serial, nil, nil, nil, 0); err != nil {
+		t.Fatal(err)
+	}
+	if serial != 0x5a17c0de {
+		t.Fatalf("volume serial %08x, want 5a17c0de", serial)
 	}
 	if err := os.WriteFile(root+"new.txt", []byte("written via mount"), 0o600); err != nil {
 		t.Fatal(err)

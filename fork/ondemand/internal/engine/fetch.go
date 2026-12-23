@@ -69,6 +69,16 @@ func (e *Engine) handleFetch(ctx context.Context, req replica.FetchRequest) (err
 		}
 	}()
 
+	// pcs P-11: count every chunk Windows accepted, for full and range fetches.
+	transfer := req.Transfer
+	req.Transfer = func(off int64, b []byte) error {
+		if err := transfer(off, b); err != nil {
+			return err
+		}
+		e.status.addHydrated(int64(len(b)))
+		return nil
+	}
+
 	reportProgress := func(completed int64) {
 		e.status.updateActiveBytes(activeID, completed)
 		if req.ReportProgress != nil {

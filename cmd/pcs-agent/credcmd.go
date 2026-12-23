@@ -76,7 +76,9 @@ func credsCmd(args []string) int {
 			fmt.Fprintln(os.Stderr, "logout deletes the stored pCloud authorization; confirm with --yes")
 			return 2
 		}
-		err = s.Logout()
+		if err = s.Logout(); err == nil {
+			forgetIndex() // the drive's index and photo details of the old account
+		}
 	default:
 		return 2
 	}

@@ -142,7 +142,6 @@ textarea { min-height: 260px; font-family: Consolas, monospace; font-size: 13px;
 .steps { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
 .steps span { padding: 3px 10px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: 13px; }
 .steps span.on { background: var(--accent); color: var(--on-accent); }
-details summary { cursor: pointer; font-weight: 600; }
 dialog { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); max-width: 520px; padding: 18px; }
 dialog::backdrop { background: rgba(10, 14, 25, .45); }
 #toast { position: fixed; right: 16px; bottom: 16px; padding: 10px 14px; border-radius: var(--radius); background: var(--text); color: var(--bg); display: none; max-width: 420px; }
@@ -154,7 +153,7 @@ section.page > .filter { max-width: 280px; }
 table.kv td:first-child { width: 150px; }
 .card.flush { padding: 4px 0; }
 .card h4 { font-size: 13px; margin: 14px 0 4px; }
-details.tech summary { font-size: 15px; }
+.sdetail h4:first-child { margin-top: 4px; }
 .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
 .cols .card { margin-bottom: 0; }
 .hero h3 { font-size: 17px; }
@@ -163,6 +162,20 @@ details.tech summary { font-size: 15px; }
 .meter > span { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
 .meter.warn > span { background: var(--warn); } .meter.bad > span { background: var(--bad); }
 .drive { margin-bottom: 10px; }
+/* A box that opens downward (Syncs list, Settings → Cache): .sync + .sexp + .sdetail. */
+.shead { display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 16px; }
+.shead h3 { margin: 0; font-size: 15px; }
+.shead .ssum { margin-left: auto; color: var(--muted); font-size: 13px; text-align: right; }
+.qbtn { width: 22px; height: 22px; display: inline-grid; place-items: center; padding: 0; border: 1px solid var(--border); border-radius: 50%; background: var(--surface); color: var(--muted); font: 600 12px/1 inherit; cursor: pointer; vertical-align: middle; }
+.qbtn:hover, .qbtn[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+.qhelp { margin: 4px 0 8px; padding: 8px 10px; border-radius: var(--radius); background: var(--surface-2); font-size: 13px; }
+.cacherow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 8px 0; }
+.cacherow label { min-width: 72px; font-weight: 600; }
+.cacherow input.num { width: 165px; }
+.cacherow input.num:focus, .cacherow select:focus { outline: none; border-color: var(--accent); }
+.cacherow select { width: auto; min-width: 150px; }
+.cacherow .path { flex: 1; min-width: 200px; padding: 7px 9px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); font-family: Consolas, monospace; font-size: 13px; overflow-wrap: anywhere; }
+p.warn { color: var(--warn); }
 .drive .top { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
 .drive .top b { font-weight: 600; }
 .drive .top .muted { white-space: nowrap; }
@@ -283,7 +296,8 @@ table.log td.d { white-space: normal; width: 100%; color: var(--muted); }
     <div class="card"><h3>Updates</h3>
       <div id="updateInfo"></div>
       <div class="actions"><button class="btn icon" id="checkUpdate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg>Check now</button></div></div>
-    <details class="card tech"><summary>Troubleshooting</summary>
+    <div id="cacheBox"></div>
+    <div class="sync" data-key="settings:troubleshooting" id="troubleBox"><div class="shead"><h3>Troubleshooting</h3></div><div class="sdetail">
       <h4>Diagnostics bundle</h4>
       <p class="help">Collects logs, recent events, status and settings into a zip. Login tokens, passwords, email addresses and your Windows user name are removed.</p>
       <div class="actions"><button class="btn" id="mkDiag">Create bundle</button></div><p id="diagResult" class="mono"></p>
@@ -293,7 +307,7 @@ table.log td.d { white-space: normal; width: 100%; color: var(--muted); }
       <textarea id="rawSettings" spellcheck="false"></textarea>
       <div class="actions" style="margin-top:8px"><button class="btn" id="rawLoad">Reload</button><button class="btn" id="rawCheck">Check</button><button class="btn primary" id="rawSave">Save and apply</button></div>
       <div id="rawResult" class="err"></div>
-    </details>
+    </div></div>
   </section>
 </main>
 <dialog id="confirm"><h3 id="confirmTitle"></h3><p id="confirmBody"></p>
@@ -450,6 +464,7 @@ function show(page) {
   if (page === "overview") loadMachine();
   if (page === "netdrive") loadNetDrive();
   if (page === "account") loadAccount();
+  if (page === "settings") loadCache(true);
 }
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => show(b.dataset.page));
 
@@ -473,6 +488,7 @@ async function refresh() {
   try { status = await call("status"); } catch (e) { status = null; }
   renderHeader(); renderOverview(); renderSyncs(); renderSettings(); renderUpdate();
   if ($("page-account").classList.contains("active")) loadAccount(); else renderAccount();
+  if ($("page-settings").classList.contains("active")) loadCache();
   if ($("page-netdrive").classList.contains("active")) loadNetDrive();
   else { const m = (status?.mounts || []).find(x => x.name === "pcloud"); setBadge("badgeNetdrive", m && (m.held || m.warning) ? 1 : 0); }
   // Opened by the tray right after an update: confirm with a fresh check once the agent answers.
@@ -513,7 +529,9 @@ function renderNetDrive() {
     const label = { running: "Mounted", starting: "Starting…", held: "Not mounted", waiting: "Waiting", refused: "Not mounted", backoff: "Restarting", degraded: "Keeps failing" }[m.state] || m.state;
     const pending = d.pending ? `${d.pending} file${d.pending === 1 ? "" : "s"} uploading to pCloud` : (m.state === "running" ? "Everything is uploaded" : "");
     el.innerHTML = `<h3>Network drive ${esc(m.letter)}:</h3>
-      ${m.held ? `<div class="banner bad"><b>Stratus did not mount pCloud, to avoid a second pCloud drive.</b> ${esc(m.held)}</div>` : ""}
+      ${m.held && m.held.startsWith("The cache location") ? `<div class="banner bad"><b>The network drive's cache folder is missing.</b> ${esc(m.held)}
+        <div class="actions" style="margin-top:8px"><button class="btn" type="button" id="ndCacheReset">Reset to default</button></div></div>`
+        : m.held ? `<div class="banner bad"><b>Stratus did not mount pCloud, to avoid a second pCloud drive.</b> ${esc(m.held)}</div>` : ""}
       ${m.state === "waiting" ? `<div class="banner">Windows started a moment ago. Stratus waits a few minutes so the pCloud app can start first; if it does not, the drive is mounted then.</div>` : ""}
       ${m.warning ? `<div class="banner bad"><b>Two pCloud drives.</b> ${esc(m.warning)}</div>` : ""}
       ${m.error ? `<p class="err">${esc(m.error)}</p>` : ""}
@@ -522,6 +540,12 @@ function renderNetDrive() {
       <div class="actions" style="margin-top:10px">${m.state === "running" ? `<button class="btn" type="button" data-open="${esc(m.letter)}:\\">Open ${esc(m.letter)}:</button>` : ""}
         ${m.held ? `<button class="btn primary" type="button" id="ndRetry">Try again</button>` : ""}${winfsp}
         <button class="btn danger" type="button" id="ndOff">Turn off</button></div>`;
+    const cr = $("ndCacheReset");
+    if (cr) cr.onclick = async () => {
+      try { await call("cache-save", { netdrive_dir: "" }); toast("The cache is back in its default folder. Stratus is applying the change."); }
+      catch (e) { toast(String(e.message || e)); }
+      loadNetDrive();
+    };
     const r = $("ndRetry");
     if (r) r.onclick = async () => { try { const x = await call("netdrive-retry"); toast(x.held ? x.held : "Mounting the network drive."); } catch (e) { toast(String(e.message || e)); } loadNetDrive(); };
     $("ndOff").onclick = async () => {
@@ -653,16 +677,13 @@ function syncBox(k, x) {
     detail.push(`<div class="actions"><button class="btn" data-open="${esc(x.local)}">Open folder</button>
       ${x.state === "refused" || needsInit ? "" : `<button class="btn" data-pair="${esc(x.name)}" data-op="run" ${x.paused || x.state === "running" ? "disabled" : ""}>Sync now</button>`}</div>`);
   }
-  return `<div class="sync${open ? " open" : ""}" data-key="${esc(key)}">
-    <div class="srow">
+  return expBox(key, open => `<div class="srow">
       <div class="spath">${SVG.folder}<span title="${esc(x.local)}">${esc(x.local)}</span></div>
       <div class="spath">${SVG.cloud}<span title="${esc(cloudPath(x.remote))}">${esc(cloudPath(x.remote))}</span></div>
       ${chip(st)}
       ${syncActions(k, x.name, x.paused)}
-      <button class="sexp" type="button" aria-label="${open ? "Hide details" : "Show details"}" aria-expanded="${open}">${SVG.chevron}</button>
-    </div>
-    ${notes.length ? `<div class="snote">${notes.join("")}</div>` : ""}
-    <div class="sdetail">${detail.join("")}</div></div>`;
+      ${expChevron(open)}
+    </div>`, detail.join(""), notes.length ? `<div class="snote">${notes.join("")}</div>` : "");
 }
 function renderSyncs() {
   const roots = status?.roots || [], pairs = status?.pairs || [];
@@ -674,14 +695,39 @@ function renderSyncs() {
   $("syncsList").innerHTML = items.length ? items.map(([k, x]) => syncBox(k, x)).join("")
     : `<div class="card muted">${status ? "Nothing syncs on this PC yet. Use Add sync to choose a folder." : "Stratus is not running."}</div>`;
 }
-$("syncsList").addEventListener("click", ev => {
-  if (ev.target.closest("button:not(.sexp), a, input, .sdetail")) return;
-  const box = ev.target.closest(".sync"); if (!box) return;
-  const key = box.dataset.key, open = !expanded.has(key);
-  open ? expanded.add(key) : expanded.delete(key);
-  store.set("pcs-open", JSON.stringify([...expanded]));
+// Boxes that open downward share one system: expBox draws one, wireExpand
+// opens and closes the boxes in a container, and the open ones are remembered.
+const expChevron = open => `<button class="sexp" type="button" aria-label="${open ? "Hide details" : "Show details"}" aria-expanded="${open}">${SVG.chevron}</button>`;
+function expBox(key, head, detail, notes = "") {
+  const open = expanded.has(key);
+  return `<div class="sync${open ? " open" : ""}" data-key="${esc(key)}">${head(open)}${notes}<div class="sdetail">${detail}</div></div>`;
+}
+function wireExpand(el) {
+  el.addEventListener("click", ev => {
+    if (ev.target.closest("button:not(.sexp), a, input, select, .sdetail, .qhelp")) return;
+    const box = ev.target.closest(".sync"); if (!box) return;
+    const key = box.dataset.key, open = !expanded.has(key);
+    open ? expanded.add(key) : expanded.delete(key);
+    store.set("pcs-open", JSON.stringify([...expanded]));
+    box.classList.toggle("open", open);
+    const b = box.querySelector(".sexp"); b.setAttribute("aria-expanded", open); b.setAttribute("aria-label", open ? "Hide details" : "Show details");
+  });
+}
+wireExpand($("syncsList"));
+wireExpand($("page-settings"));
+// A box written in the page itself (Troubleshooting) gets its arrow and its
+// remembered open state here.
+function staticBox(id) {
+  const box = $(id), open = expanded.has(box.dataset.key);
   box.classList.toggle("open", open);
-  const b = box.querySelector(".sexp"); b.setAttribute("aria-expanded", open); b.setAttribute("aria-label", open ? "Hide details" : "Show details");
+  box.querySelector(".shead").insertAdjacentHTML("beforeend", `<span class="ssum"></span>${expChevron(open)}`);
+}
+staticBox("troubleBox");
+// "?" buttons show or hide the help text named by data-help.
+document.body.addEventListener("click", ev => {
+  const q = ev.target.closest(".qbtn"); if (!q) return;
+  const h = $(q.dataset.help); if (!h) return;
+  h.hidden = !h.hidden; q.setAttribute("aria-expanded", !h.hidden);
 });
 $("addSync").onclick = () => { wiz.reset(); show("setup"); };
 $("wizCancel").onclick = () => { wiz.reset(); show("syncs"); };
@@ -791,6 +837,125 @@ $("checkUpdate").onclick = () => act(() => call("update-check"), "Checked for up
 function renderSettings() {
   $("agentInfo").innerHTML = status ? [["Version", status.version], ["Process ID", status.pid], ["Running since", fmtTime(status.since)]]
     .map(([k, v]) => `<tr><td class="muted">${esc(k)}</td><td>${esc(v)}</td></tr>`).join("") : `<tr><td class="muted">Stratus is not running.</td></tr>`;
+}
+// Cache section (ADR-0022): the Network Drive's cache and the shared limit of
+// downloaded Cloud Files files. Values come from the agent's cache-status.
+let cache = { st: null, at: 0, err: "" };
+const MB = 1 << 20;
+const cachePresets = [1, 2, 5, 10, 20];
+async function loadCache(force) {
+  if (!status) { cache.st = null; return renderCache(); }
+  if (!force && Date.now() - cache.at < 15000) return;
+  cache.at = Date.now();
+  try { cache.st = await call("cache-status"); cache.err = ""; } catch (e) { cache.err = String(e.message || e); }
+  renderCache();
+}
+async function saveCache(change) {
+  try {
+    const r = await call("cache-save", change);
+    toast(r?.deferred ? "Saved. It applies once files on the network drive finish uploading." : "Cache settings saved.");
+  } catch (e) { toast(String(e.message || e)); }
+  loadCache(true);
+}
+const fmtMB = n => Number(n).toLocaleString();
+const readMB = v => parseInt(String(v).replace(/[^\d]/g, ""), 10);
+function sizeRow(id, limit) {
+  return `<div class="cacherow"><label for="${id}">Size</label><input type="text" inputmode="numeric" class="num" id="${id}" value="${fmtMB(Math.round(limit / MB))}"> MB
+    <select id="${id}Preset" aria-label="Preset sizes"><option value="">Presets…</option>${cachePresets.map(g => `<option value="${g * 1024}">${g} GB</option>`).join("")}</select>
+    <button class="btn primary" id="${id}Save" disabled>Save</button></div>`;
+}
+function wireSize(id, key, restarts) {
+  const input = $(id), save = $(id + "Save"), start = readMB(input.value);
+  const changed = () => { save.disabled = readMB(input.value) === start; };
+  input.oninput = changed;
+  input.onblur = () => { const v = readMB(input.value); if (v > 0) input.value = fmtMB(v); };
+  $(id + "Preset").onchange = e => { if (e.target.value) { input.value = fmtMB(e.target.value); e.target.value = ""; changed(); } };
+  save.onclick = async () => {
+    const mb = readMB(input.value);
+    if (!(mb >= 256)) return toast("The cache size must be at least 256 MB.");
+    if (restarts && !(await confirmBox("Change the network drive's cache?", "The network drive restarts briefly. Close files open on P: first.", "Change"))) return;
+    saveCache({ [key]: mb });
+  };
+}
+// Photo details (ADR-0023, fork P-15/P-16): the start and end of photos and
+// videos kept apart from the cache, filled for the whole library while idle.
+const hdrPaused = { busy: "paused while the drive is in use", full: "the space for photo details is full", "rate-limited": "paused for an hour: pCloud asked Stratus to slow down", error: "retrying" };
+function headerBlock(hd) {
+  let state = "Off: details download when you open a folder.";
+  if (hd.fill && !hd.on) state = "Starts when the network drive is on.";
+  if (hd.on) state = hd.total ? `${Number(hd.stored || 0).toLocaleString()} of ${Number(hd.total).toLocaleString()} photos and videos ready` + (hdrPaused[hd.paused] ? ` (${hdrPaused[hd.paused]})` : "") : "Waiting for the list of your files…";
+  return `<h4>Photo details</h4>
+      <div class="cacherow"><label for="hdFill">Download in the background</label><input type="checkbox" id="hdFill"${hd.fill ? " checked" : ""}></div>
+      <p class="help">Keeps the start and end of every photo and video (about 128 KB each), downloaded while you are not using the drive, so Explorer shows dates and small previews at once, also in folders you have never opened. It is kept apart from the cache above.</p>
+      ${sizeRow("hdSize", hd.limit || 4096 * MB)}
+      <div class="drive"><div class="top"><span>${fmtBytes(hd.used || 0)} used of ${fmtBytes(hd.limit || 4096 * MB)}</span><span class="muted">${esc(state)}</span></div>${meter(hd.used || 0, hd.limit || 4096 * MB)}</div>`;
+}
+const qbtn = (helpId, label) => `<button class="qbtn" type="button" data-help="${helpId}" aria-label="${esc(label)}" aria-expanded="false">?</button>`;
+function renderCache() {
+  const box = $("cacheBox");
+  // Do not redraw while the owner is typing or choosing in it.
+  if (box.contains(document.activeElement) && document.activeElement.matches("input, select")) return;
+  const st = cache.st, helpOpen = id => $(id) && !$(id).hidden;
+  const keepCache = helpOpen("cacheHelp"), keepCF = helpOpen("cfHelp");
+  const nd = st?.netdrive, cf = st?.cloudfiles, last = cf?.last || {};
+  const ndHead = open => `<div class="shead"><h3>Cache</h3>${qbtn("cacheHelp", "About the cache")}
+      <span class="ssum">${st ? `Network Drive: ${fmtBytes(nd.used)} of ${fmtBytes(nd.limit)}` : esc(cache.err || (status ? "Loading…" : "Stratus is not running."))}</span>${expChevron(open)}</div>
+    <p class="qhelp" id="cacheHelp" style="margin:0 16px 12px"${keepCache ? "" : " hidden"}>Files you open on the network drive stay on this PC so they open quickly next time. When the cache is full, the files used longest ago are removed from this PC; they stay in pCloud and download again when opened.</p>`;
+  const cfHead = open => `<div class="shead"><h3>Cloud Files folders</h3>${qbtn("cfHelp", "About the Cloud Files cache")}
+      <span class="ssum">${st ? `${fmtBytes(last.downloaded || 0)} downloaded of ${fmtBytes(cf.limit)}` : ""}</span>${expChevron(open)}</div>
+    <p class="qhelp" id="cfHelp" style="margin:0 16px 12px"${keepCF ? "" : " hidden"}>One limit for the downloaded files of all Cloud Files folders. When it is nearly full, the files used longest ago are removed from this PC; they stay in pCloud and download again when opened. Files marked "Always keep on this PC" are never removed and do not count.${st && !cf.folders ? " You have no Cloud Files folders yet; the limit applies once you add one." : ""}</p>`;
+  if (!st) { box.innerHTML = expBox("settings:cache", ndHead, "") + expBox("settings:cloudfiles", cfHead, ""); return; }
+  const lastLine = last.freed > 0 ? `Last cleanup: freed ${fmtBytes(last.freed)}, ${fmtShort(last.at)}.` : "";
+  const ndDetail = `${sizeRow("ndSize", nd.limit)}
+      <div class="cacherow"><label>Location</label><span class="path">${esc(nd.dir || nd.default_dir)}${nd.dir ? "" : ` <span class="muted">(default)</span>`}</span>
+        <button class="btn" id="ndChoose">Choose…</button>${nd.dir ? `<button class="btn" id="ndReset">Reset to default</button>` : ""}</div>
+      <p class="help">Choose a folder on a drive of this PC, outside your syncs. Moving the cache empties it.</p>
+      ${nd.warning ? `<p class="warn">${esc(nd.warning)}</p>` : ""}
+      ${nd.pending_change ? `<p class="muted">Waiting for files on the network drive to finish uploading, then the change applies.</p>` : ""}
+      <div class="drive"><div class="top"><span>${fmtBytes(nd.used)} used of ${fmtBytes(nd.limit)}</span></div>${meter(nd.used, nd.limit)}</div>
+      <div class="actions"><button class="btn" id="ndClear">Clear cache</button></div>
+      ${headerBlock(nd.headers || {})}`;
+  const cfDetail = `${sizeRow("cfSize", cf.limit)}
+      <div class="drive"><div class="top"><span>${fmtBytes(last.downloaded || 0)} downloaded of ${fmtBytes(cf.limit)}</span>
+        <span class="muted">${fmtBytes(last.pinned || 0)} always kept</span></div>${meter(last.downloaded || 0, cf.limit)}</div>
+      ${last.approximate ? `<p class="help">Windows does not record when files were last opened on this PC, so the order of removal is approximate.</p>` : ""}
+      ${lastLine ? `<p class="muted">${esc(lastLine)}</p>` : ""}
+      <div class="actions"><button class="btn" id="cfClear">Clear cache</button></div>`;
+  box.innerHTML = expBox("settings:cache", ndHead, ndDetail) + expBox("settings:cloudfiles", cfHead, cfDetail);
+  wireSize("ndSize", "netdrive_max_mb", nd.enabled);
+  wireSize("cfSize", "cloudfiles_max_mb", false);
+  wireSize("hdSize", "netdrive_header_mb", nd.enabled);
+  $("hdFill").onchange = async e => {
+    const on = e.target.checked;
+    if (nd.enabled && !(await confirmBox(on ? "Download photo details in the background?" : "Stop downloading photo details?", "The network drive restarts briefly. Close files open on P: first.", on ? "Turn on" : "Turn off"))) { e.target.checked = !on; return; }
+    saveCache({ netdrive_header_fill: on });
+  };
+  $("ndChoose").disabled = typeof window.pcsPickFolder !== "function";
+  $("ndChoose").onclick = async () => {
+    let p; try { p = await window.pcsPickFolder(nd.dir || ""); } catch (e) { return toast(String(e.message || e)); }
+    if (!p) return;
+    if (nd.enabled && !(await confirmBox("Move the network drive's cache?", "The cache moves to " + p + " and starts empty. The network drive restarts briefly. Close files open on P: first.", "Move"))) return;
+    saveCache({ netdrive_dir: p });
+  };
+  const reset = $("ndReset");
+  if (reset) reset.onclick = async () => {
+    if (nd.enabled && !(await confirmBox("Move the cache back to its default folder?", "The cache starts empty. The network drive restarts briefly. Close files open on P: first.", "Reset"))) return;
+    saveCache({ netdrive_dir: "" });
+  };
+  $("ndClear").onclick = async () => {
+    if (!(await confirmBox("Clear the network drive's cache?", "Cached files are removed from this PC; they stay in pCloud." + (nd.enabled ? " The network drive restarts briefly. Close files open on P: first." : ""), "Clear cache"))) return;
+    try { const r = await call("cache-clear", { target: "netdrive", confirm: true }); toast(r?.restarting ? "Clearing the cache; the network drive restarts." : "Cache cleared."); }
+    catch (e) { toast(String(e.message || e)); }
+    loadCache(true);
+  };
+  $("cfClear").onclick = async () => {
+    if (!(await confirmBox("Clear the Cloud Files cache?", "Downloaded files are removed from this PC and download again when you open them. Files that are open, waiting to upload or marked Always keep stay.", "Clear cache"))) return;
+    try {
+      const r = await call("cache-clear", { target: "cloudfiles", confirm: true });
+      toast(`Freed ${fmtBytes(r.freed)}.` + (r.unfreed > 0 ? ` ${fmtBytes(r.unfreed)} stayed (in use, waiting to upload or always keep).` : ""));
+    } catch (e) { toast(String(e.message || e)); }
+    loadCache(true);
+  };
 }
 // Account page (ADR-0021): who is signed in, plan, storage and region, from
 // the agent's cached account-info (one pCloud userinfo call).
