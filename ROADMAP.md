@@ -160,6 +160,10 @@ keeps failing, bbolt corruption after open, header entry removal while open on W
 the fill's 10-minute full rescan, size-0 and 200-reply edge cases, header store in the
 free-space checks and its old folder after a cache move.
 
+## Data folder name (ADR-0024)
+**Released in v0.3.1 (2026-12-25).** `%LOCALAPPDATA%\PcloudSync` is now `Stratus`; moved at start,
+with a hidden link while an older version can still be rolled back to.
+
 ## Several full mirrors (ADR-0018)
 **Merged 2026-12-15.** Open: the owner's wizard check and a
 sandbox run.

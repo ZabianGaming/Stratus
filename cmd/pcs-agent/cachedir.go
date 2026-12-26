@@ -11,6 +11,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"pcloudsync/internal/agentpath"
 	"pcloudsync/internal/winfs"
 )
 
@@ -200,13 +201,13 @@ func noteOldCacheDir(dir string) error {
 // those files upload first.
 func applyCacheMarkers(name, dir string) string {
 	if b, err := os.ReadFile(cacheClearMarker()); err == nil {
-		if p := string(b); stratusCacheDir(p, name) && strings.EqualFold(filepath.Clean(p), filepath.Clean(dir)) && !cacheHasUnuploaded(p) {
+		if p := agentpath.Rebase(string(b)); stratusCacheDir(p, name) && strings.EqualFold(filepath.Clean(p), filepath.Clean(dir)) && !cacheHasUnuploaded(p) {
 			os.RemoveAll(p)
 		}
 		os.Remove(cacheClearMarker())
 	}
 	if b, err := os.ReadFile(cacheOldDirMarker()); err == nil {
-		p := string(b)
+		p := agentpath.Rebase(string(b))
 		if !stratusCacheDir(p, name) || strings.EqualFold(filepath.Clean(p), filepath.Clean(dir)) {
 			os.Remove(cacheOldDirMarker())
 			return dir

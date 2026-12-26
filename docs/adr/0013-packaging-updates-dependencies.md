@@ -19,7 +19,7 @@ data. The app is per-user (ADR-0006) and must not need admin rights.
   current                  text: the active version
   versions\<version>\      pcs-agent.exe, pcs-tray.exe, pcs-rclone.exe, rclone.exe, files.json
 ```
-User data stays in `%LOCALAPPDATA%\PcloudSync\` (unchanged, so existing settings and the
+User data stays in `%LOCALAPPDATA%\PcloudSync\` (`Stratus\` since 0.3.1, ADR-0024) (unchanged, so existing settings and the
 login carry over). The logon tasks start `Stratus.exe agent` / `Stratus.exe tray`, which
 run the active version and wait on it, so Task Scheduler's restart-on-failure still applies.
 Start-menu shortcut and an Apps & features entry (HKCU) point at `Stratus.exe`.

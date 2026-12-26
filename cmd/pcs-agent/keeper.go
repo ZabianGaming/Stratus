@@ -9,6 +9,7 @@ import (
 	"syscall"
 
 	"pcloudsync/internal/agentpath"
+	"pcloudsync/internal/install"
 	"pcloudsync/internal/jobobj"
 	"pcloudsync/internal/single"
 	"pcloudsync/internal/supervisor"
@@ -26,6 +27,9 @@ func keeper() int {
 		return 3
 	}
 	defer release()
+	// Before anything opens a file in the data folder (ADR-0024).
+	older := install.Layout{Root: install.DefaultRoot()}.HasOlderThan(agentpath.MovedIn)
+	moved, moveErr := agentpath.MoveData(older)
 	agentpath.RecordRunning("keeper")
 	if _, err := jobobj.JoinNew(); err != nil {
 		fmt.Fprintln(os.Stderr, "pcs-agent: job object:", err)
@@ -33,6 +37,12 @@ func keeper() int {
 	}
 	log := openLog("keeper.log")
 	log.Record("keeper-start", "", version)
+	if moved {
+		log.Record("data-folder-moved", "", home())
+	}
+	if moveErr != nil {
+		log.Record("data-folder-move-failed", "", moveErr.Error())
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	exe, err := os.Executable()

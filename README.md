@@ -13,7 +13,7 @@ tray icon and dashboard. Built on rclone. Personal project; not affiliated with 
    **More info → Run anyway**.
 3. Open Stratus from the Start menu, sign in to pCloud, and use **Setup**.
 
-Settings, the pCloud login and sync history live in `%LOCALAPPDATA%\PcloudSync` and are
+Settings, the pCloud login and sync history live in `%LOCALAPPDATA%\Stratus` and are
 kept across updates and uninstalls.
 
 ## Updates

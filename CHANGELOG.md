@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.3.1 (2026-12-25)
+Stratus's data folder is now named after the app: `%LOCALAPPDATA%\Stratus` instead of
+`PcloudSync`. Your login, settings, syncs and caches move with it; nothing downloads again.
+
+- The move happens by itself when Stratus starts. Right after an update the folder can still
+  be in use; then it moves the next time Stratus starts (usually the next sign-in).
+- While the version you can go back to is older than 0.3.1, a hidden `PcloudSync` link stays
+  so that going back keeps working. A later update removes it.
+- If you go back to an older version, a sync with a very long folder path may ask for a new
+  first sync. No files are deleted.
+
 ## v0.3.0 (2026-12-23)
 The Network Drive now feels like a local folder: folders open at once, photo folders show
 their dates and thumbnails straight away, and a new Cache section in Settings controls how

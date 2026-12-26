@@ -9,7 +9,7 @@
 //	<root>\previous           version to roll back to
 //	<root>\versions\<v>\      binaries + files.json (per-file SHA-256)
 //
-// User data (%LOCALAPPDATA%\PcloudSync) is never touched.
+// User data (%LOCALAPPDATA%\Stratus) is never touched.
 package install
 
 import (
@@ -23,6 +23,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"pcloudsync/internal/release"
 	"pcloudsync/internal/winfs"
 )
 
@@ -69,6 +70,17 @@ func (l Layout) Installed() bool {
 	}
 	_, err := os.Stat(filepath.Join(l.VersionDir(v), "pcs-agent.exe"))
 	return err == nil
+}
+
+// HasOlderThan reports whether the active version or the one to roll back to
+// is older than v.
+func (l Layout) HasOlderThan(v string) bool {
+	for _, x := range []string{l.Current(), l.Previous()} {
+		if x != "" && release.Newer(v, x) {
+			return true
+		}
+	}
+	return false
 }
 
 // Binaries returns the agent and tray of the active version.

@@ -23,7 +23,7 @@ func sandboxClient(t *testing.T) (*pcloudapi.Client, uint64) {
 	if os.Getenv("PCS_LIVE") != "1" {
 		t.Skip("set PCS_LIVE=1 to run against the pCloud sandbox")
 	}
-	b, err := os.ReadFile(filepath.Join(os.Getenv("LOCALAPPDATA"), "PcloudSync", "sandbox", "rclone.conf"))
+	b, err := os.ReadFile(filepath.Join(os.Getenv("LOCALAPPDATA"), "Stratus", "sandbox", "rclone.conf"))
 	if err != nil {
 		t.Skip("sandbox config not present")
 	}
