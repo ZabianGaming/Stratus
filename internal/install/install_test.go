@@ -210,3 +210,21 @@ func TestStopRunningMatchesOnlyStratusProcesses(t *testing.T) {
 		}
 	}
 }
+
+func TestHasOlderThan(t *testing.T) {
+	for _, c := range []struct {
+		cur, prev string
+		want      bool
+	}{{"", "", false}, {"0.3.1", "", false}, {"0.3.1", "0.3.0", true}, {"0.3.0", "", true}, {"0.4.0", "0.3.1", false}} {
+		l := Layout{Root: t.TempDir()}
+		if c.cur != "" {
+			l.write("current", c.cur)
+		}
+		if c.prev != "" {
+			l.write("previous", c.prev)
+		}
+		if got := l.HasOlderThan("0.3.1"); got != c.want {
+			t.Errorf("current %q previous %q: %v", c.cur, c.prev, got)
+		}
+	}
+}

@@ -56,7 +56,7 @@ func TestLiveListDirsAndPlaceMarker(t *testing.T) {
 	if os.Getenv("PCS_LIVE") != "1" {
 		t.Skip("set PCS_LIVE=1 to run against the pCloud sandbox")
 	}
-	conf := filepath.Join(os.Getenv("LOCALAPPDATA"), "PcloudSync", "sandbox", "rclone.conf")
+	conf := filepath.Join(os.Getenv("LOCALAPPDATA"), "Stratus", "sandbox", "rclone.conf")
 	plain, err := os.ReadFile(conf)
 	if err != nil {
 		t.Skip("sandbox config not present")

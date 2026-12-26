@@ -14,11 +14,13 @@ import (
 	"pcloudsync/internal/ipc"
 )
 
+// Home is the agent's folder: %LOCALAPPDATA%\Stratus\agent, or the old
+// PcloudSync\agent while its data has not moved yet (see MoveData).
 func Home() string {
 	if h := os.Getenv("PCS_HOME"); h != "" {
 		return h
 	}
-	return filepath.Join(os.Getenv("LOCALAPPDATA"), "PcloudSync", "agent")
+	return homeIn(os.Getenv("LOCALAPPDATA"))
 }
 
 func Suffix() string {

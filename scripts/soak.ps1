@@ -5,7 +5,7 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\soak.ps1 -Hours 168            # 7-day soak
 #   powershell -ExecutionPolicy Bypass -File scripts\soak.ps1 -Report soak.csv      # summary
 #
-# Output: %LOCALAPPDATA%\PcloudSync\soak\soak-<start>.csv unless -Out is given.
+# Output: %LOCALAPPDATA%\Stratus\soak\soak-<start>.csv unless -Out is given.
 param(
   [double]$Hours = 168,
   [int]$IntervalSec = 300,
@@ -59,7 +59,7 @@ if ($Report) {
 }
 
 if (-not $Out) {
-  $dir = Join-Path $env:LOCALAPPDATA "PcloudSync\soak"
+  $dir = Join-Path $env:LOCALAPPDATA "Stratus\soak"
   New-Item -ItemType Directory -Force $dir | Out-Null
   $Out = Join-Path $dir ("soak-{0}.csv" -f (Get-Date -Format "yyyyMMdd-HHmmss"))
 }

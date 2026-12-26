@@ -3,7 +3,7 @@
 //
 //	Stratus-Setup.exe            interactive install or update
 //	Stratus-Setup.exe --update   quiet update started by the agent; result in
-//	                             %LOCALAPPDATA%\PcloudSync\agent\update-result.json
+//	                             %LOCALAPPDATA%\Stratus\agent\update-result.json
 package main
 
 import (

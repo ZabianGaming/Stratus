@@ -10,7 +10,7 @@ global instructions wherever the two differ.
   `docs/test-results/`.
 - Plan: `ROADMAP.md`. Tests: `TEST_PLAN.md`. Dependencies: `docs/research/dependency-inventory.md`.
 - Disposable proofs: `poc/`. Their fixtures go in `.poc-fixtures/` (git-ignored).
-- Current phase: **Phase 6 done (installer, updates); v0.3.0 released (2026-12-23).**
+- Current phase: **Phase 6 done (installer, updates); v0.3.1 released (2026-12-25).**
   Open Phase 5 items need the owner (7-day soak, real-library timing, official-client
   benchmarks). Trusted signing keys: `internal/release/keys.go` (primary + offline backup).
 - UI: `cmd/pcs-tray` (tray + `window` dashboard, `ui/index.html`). The page may only use the

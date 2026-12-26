@@ -25,7 +25,7 @@ func TestLiveSandbox(t *testing.T) {
 	if os.Getenv("PCS_LIVE") != "1" {
 		t.Skip("PCS_LIVE=1 not set")
 	}
-	conf := filepath.Join(os.Getenv("LOCALAPPDATA"), "PcloudSync", "sandbox", "rclone.conf")
+	conf := filepath.Join(os.Getenv("LOCALAPPDATA"), "Stratus", "sandbox", "rclone.conf")
 	if _, err := os.Stat(conf); err != nil {
 		t.Skip("sandbox config not present")
 	}

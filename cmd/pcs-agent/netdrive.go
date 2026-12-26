@@ -14,6 +14,7 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
+	"pcloudsync/internal/agentpath"
 	"pcloudsync/internal/mount"
 	"pcloudsync/internal/winfs"
 )
@@ -256,7 +257,7 @@ func (n *netDrive) resumeDeferred() {
 		}
 	}
 	if b, err := os.ReadFile(cacheOldDirMarker()); err == nil {
-		go n.finishMove(string(b))
+		go n.finishMove(agentpath.Rebase(string(b)))
 	}
 }
 

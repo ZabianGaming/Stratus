@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"pcloudsync/internal/agentpath"
 	"pcloudsync/internal/winfs"
 )
 
@@ -43,6 +44,11 @@ func loadRemovals(home string) ([]removal, error) {
 	var rs []removal
 	if err := json.Unmarshal(b, &rs); err != nil {
 		return nil, fmt.Errorf("removed.json is unreadable: %w", err)
+	}
+	for i := range rs {
+		if rs[i].StateDir != "" {
+			rs[i].StateDir = agentpath.Rebase(rs[i].StateDir)
+		}
 	}
 	return rs, nil
 }

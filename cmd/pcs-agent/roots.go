@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"pcloudsync/internal/agentpath"
 	"pcloudsync/internal/cfroot"
 	"pcloudsync/internal/drive"
 	"pcloudsync/internal/mount"
@@ -277,7 +278,7 @@ func (rr *rootRunner) startMounts(ctx context.Context, cfg settings, conf, exe s
 		}
 		w := &mount.Worker{Mount: m, Bin: bin, Config: conf, CacheDir: dir,
 			LogDir: filepath.Join(home(), "logs"), PasswordCommand: []string{exe, "credhelper"},
-			VolumeSerial: driveVolumeSerial(home(), m.Name), Prefetch: drivePrefetch(cfg, bin),
+			VolumeSerial: driveVolumeSerial(agentpath.IdentityHome(), m.Name), Prefetch: drivePrefetch(cfg, bin),
 			IndexPath:    driveIndexPath(cfg, bin, m.Name),
 			MinFreeSpace: fmt.Sprintf("%dM", cfg.minFree()>>20)}
 		w.HeaderCacheDir, w.HeaderCacheMax, w.HeaderFill = driveHeaderStore(cfg, bin, m.Name, netDriveCacheDir(cfg, m.Name))
