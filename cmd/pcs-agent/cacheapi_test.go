@@ -153,3 +153,15 @@ func TestHeaderSettingsDefaultsSaveAndRestart(t *testing.T) {
 		t.Fatalf("status headers %v", h)
 	}
 }
+
+// Cache settings can be saved before any sync or drive exists.
+func TestCacheSaveWithoutSettingsFile(t *testing.T) {
+	api, _, _ := cacheAPIRig(t, "")
+	os.Remove(filepath.Join(home(), "settings.json"))
+	if _, err := api.save(json.RawMessage(`{"netdrive_max_mb":3072}`)); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadSettings(); got.Remote != "pcs" || got.Cache.NetDriveMaxMB == nil || *got.Cache.NetDriveMaxMB != 3072 {
+		t.Fatalf("saved %+v", got)
+	}
+}

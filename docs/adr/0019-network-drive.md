@@ -76,4 +76,7 @@ configured drive keeps working as an ordinary mount; the wizard's letter default
 - `internal/mount`: P allowed, A–C refused; the real WinFsp mount test still passes.
 - Probes on the owner's PC (2026-12-15, read-only): WinFsp found, `pCloud.exe` running, P:
   in use and not inspected; result: held, "The pCloud app is running…".
+- `TestNetDriveEnableWithoutAnySync` (2026-12-27): a new install has no `settings.json` until
+  something is saved, and turning the drive on was refused with "add a sync". It now starts
+  from default settings; signed out or with an unreadable file it still refuses.
 - Open: the owner's check of the page; mounting P: for real (needs the official app quit).

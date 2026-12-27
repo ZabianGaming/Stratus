@@ -163,7 +163,8 @@ free-space checks and its old folder after a cache move.
 ## Account-wide search (ADR-0025, issue #11)
 **Built 2026-12-27 on branch `account-search`; not released.** Search page answered by the
 drive's saved index (fork P-20). Sandbox live check passed. Open: the owner's check on the
-real library (speed, opening results). Next on the same route: folder sizes (#12).
+real library (speed, opening results). The owner's check found that a new install could not
+turn the drive on before adding a sync; fixed on the same branch (ADR-0019). Next on the same route: folder sizes (#12).
 
 ## Data folder name (ADR-0024)
 **Released in v0.3.1 (2026-12-25).** `%LOCALAPPDATA%\PcloudSync` is now `Stratus`; moved at start,
