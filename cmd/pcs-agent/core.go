@@ -206,6 +206,7 @@ func core() int {
 		"trash-clear-status": func(json.RawMessage) (any, error) { return tv.clearStatus() },
 		"trash-clear-cancel": func(json.RawMessage) (any, error) { return tv.cancelClear() },
 		"netdrive-status":    func(json.RawMessage) (any, error) { return nd.status(cfg) },
+		"drive-search":       func(p json.RawMessage) (any, error) { return nd.search(ctx, cfg, p) },
 		"netdrive-enable":    func(p json.RawMessage) (any, error) { return nd.enable(cfg, p) },
 		"netdrive-disable":   func(p json.RawMessage) (any, error) { return nd.disable(cfg, p) },
 		"netdrive-retry":     func(json.RawMessage) (any, error) { return nd.retry() },

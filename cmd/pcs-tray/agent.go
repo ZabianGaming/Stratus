@@ -22,7 +22,7 @@ var allowed = map[string]bool{
 	"pair": true, "approve-deletes": true, "policy-report": true,
 	"login-start": true, "login-status": true, "login-cancel": true, "logout": true,
 	"remote-folders": true, "remote-mark": true, "update-check": true, "update-install": true,
-	"sync-pause": true, "sync-remove": true, "remote-mkdir": true, "remote-size": true, "account-usage": true, "account-info": true, "cache-status": true, "cache-save": true, "cache-clear": true, "trash-list": true, "trash-login": true, "trash-logout": true, "trash-weblogin": true, "trash-clear": true, "trash-clear-status": true, "trash-clear-cancel": true, "netdrive-status": true, "netdrive-enable": true, "netdrive-disable": true, "netdrive-retry": true,
+	"sync-pause": true, "sync-remove": true, "remote-mkdir": true, "remote-size": true, "account-usage": true, "account-info": true, "cache-status": true, "cache-save": true, "cache-clear": true, "trash-list": true, "trash-login": true, "trash-logout": true, "trash-weblogin": true, "trash-clear": true, "trash-clear-status": true, "trash-clear-cancel": true, "netdrive-status": true, "netdrive-enable": true, "netdrive-disable": true, "netdrive-retry": true, "drive-search": true,
 }
 
 func agentCall(method string, params json.RawMessage) (json.RawMessage, error) {
@@ -124,12 +124,22 @@ func openInExplorer(p string) error {
 	if !ok {
 		return errors.New("that location is not one of your synced folders")
 	}
-	args := []string{p}
-	if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
-		args = []string{"/select," + p}
-	}
-	cmd := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "explorer.exe"), args...)
+	fi, err := os.Stat(p)
+	cmd := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "explorer.exe"))
+	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: explorerLine(p, err != nil || fi.IsDir())}
 	return cmd.Start()
+}
+
+// explorerLine opens a folder or selects a file. Explorer reads its own command
+// line: only the path may be quoted, or a name with a comma or space is misread.
+func explorerLine(p string, folder bool) string {
+	if folder && strings.HasSuffix(p, `\`) { // a drive: `"P:\"` would escape the quote
+		return "explorer.exe " + p
+	}
+	if folder {
+		return `explorer.exe "` + p + `"`
+	}
+	return `explorer.exe /select,"` + p + `"`
 }
 
 // webAllowed lists the only pages the dashboard may open: pCloud's website,

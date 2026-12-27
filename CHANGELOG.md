@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+- **Search your whole pCloud.** The new Search page finds files and folders by name as you
+  type, with filters for type, size and date. Click a result to show it in Explorer. It
+  answers from the list of files the Network Drive keeps on this PC, so the drive must be on;
+  pCloud is not asked, and what you type is not recorded.
+- Opening a file from the dashboard now selects it in Explorer when its name has a comma or
+  a space.
+
 ## v0.3.1 (2026-12-25)
 Stratus's data folder is now named after the app: `%LOCALAPPDATA%\Stratus` instead of
 `PcloudSync`. Your login, settings, syncs and caches move with it; nothing downloads again.

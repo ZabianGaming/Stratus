@@ -219,6 +219,9 @@ func testMountServesAndWritesThrough(t *testing.T, rel string, fork bool) {
 		w.HeaderCacheDir, w.HeaderCacheMax = filepath.Join(dir, "header store"), "10M" // P-15 flags parse
 		os.WriteFile(filepath.Join(remote, "photo.jpg"), []byte("jpeg bytes"), 0o600)
 	}
+	// In pCloud this file is named "odd: who?, me.txt"; rclone stores the characters
+	// Windows does not allow as full-width ones on a local disk.
+	os.WriteFile(filepath.Join(remote, "odd\uff1a who\uff1f, me.txt"), []byte("odd"), 0o600)
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := w.Command(ctx)
 	if err := cmd.Start(); err != nil {
@@ -239,6 +242,15 @@ func testMountServesAndWritesThrough(t *testing.T, rel string, fork bool) {
 	}
 	if err := w.Health(context.Background()); err != nil {
 		t.Fatalf("health: %v", err)
+	}
+	// Search results open at the name the drive shows (ADR-0025).
+	if b, err := os.ReadFile(DrivePath(letter, "odd: who?, me.txt")); err != nil || string(b) != "odd" {
+		names, _ := os.ReadDir(root)
+		t.Fatalf("file with characters Windows does not allow: %q %v (drive shows %+q)", b, err, names)
+	}
+	res, err := w.Search(context.Background(), SearchQuery{Text: "hello"})
+	if fork && (err != nil || res.State != "none") || !fork && err != ErrNoSearch {
+		t.Fatalf("search without an index: %+v %v", res, err)
 	}
 	// The fork reports file IDs from pCloud IDs; a local remote has none, so
 	// it uses the fallback range (bit 63), which the official build never does.

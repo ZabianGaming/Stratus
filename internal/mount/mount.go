@@ -10,9 +10,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"pcloudsync/internal/rcproc"
 )
@@ -154,6 +156,60 @@ func (w *Worker) HeaderStats(ctx context.Context) (map[string]any, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+// SearchQuery and SearchResult are the fork's rc pcs/search (pcsindex Query and
+// Result, ADR-0025).
+type SearchQuery struct {
+	Text    string    `json:"text"`
+	Kind    string    `json:"kind,omitempty"`
+	MinSize int64     `json:"min_size,omitempty"`
+	MaxSize int64     `json:"max_size,omitempty"`
+	After   time.Time `json:"after,omitzero"`
+	Before  time.Time `json:"before,omitzero"`
+}
+
+type SearchHit struct {
+	Remote   string    `json:"remote"`
+	Folder   bool      `json:"folder,omitempty"`
+	Size     int64     `json:"size"`
+	Modified time.Time `json:"modified"`
+}
+
+type SearchResult struct {
+	State  string      `json:"state"` // ready, building, none
+	Items  []SearchHit `json:"items"`
+	Total  int         `json:"total"`
+	More   bool        `json:"more"`
+	Listed time.Time   `json:"listed"`
+}
+
+// ErrNoSearch: the drive runs on an engine without search (the official rclone).
+var ErrNoSearch = errors.New("mount: this engine cannot search")
+
+// Search finds files in the drive's saved index.
+func (w *Worker) Search(ctx context.Context, q SearchQuery) (SearchResult, error) {
+	var out SearchResult
+	err := w.proc.Call(ctx, "pcs/search", q, &out)
+	var se *rcproc.StatusError
+	if errors.As(err, &se) && se.Status == http.StatusNotFound {
+		return out, ErrNoSearch
+	}
+	return out, err
+}
+
+// DrivePath is where the drive on letter shows a remote path. WinFsp shows the
+// characters Windows does not allow in names as private-use ones (0xF000 + c).
+func DrivePath(letter, remote string) string {
+	return strings.ToUpper(letter) + `:\` + strings.Map(func(r rune) rune {
+		switch {
+		case r == '/':
+			return '\\'
+		case r > 0 && r < 0x20 || strings.ContainsRune(`<>:"\|?*`, r):
+			return 0xF000 + r
+		}
+		return r
+	}, remote)
 }
 
 // Pending is the number of files the drive still has to upload (written
