@@ -252,6 +252,10 @@ func testMountServesAndWritesThrough(t *testing.T, rel string, fork bool) {
 	if fork && (err != nil || res.State != "none") || !fork && err != ErrNoSearch {
 		t.Fatalf("search without an index: %+v %v", res, err)
 	}
+	sz, err := w.Sizes(context.Background(), "")
+	if fork && (err != nil || sz.State != "none") || !fork && err != ErrNoSearch {
+		t.Fatalf("sizes without an index: %+v %v", sz, err)
+	}
 	// The fork reports file IDs from pCloud IDs; a local remote has none, so
 	// it uses the fallback range (bit 63), which the official build never does.
 	if idx := fileIndex(t, root+"hello.txt"); (idx>>63 == 1) != fork {

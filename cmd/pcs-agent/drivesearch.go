@@ -40,19 +40,35 @@ type searchReply struct {
 
 type searchFunc func(context.Context, mount.SearchQuery) (mount.SearchResult, error)
 
-func (n *netDrive) search(ctx context.Context, cfg settings, raw json.RawMessage) (any, error) {
-	var st *mountStatus
+// driveStatus is the network drive's state, nil when it is off.
+func (n *netDrive) driveStatus(cfg settings) *mountStatus {
 	for _, s := range n.rr.mountStatus(cfg) {
 		if s.Name == netDriveName {
-			st = &s
-			break
+			return &s
 		}
 	}
+	return nil
+}
+
+// notAnswering says why the drive cannot be asked, or "" when it can.
+func notAnswering(st *mountStatus, worker bool) string {
+	switch {
+	case st == nil:
+		return "off"
+	case st.State == "starting" || st.State == "waiting" || st.State == "backoff":
+		return "starting"
+	case st.State != "running" || !worker:
+		return "unavailable"
+	}
+	return ""
+}
+
+func (n *netDrive) search(ctx context.Context, cfg settings, raw json.RawMessage) (any, error) {
 	var find searchFunc
 	if w := n.rr.mountWorker(netDriveName); w != nil {
 		find = w.Search
 	}
-	return searchDrive(ctx, raw, st, find)
+	return searchDrive(ctx, raw, n.driveStatus(cfg), find)
 }
 
 func searchDrive(ctx context.Context, raw json.RawMessage, st *mountStatus, find searchFunc) (any, error) {
@@ -67,15 +83,7 @@ func searchDrive(ctx context.Context, raw json.RawMessage, st *mountStatus, find
 		return nil, fmt.Errorf("type %d to %d characters to search", searchMinChars, searchMaxChars)
 	}
 	out := searchReply{Items: []searchItem{}}
-	switch {
-	case st == nil:
-		out.State = "off"
-		return out, nil
-	case st.State == "starting" || st.State == "waiting" || st.State == "backoff":
-		out.State = "starting"
-		return out, nil
-	case st.State != "running" || find == nil:
-		out.State = "unavailable"
+	if out.State = notAnswering(st, find != nil); out.State != "" {
 		return out, nil
 	}
 	res, err := find(ctx, q)

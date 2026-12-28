@@ -167,7 +167,8 @@ real library. The owner's check found that a new install could not
 turn the drive on before adding a sync; fixed on the same branch (ADR-0019). Next on the same route: folder sizes (#12).
 
 ## Folder sizes (ADR-0026, issue #12)
-**Design written 2026-12-27; waiting for approval.** A Folder sizes tab: a tree, largest first,
+**Built 2026-12-27 on branch `folder-sizes`; not released.** Open: the owner's check on the
+real library. A Folder sizes tab: a tree, largest first,
 from the drive's saved index over the search route. No treemap (owner's decision).
 
 ## Data folder name (ADR-0024)
