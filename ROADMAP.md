@@ -161,7 +161,7 @@ the fill's 10-minute full rescan, size-0 and 200-reply edge cases, header store 
 free-space checks and its old folder after a cache move.
 
 ## Account-wide search (ADR-0025, issue #11)
-**Built 2026-12-27 on branch `account-search`; not released.** Header search bar and results page, answered by the
+**Merged 2026-12-27; not released.** Header search bar and results page, answered by the
 drive's saved index (fork P-20). Sandbox live check passed. The owner confirmed it on the
 real library. The owner's check found that a new install could not
 turn the drive on before adding a sync; fixed on the same branch (ADR-0019). Next on the same route: folder sizes (#12).
