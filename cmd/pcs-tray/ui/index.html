@@ -28,6 +28,12 @@ header h1 img { width: 28px; height: 28px; }
 .spacer { flex: 1; }
 .iconbtn { width: 32px; height: 32px; display: inline-grid; place-items: center; border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: var(--radius); cursor: pointer; }
 .iconbtn svg { width: 18px; height: 18px; }
+.searchbar { flex: 0 1 360px; min-width: 130px; height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); color: var(--muted); cursor: text; }
+.searchbar:hover { border-color: var(--accent); }
+.searchbar:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.searchbar svg { width: 17px; height: 17px; flex: none; }
+.searchbar #searchText { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; }
+.searchbar #searchText::placeholder { color: var(--muted); opacity: 1; }
 main { flex: 1; display: flex; min-height: 0; }
 nav { width: 224px; background: var(--surface); border-right: 1px solid var(--border); padding: 8px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
 nav.collapsed { width: 62px; }
@@ -132,9 +138,7 @@ label.field { display: block; margin: 10px 0 4px; font-weight: 600; }
 #trashDlg .actions > span:last-child { margin-left: auto; }
 .sform { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
 .sform label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
-.sform label:first-child { flex: 1 1 280px; }
 .sform select { width: auto; }
-#searchText:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 #searchResults table { table-layout: fixed; }
 #searchResults th:nth-child(3) { width: 90px; } #searchResults th:nth-child(4) { width: 120px; }
 #searchResults td { overflow-wrap: anywhere; }
@@ -228,6 +232,9 @@ table.log td.d { white-space: normal; width: 100%; color: var(--muted); }
   <h1><img src="STRATUS_LOGO" alt="">Stratus</h1>
   <span class="pill" id="statePill"><span class="dot" id="stateDot"></span><span id="stateText">Connecting to the agent…</span></span>
   <span class="spacer"></span>
+  <label class="searchbar" title="Find any file or folder in your pCloud by name">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="M15.7 15.7L21 21"/></svg>
+    <input type="search" id="searchText" placeholder="Search pCloud…" aria-label="Search pCloud" maxlength="200" autocomplete="off" spellcheck="false"></label>
   <button class="iconbtn" id="navToggle" title="Collapse or expand navigation" aria-label="Collapse navigation">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
   <button class="iconbtn" id="themeToggle" title="Switch light or dark theme" aria-label="Switch theme">
@@ -238,7 +245,6 @@ table.log td.d { white-space: normal; width: 100%; color: var(--muted); }
     <button data-page="overview" class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12l9-8 9 8M5 10v10h14V10"/></svg><span class="label">Overview</span></button>
     <button data-page="syncs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19.5 10 4 4 0 0 1 18 18z"/><path d="M10 13h6M13 10l3 3-3 3"/></svg><span class="label">Syncs</span><span class="badge" id="badgeSyncs" hidden></span></button>
     <button data-page="netdrive"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="10" rx="2"/><path d="M12 14v4M7 20h10M7 9h.01"/></svg><span class="label">Network Drive</span><span class="badge" id="badgeNetdrive" hidden></span></button>
-    <button data-page="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M16 16l5 5"/></svg><span class="label">Search</span></button>
     <button data-page="conflicts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3h8v6l-4 3-4-3zM8 21h8v-6l-4-3-4 3z"/></svg><span class="label">Conflicts</span><span class="badge" id="badgeConflicts" hidden></span></button>
     <button data-page="activity"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span class="label">Activity</span></button>
     <span class="navfill"></span>
@@ -272,10 +278,9 @@ table.log td.d { white-space: normal; width: 100%; color: var(--muted); }
   </section>
 
   <section class="page" id="page-search">
-    <h2>Search</h2>
-    <p class="sub">Find any file or folder in your pCloud by name. Click a result to show it in Explorer.</p>
+    <h2>Search results</h2>
+    <p class="sub">Files and folders in your pCloud, by name. Click a result to show it in Explorer.</p>
     <div class="card"><div class="sform">
-      <label>Name<input type="search" id="searchText" maxlength="200" autocomplete="off" spellcheck="false"></label>
       <label>Type<select id="searchKind"><option value="">Any</option><option value="photo">Photos</option><option value="video">Videos</option><option value="audio">Music</option><option value="document">Documents</option><option value="archive">Archives</option><option value="folder">Folders</option><option value="other">Other files</option></select></label>
       <label>Size<select id="searchSize"><option value="">Any</option><option value="0-1">Under 1 MB</option><option value="1-100">1 to 100 MB</option><option value="100-1024">100 MB to 1 GB</option><option value="1024-">Over 1 GB</option></select></label>
       <label>Modified<select id="searchAge"><option value="">Any time</option><option value="7">Past week</option><option value="31">Past month</option><option value="366">Past year</option><option value="-366">Over a year ago</option></select></label>
@@ -476,19 +481,22 @@ $("themeToggle").onclick = () => { const t = document.documentElement.dataset.th
 if (store.get("pcs-nav") === "collapsed") $("nav").classList.add("collapsed");
 $("navToggle").onclick = () => { const n = $("nav"); n.classList.toggle("collapsed"); store.set("pcs-nav", n.classList.contains("collapsed") ? "collapsed" : "open"); };
 function show(page) {
+  const from = document.querySelector("section.page.active")?.id.slice(5);
   if (page === "storage" || page === "pairs") page = "syncs"; // pages before the Syncs list
   if (page === "support") page = "settings";
   if (!$("page-" + page)) page = "overview";
   const navPage = page === "setup" ? "syncs" : page;
   document.querySelectorAll("nav button").forEach(b => b.classList.toggle("active", b.dataset.page === navPage));
   document.querySelectorAll("section.page").forEach(s => s.classList.toggle("active", s.id === "page-" + page));
-  store.set("pcs-page", page);
+  // Search has no tab: it is not reopened at the next start, and Escape goes back.
+  if (page !== "search") store.set("pcs-page", page);
+  else if (from && from !== "search") search.from = from;
   if (page === "conflicts") loadConflicts();
   if (page === "activity") loadActivity();
   if (page === "setup") wiz.render();
   if (page === "overview") loadMachine();
   if (page === "netdrive") loadNetDrive();
-  if (page === "search") { runSearch(); $("searchText").focus(); }
+  if (page === "search") runSearch();
   if (page === "account") loadAccount();
   if (page === "settings") loadCache(true);
 }
@@ -523,7 +531,7 @@ async function refresh() {
 }
 // Search (ADR-0025): answered by the network drive's list of files on this PC.
 // seq drops the answer to earlier typing; waiting asks again until the drive can answer.
-const search = { seq: 0, waiting: false, items: [], t: 0 };
+const search = { seq: 0, waiting: false, items: [], t: 0, from: "overview" };
 const SEARCH_STATE = {
   off: ["Search needs the network drive, which is off.", true],
   starting: ["The network drive is starting. Results appear here when it is ready.", false],
@@ -554,7 +562,7 @@ async function runSearch() {
   clearTimeout(search.t);
   const seq = ++search.seq, q = searchQuery();
   search.waiting = false;
-  if ([...q.text].length < 2) return searchShow(q.text ? "Type at least two characters." : "", []);
+  if ([...q.text].length < 2) return searchShow(q.text ? "Type at least two characters." : "Type a name in the search bar above.", []);
   let r;
   try { r = await call("drive-search", q); }
   catch (e) { if (seq === search.seq) searchShow(String(e.message || e), []); return; }
@@ -565,8 +573,17 @@ async function runSearch() {
   searchShow(!n ? "No names match." : r.more ? `Showing ${n.toLocaleString()} of ${r.total.toLocaleString()} matches, newest first. Add a word or a filter to see others.`
     : `${n.toLocaleString()} match${n === 1 ? "" : "es"}, newest first.`, r.items);
 }
-$("searchText").oninput = () => { search.seq++; clearTimeout(search.t); search.t = setTimeout(runSearch, 250); };
-$("searchText").onkeydown = e => { if (e.key === "Enter") runSearch(); };
+// The search bar works from every page: typing opens the results, Escape clears
+// it and goes back to the page it was used from.
+const searchOpen = () => $("page-search").classList.contains("active");
+$("searchText").oninput = () => {
+  if (!searchOpen()) { if ($("searchText").value.trim()) show("search"); return; }
+  search.seq++; clearTimeout(search.t); search.t = setTimeout(runSearch, 250);
+};
+$("searchText").onkeydown = e => {
+  if (e.key === "Enter" && $("searchText").value.trim()) { if (searchOpen()) runSearch(); else show("search"); }
+  if (e.key === "Escape") { e.preventDefault(); $("searchText").value = ""; if (searchOpen()) show(search.from); }
+};
 for (const id of ["searchKind", "searchSize", "searchAge"]) $(id).onchange = () => runSearch();
 $("searchResults").onclick = async ev => {
   const b = ev.target.closest("[data-hit]"); if (!b) return;
@@ -1423,7 +1440,7 @@ $("rawLoad").onclick = async () => { try { $("rawSettings").value = JSON.stringi
 $("rawCheck").onclick = async () => { try { const c = await call("settings-check", JSON.parse($("rawSettings").value)); $("rawResult").textContent = c.ok ? "Valid." : JSON.stringify(c, null, 2); } catch (e) { $("rawResult").textContent = e.message || e; } };
 $("rawSave").onclick = async () => { try { await call("settings-save", JSON.parse($("rawSettings").value)); $("rawResult").textContent = "Saved; the agent is applying the new settings."; } catch (e) { $("rawResult").textContent = e.message || e; } };
 
-show(justUpdated ? "support" : location.hash.slice(1) || store.get("pcs-page") || "overview");
+show(justUpdated ? "support" : location.hash.slice(1) || store.get("pcs-page")?.replace(/^search$/, "") || "overview");
 $("rawLoad").click();
 refresh(); setInterval(refresh, 3000);
 </script>

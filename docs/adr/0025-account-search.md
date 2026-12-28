@@ -8,7 +8,10 @@ Finding a file in a large library through Explorer walks every folder. The Netwo
 index already holds every name, size and date on this PC.
 
 ## Goals
-- A **Search** page: results as you type (from two characters), newest first, at most 200,
+- A **search bar** in the header, left of the navigation button (2026-12-27, owner's request;
+  it was a Search tab). Typing opens the results page from any page; Escape clears it and goes
+  back. The results page is not reopened at the next start.
+- Results as you type (from two characters), newest first, at most 200,
   with type, size and modified filters. A click selects the file in Explorer or opens the folder.
 - Every word must be in the name; upper/lower case and composed/decomposed accents (files
   uploaded from a Mac) make no difference.
