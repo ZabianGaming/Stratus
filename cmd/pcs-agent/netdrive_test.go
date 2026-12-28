@@ -21,13 +21,14 @@ type fakePC struct {
 	inUse    map[string]bool
 	winfsp   bool
 	boot     time.Duration
+	out      bool // no pCloud login saved
 }
 
 func (f *fakePC) install(t *testing.T) {
 	t.Helper()
-	o1, o2, o3, o4, o5 := officialAppRunning, otherPCloudDrives, letterInUse, winfspInstalled, sinceBoot
+	o1, o2, o3, o4, o5, o6 := officialAppRunning, otherPCloudDrives, letterInUse, winfspInstalled, sinceBoot, signedOut
 	t.Cleanup(func() {
-		officialAppRunning, otherPCloudDrives, letterInUse, winfspInstalled, sinceBoot = o1, o2, o3, o4, o5
+		officialAppRunning, otherPCloudDrives, letterInUse, winfspInstalled, sinceBoot, signedOut = o1, o2, o3, o4, o5, o6
 		warnAt = time.Time{}
 	})
 	officialAppRunning = func() bool { return f.official }
@@ -35,6 +36,7 @@ func (f *fakePC) install(t *testing.T) {
 	letterInUse = func(l string) bool { return f.inUse[strings.ToUpper(l)] }
 	winfspInstalled = func() bool { return f.winfsp }
 	sinceBoot = func() time.Duration { return f.boot }
+	signedOut = func(string) bool { return f.out }
 	warnAt = time.Time{}
 }
 
@@ -157,5 +159,41 @@ func TestNetDriveEnableRefusesADuplicateAndSavesOtherwise(t *testing.T) {
 	time.Sleep(400 * time.Millisecond)
 	if loadSettings().Mounts != nil && len(loadSettings().Mounts) != 0 {
 		t.Fatal("still on")
+	}
+}
+
+// A PC that signed in but never added a sync has no settings.json. The drive
+// must turn on anyway; signed out, or with an unreadable file, it must not.
+func TestNetDriveEnableWithoutAnySync(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("PCS_HOME", h)
+	path := filepath.Join(h, "settings.json")
+	pc := &fakePC{winfsp: true, inUse: map[string]bool{}, boot: time.Hour, out: true}
+	pc.install(t)
+	var restarted atomic.Int32
+	nd := &netDrive{rr: newMountRunner(), rec: journalRecorder{}, restart: func() { restarted.Add(1) }}
+	if _, err := nd.enable(loadSettings(), json.RawMessage(`{}`)); err == nil || !strings.Contains(err.Error(), "sign in") {
+		t.Fatalf("signed out: %v", err)
+	}
+	if _, err := os.Stat(path); err == nil {
+		t.Fatal("settings written while signed out")
+	}
+	pc.out = false
+	if _, err := nd.enable(loadSettings(), json.RawMessage(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(400 * time.Millisecond)
+	got := loadSettings()
+	if got.Remote != "pcs" || len(got.Mounts) != 1 || got.Mounts[0].Remote != "pcs:" || restarted.Load() != 1 {
+		t.Fatalf("saved %+v restarted=%d", got, restarted.Load())
+	}
+	for _, bad := range []string{`{broken`, `null`} {
+		os.WriteFile(path, []byte(bad), 0o600)
+		if _, err := nd.enable(settings{Remote: "pcs"}, json.RawMessage(`{}`)); err == nil {
+			t.Fatalf("%s: accepted", bad)
+		}
+		if b, _ := os.ReadFile(path); string(b) != bad {
+			t.Fatalf("an unreadable settings file was replaced: %s", b)
+		}
 	}
 }

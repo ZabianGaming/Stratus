@@ -15,6 +15,7 @@ import (
 	"golang.org/x/sys/windows/registry"
 
 	"pcloudsync/internal/agentpath"
+	"pcloudsync/internal/creds"
 	"pcloudsync/internal/mount"
 	"pcloudsync/internal/winfs"
 )
@@ -64,6 +65,15 @@ var (
 		return false
 	}
 	sinceBoot = windows.DurationSinceBoot
+	// signedOut: no pCloud login is saved. Other credential errors are not
+	// "signed out"; the drive reports them itself.
+	signedOut = func(remote string) bool {
+		store, err := credStore()
+		if err == nil {
+			_, err = store.Remote(remote)
+		}
+		return err != nil && (errorsIs(err, creds.ErrNotConfigured) || strings.Contains(err.Error(), "not configured"))
+	}
 )
 
 // netDriveBootGrace: right after Windows starts, the official app may not be
@@ -399,6 +409,9 @@ func (n *netDrive) enable(cfg settings, raw json.RawMessage) (any, error) {
 			return nil, errors.New("the network drive is already on")
 		}
 	}
+	if signedOut(cfg.Remote) {
+		return nil, errors.New("sign in to pCloud first (Account page)")
+	}
 	if why := netDriveHold(l, false); why != "" {
 		return map[string]any{"held": why}, nil
 	}
@@ -458,13 +471,9 @@ func (n *netDrive) saveMounts(ms []mount.Mount) error { return n.saveKey("mounts
 
 // saveKey rewrites one top-level key of settings.json through settingsSave.
 func (n *netDrive) saveKey(key string, v any) error {
-	b, err := os.ReadFile(filepath.Join(home(), "settings.json"))
+	_, cur, err := readSettingsFile()
 	if err != nil {
-		return errors.New("set up Stratus first (sign in and add a sync)")
-	}
-	var cur map[string]any
-	if err := json.Unmarshal(b, &cur); err != nil {
-		return fmt.Errorf("settings.json is unreadable: %w", err)
+		return err
 	}
 	cur[key] = v
 	raw, _ := json.Marshal(cur)

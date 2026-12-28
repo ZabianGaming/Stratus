@@ -66,6 +66,27 @@ func loadSettings() settings {
 	return s
 }
 
+// readSettingsFile returns settings.json as it is on disk. A PC that has only
+// signed in has no file yet; it starts from just the remote, so the Network
+// Drive and the cache settings do not need a sync first. raw is nil then. Any
+// other read error is returned: an unreadable file is never replaced.
+func readSettingsFile() (raw []byte, cur map[string]any, err error) {
+	raw, err = os.ReadFile(filepath.Join(home(), "settings.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, map[string]any{"remote": loadSettings().Remote}, nil
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("settings.json could not be read: %w", err)
+	}
+	if err := json.Unmarshal(raw, &cur); err != nil {
+		return nil, nil, fmt.Errorf("settings.json is unreadable: %w", err)
+	}
+	if cur == nil { // the file holds "null"
+		return nil, nil, errors.New("settings.json is unreadable: it holds no settings")
+	}
+	return raw, cur, nil
+}
+
 // fileLog is an append-only diagnostic log. Nothing secret is ever passed to it.
 // It rotates at 10 MB and keeps 3 old files (internal/logrot).
 type fileLog struct {

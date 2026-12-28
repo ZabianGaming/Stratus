@@ -100,6 +100,14 @@ func (p *Proc) Command(ctx context.Context, args ...string) *exec.Cmd {
 	return cmd
 }
 
+// StatusError is an rc answer other than 200 (404: the call does not exist).
+type StatusError struct {
+	Method string
+	Status int
+}
+
+func (e *StatusError) Error() string { return fmt.Sprintf("rc %s: HTTP %d", e.Method, e.Status) }
+
 // Call posts one rc request to the current launch.
 func (p *Proc) Call(ctx context.Context, method string, params, out any) error {
 	p.mu.Lock()
@@ -126,7 +134,7 @@ func (p *Proc) Call(ctx context.Context, method string, params, out any) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("rc %s: HTTP %d", method, resp.StatusCode)
+		return &StatusError{method, resp.StatusCode}
 	}
 	if out == nil {
 		return nil

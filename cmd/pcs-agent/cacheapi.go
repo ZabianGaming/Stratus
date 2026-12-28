@@ -222,13 +222,9 @@ func (a *cacheAPI) clear(ctx context.Context, raw json.RawMessage) (any, error) 
 // same checks as a dashboard save; the previous file is kept as .bak.
 func writeSettingsKey(key string, v any) error {
 	path := filepath.Join(home(), "settings.json")
-	b, err := os.ReadFile(path)
+	b, cur, err := readSettingsFile()
 	if err != nil {
-		return errors.New("set up Stratus first (sign in and add a sync)")
-	}
-	var cur map[string]any
-	if err := json.Unmarshal(b, &cur); err != nil {
-		return fmt.Errorf("settings.json is unreadable: %w", err)
+		return err
 	}
 	cur[key] = v
 	raw, _ := json.MarshalIndent(cur, "", "  ")
@@ -240,8 +236,10 @@ func writeSettingsKey(key string, v any) error {
 		out, _ := json.Marshal(chk)
 		return errors.New("settings rejected: " + string(out))
 	}
-	if err := winfs.WriteFileAtomic(path+".bak", b); err != nil {
-		return err
+	if b != nil {
+		if err := winfs.WriteFileAtomic(path+".bak", b); err != nil {
+			return err
+		}
 	}
 	return winfs.WriteFileAtomic(path, raw)
 }

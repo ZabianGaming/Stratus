@@ -53,7 +53,8 @@ func NewFS(VFS *vfs.VFS, opt *mountlib.Options) *FS {
 	if fsys.prefetch != nil {
 		fsys.prefetch.hs = fsys.headers
 	}
-	fsys.startFill() // fork P-16
+	fsys.startFill()        // fork P-16
+	publishSearch(VFS.Fs()) // fork P-20
 	return fsys
 }
 

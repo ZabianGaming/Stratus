@@ -119,3 +119,15 @@ func TestDashboardOpensOnlyAllowedPages(t *testing.T) {
 		}
 	}
 }
+
+func TestExplorerLineQuotesOnlyThePath(t *testing.T) {
+	if got := explorerLine(`P:\My Photos\a, b.jpg`, false); got != `explorer.exe /select,"P:\My Photos\a, b.jpg"` {
+		t.Errorf("file: %s", got)
+	}
+	if got := explorerLine(`P:\a, b`, true); got != `explorer.exe "P:\a, b"` {
+		t.Errorf("folder: %s", got)
+	}
+	if got := explorerLine(`P:\`, true); got != `explorer.exe P:\` {
+		t.Errorf("drive: %s", got)
+	}
+}

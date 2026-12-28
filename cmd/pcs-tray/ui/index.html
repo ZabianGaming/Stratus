@@ -28,6 +28,12 @@ header h1 img { width: 28px; height: 28px; }
 .spacer { flex: 1; }
 .iconbtn { width: 32px; height: 32px; display: inline-grid; place-items: center; border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: var(--radius); cursor: pointer; }
 .iconbtn svg { width: 18px; height: 18px; }
+.searchbar { flex: 0 1 360px; min-width: 130px; height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); color: var(--muted); cursor: text; }
+.searchbar:hover { border-color: var(--accent); }
+.searchbar:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.searchbar svg { width: 17px; height: 17px; flex: none; }
+.searchbar #searchText { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; }
+.searchbar #searchText::placeholder { color: var(--muted); opacity: 1; }
 main { flex: 1; display: flex; min-height: 0; }
 nav { width: 224px; background: var(--surface); border-right: 1px solid var(--border); padding: 8px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
 nav.collapsed { width: 62px; }
@@ -130,6 +136,15 @@ label.field { display: block; margin: 10px 0 4px; font-weight: 600; }
 #trashDlg .tlogin .tor { margin: 8px 0 0; padding-top: 12px; border-top: 1px solid var(--border); font-size: 14px; }
 #trashDlg .actions { justify-content: space-between; align-items: center; padding: 12px 16px; margin: 12px 0 0; border-top: 1px solid var(--border); }
 #trashDlg .actions > span:last-child { margin-left: auto; }
+.sform { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.sform label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.sform select { width: auto; }
+#searchResults table { table-layout: fixed; }
+#searchResults th:nth-child(3) { width: 90px; } #searchResults th:nth-child(4) { width: 120px; }
+#searchResults td { overflow-wrap: anywhere; }
+#searchResults td:nth-child(3), #searchResults td:nth-child(4) { white-space: nowrap; color: var(--muted); }
+#searchResults .hit { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+#searchResults .hit:hover { text-decoration: underline; }
 .pick { display: flex; gap: 8px; align-items: center; }
 .pick input { flex: 1; min-width: 0; }
 .pick .btn { flex: none; }
@@ -217,6 +232,9 @@ table.log td.d { white-space: normal; width: 100%; color: var(--muted); }
   <h1><img src="STRATUS_LOGO" alt="">Stratus</h1>
   <span class="pill" id="statePill"><span class="dot" id="stateDot"></span><span id="stateText">Connecting to the agent…</span></span>
   <span class="spacer"></span>
+  <label class="searchbar" title="Find any file or folder in your pCloud by name">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="M15.7 15.7L21 21"/></svg>
+    <input type="search" id="searchText" placeholder="Search pCloud…" aria-label="Search pCloud" maxlength="200" autocomplete="off" spellcheck="false"></label>
   <button class="iconbtn" id="navToggle" title="Collapse or expand navigation" aria-label="Collapse navigation">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
   <button class="iconbtn" id="themeToggle" title="Switch light or dark theme" aria-label="Switch theme">
@@ -257,6 +275,18 @@ table.log td.d { white-space: normal; width: 100%; color: var(--muted); }
     <h2>Network Drive</h2>
     <p class="sub">Your whole pCloud account as a drive in This PC, like the pCloud app's P: drive. Files download when you open them; nothing is kept as a full copy on this PC.</p>
     <div class="card" id="ndCard"><p class="muted">Loading…</p></div>
+  </section>
+
+  <section class="page" id="page-search">
+    <h2>Search results</h2>
+    <p class="sub">Files and folders in your pCloud, by name. Click a result to show it in Explorer.</p>
+    <div class="card"><div class="sform">
+      <label>Type<select id="searchKind"><option value="">Any</option><option value="photo">Photos</option><option value="video">Videos</option><option value="audio">Music</option><option value="document">Documents</option><option value="archive">Archives</option><option value="folder">Folders</option><option value="other">Other files</option></select></label>
+      <label>Size<select id="searchSize"><option value="">Any</option><option value="0-1">Under 1 MB</option><option value="1-100">1 to 100 MB</option><option value="100-1024">100 MB to 1 GB</option><option value="1024-">Over 1 GB</option></select></label>
+      <label>Modified<select id="searchAge"><option value="">Any time</option><option value="7">Past week</option><option value="31">Past month</option><option value="366">Past year</option><option value="-366">Over a year ago</option></select></label>
+    </div></div>
+    <p class="help" id="searchNote" role="status"></p>
+    <div class="card" id="searchResults" hidden></div>
   </section>
 
   <section class="page" id="page-conflicts">
@@ -451,18 +481,22 @@ $("themeToggle").onclick = () => { const t = document.documentElement.dataset.th
 if (store.get("pcs-nav") === "collapsed") $("nav").classList.add("collapsed");
 $("navToggle").onclick = () => { const n = $("nav"); n.classList.toggle("collapsed"); store.set("pcs-nav", n.classList.contains("collapsed") ? "collapsed" : "open"); };
 function show(page) {
+  const from = document.querySelector("section.page.active")?.id.slice(5);
   if (page === "storage" || page === "pairs") page = "syncs"; // pages before the Syncs list
   if (page === "support") page = "settings";
   if (!$("page-" + page)) page = "overview";
   const navPage = page === "setup" ? "syncs" : page;
   document.querySelectorAll("nav button").forEach(b => b.classList.toggle("active", b.dataset.page === navPage));
   document.querySelectorAll("section.page").forEach(s => s.classList.toggle("active", s.id === "page-" + page));
-  store.set("pcs-page", page);
+  // Search has no tab: it is not reopened at the next start, and Escape goes back.
+  if (page !== "search") store.set("pcs-page", page);
+  else if (from && from !== "search") search.from = from;
   if (page === "conflicts") loadConflicts();
   if (page === "activity") loadActivity();
   if (page === "setup") wiz.render();
   if (page === "overview") loadMachine();
   if (page === "netdrive") loadNetDrive();
+  if (page === "search") runSearch();
   if (page === "account") loadAccount();
   if (page === "settings") loadCache(true);
 }
@@ -489,11 +523,77 @@ async function refresh() {
   renderHeader(); renderOverview(); renderSyncs(); renderSettings(); renderUpdate();
   if ($("page-account").classList.contains("active")) loadAccount(); else renderAccount();
   if ($("page-settings").classList.contains("active")) loadCache();
+  if ($("page-search").classList.contains("active") && search.waiting) runSearch();
   if ($("page-netdrive").classList.contains("active")) loadNetDrive();
   else { const m = (status?.mounts || []).find(x => x.name === "pcloud"); setBadge("badgeNetdrive", m && (m.held || m.warning) ? 1 : 0); }
   // Opened by the tray right after an update: confirm with a fresh check once the agent answers.
   if (autoCheck && status) { autoCheck = false; $("checkUpdate").click(); }
 }
+// Search (ADR-0025): answered by the network drive's list of files on this PC.
+// seq drops the answer to earlier typing; waiting asks again until the drive can answer.
+const search = { seq: 0, waiting: false, items: [], t: 0, from: "overview" };
+const SEARCH_STATE = {
+  off: ["Search needs the network drive, which is off.", true],
+  starting: ["The network drive is starting. Results appear here when it is ready.", false],
+  unavailable: ["Search needs the network drive, which is not running.", true],
+  building: ["Stratus is listing your pCloud files for the first time. Results appear here when it is done.", false],
+  none: ["The network drive has no list of your files at the moment, so search is not available.", true],
+};
+function searchQuery() {
+  const q = { text: $("searchText").value.trim() }, day = 86400e3, age = +$("searchAge").value;
+  if ($("searchKind").value) q.kind = $("searchKind").value;
+  if ($("searchSize").value) { const [a, b] = $("searchSize").value.split("-"); if (+a) q.min_size = a * 1048576; if (b) q.max_size = b * 1048576; }
+  if (age > 0) q.after = new Date(Date.now() - age * day).toISOString();
+  if (age < 0) q.before = new Date(Date.now() + age * day).toISOString();
+  return q;
+}
+function searchShow(note, items, offerDrive) {
+  search.items = items;
+  $("searchNote").innerHTML = esc(note) + (offerDrive ? ` <button class="btn" type="button" id="searchDrive">Open Network Drive page</button>` : "");
+  if (offerDrive) $("searchDrive").onclick = () => show("netdrive");
+  $("searchResults").hidden = !items.length;
+  $("searchResults").innerHTML = items.length ? `<table><thead><tr><th>Name</th><th>Folder</th><th>Size</th><th>Modified</th></tr></thead><tbody>${items.map((x, i) => {
+    const cut = x.remote.lastIndexOf("/");
+    return `<tr><td><button class="hit" type="button" data-hit="${i}">${esc(x.remote.slice(cut + 1))}</button></td><td class="muted">${esc(cut < 0 ? "pCloud" : x.remote.slice(0, cut).replaceAll("/", " \\ "))}</td>
+      <td>${x.folder ? "Folder" : fmtBytes(x.size)}</td><td>${esc(new Date(x.modified).toLocaleDateString())}</td></tr>`;
+  }).join("")}</tbody></table>` : "";
+}
+async function runSearch() {
+  clearTimeout(search.t);
+  const seq = ++search.seq, q = searchQuery();
+  search.waiting = false;
+  if ([...q.text].length < 2) return searchShow(q.text ? "Type at least two characters." : "Type a name in the search bar above.", []);
+  let r;
+  try { r = await call("drive-search", q); }
+  catch (e) { if (seq === search.seq) searchShow(String(e.message || e), []); return; }
+  if (seq !== search.seq) return;
+  const st = SEARCH_STATE[r.state];
+  if (st) { search.waiting = true; return searchShow(st[0], [], st[1]); }
+  const n = r.items.length;
+  searchShow(!n ? "No names match." : r.more ? `Showing ${n.toLocaleString()} of ${r.total.toLocaleString()} matches, newest first. Add a word or a filter to see others.`
+    : `${n.toLocaleString()} match${n === 1 ? "" : "es"}, newest first.`, r.items);
+}
+// The search bar works from every page: typing opens the results, Escape clears
+// it and goes back to the page it was used from.
+const searchOpen = () => $("page-search").classList.contains("active");
+$("searchText").oninput = () => {
+  if (!searchOpen()) { if ($("searchText").value.trim()) show("search"); return; }
+  search.seq++; clearTimeout(search.t); search.t = setTimeout(runSearch, 250);
+};
+$("searchText").onkeydown = e => {
+  if (e.key === "Enter" && $("searchText").value.trim()) { if (searchOpen()) runSearch(); else show("search"); }
+  if (e.key === "Escape") { e.preventDefault(); $("searchText").value = ""; if (searchOpen()) show(search.from); }
+};
+for (const id of ["searchKind", "searchSize", "searchAge"]) $(id).onchange = () => runSearch();
+$("searchResults").onclick = async ev => {
+  const b = ev.target.closest("[data-hit]"); if (!b) return;
+  const x = search.items[+b.dataset.hit], parent = x.path.slice(0, x.path.lastIndexOf("\\") + 1);
+  try { await window.pcsOpen(x.path); }
+  catch {
+    try { await window.pcsOpen(parent); toast("That item could not be shown, so its folder was opened."); }
+    catch { toast("That item could not be opened. It may have been moved or deleted; search again."); }
+  }
+};
 // Network Drive (ADR-0019): the whole account as a drive letter. Stratus never
 // mounts a second pCloud drive: while the pCloud app runs or another pCloud
 // drive is mounted, turning it on is refused and a configured drive is held.
@@ -1340,7 +1440,7 @@ $("rawLoad").onclick = async () => { try { $("rawSettings").value = JSON.stringi
 $("rawCheck").onclick = async () => { try { const c = await call("settings-check", JSON.parse($("rawSettings").value)); $("rawResult").textContent = c.ok ? "Valid." : JSON.stringify(c, null, 2); } catch (e) { $("rawResult").textContent = e.message || e; } };
 $("rawSave").onclick = async () => { try { await call("settings-save", JSON.parse($("rawSettings").value)); $("rawResult").textContent = "Saved; the agent is applying the new settings."; } catch (e) { $("rawResult").textContent = e.message || e; } };
 
-show(justUpdated ? "support" : location.hash.slice(1) || store.get("pcs-page") || "overview");
+show(justUpdated ? "support" : location.hash.slice(1) || store.get("pcs-page")?.replace(/^search$/, "") || "overview");
 $("rawLoad").click();
 refresh(); setInterval(refresh, 3000);
 </script>

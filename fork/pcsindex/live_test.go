@@ -76,6 +76,11 @@ func TestLiveSandbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, 2*time.Minute, "new file via the feed", func() bool { _, ok := f.st.Lookup(dir + "/hello.txt"); return ok })
+	// It is searchable at once (ADR-0025).
+	r, err := f.Search(ctx, Query{Text: "HELLO txt", After: time.Now().Add(-time.Hour)})
+	if err != nil || r.State != SearchReady || len(r.Items) == 0 || r.Items[0].Remote != dir+"/hello.txt" {
+		t.Fatalf("search for the new file: %+v %v", r, err)
+	}
 	mu.Lock()
 	ok := notified[dir]
 	mu.Unlock()
