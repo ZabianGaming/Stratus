@@ -184,18 +184,51 @@ type SearchResult struct {
 	Listed time.Time   `json:"listed"`
 }
 
-// ErrNoSearch: the drive runs on an engine without search (the official rclone).
-var ErrNoSearch = errors.New("mount: this engine cannot search")
+// SizeRow and Sizes are the fork's rc pcs/sizes (pcsindex SizeRow and Sizes, ADR-0026).
+type SizeRow struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Folder  bool   `json:"folder,omitempty"`
+	Size    int64  `json:"size"`
+	Files   int    `json:"files,omitempty"`
+	Folders int    `json:"folders,omitempty"`
+}
+
+type Sizes struct {
+	State     string    `json:"state"`
+	Gone      bool      `json:"gone"`
+	Remote    string    `json:"remote"`
+	Total     SizeRow   `json:"total"`
+	Items     []SizeRow `json:"items"`
+	RestItems int       `json:"rest_items"`
+	RestSize  int64     `json:"rest_size"`
+}
+
+// ErrNoSearch: the drive runs on an engine that cannot be asked about its index
+// (the official rclone).
+var ErrNoSearch = errors.New("mount: this engine has no saved index")
 
 // Search finds files in the drive's saved index.
 func (w *Worker) Search(ctx context.Context, q SearchQuery) (SearchResult, error) {
 	var out SearchResult
-	err := w.proc.Call(ctx, "pcs/search", q, &out)
+	err := w.askIndex(ctx, "pcs/search", q, &out)
+	return out, err
+}
+
+// Sizes adds up a folder (a pCloud ID, "" for the top) from the drive's saved index.
+func (w *Worker) Sizes(ctx context.Context, folder string) (Sizes, error) {
+	var out Sizes
+	err := w.askIndex(ctx, "pcs/sizes", map[string]string{"folder": folder}, &out)
+	return out, err
+}
+
+func (w *Worker) askIndex(ctx context.Context, method string, in, out any) error {
+	err := w.proc.Call(ctx, method, in, out)
 	var se *rcproc.StatusError
 	if errors.As(err, &se) && se.Status == http.StatusNotFound {
-		return out, ErrNoSearch
+		return ErrNoSearch
 	}
-	return out, err
+	return err
 }
 
 // DrivePath is where the drive on letter shows a remote path. WinFsp shows the

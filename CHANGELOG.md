@@ -5,6 +5,10 @@
   as you type, from any page, with filters for type, size and date. Click a result to show it in Explorer. It
   answers from the list of files the Network Drive keeps on this PC, so the drive must be on;
   pCloud is not asked, and what you type is not recorded.
+- **See what takes space.** The new Folder sizes page lists your pCloud folders and files,
+  largest first, with each folder's total. Open folders in place to follow the big ones down,
+  and show any of them in Explorer. Like search, it needs the Network Drive and does not ask
+  pCloud.
 - Opening a file from the dashboard now selects it in Explorer when its name has a comma or
   a space.
 - The Network Drive and the cache settings no longer need a sync to be added first: on a new

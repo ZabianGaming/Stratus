@@ -166,6 +166,11 @@ drive's saved index (fork P-20). Sandbox live check passed. The owner confirmed 
 real library. The owner's check found that a new install could not
 turn the drive on before adding a sync; fixed on the same branch (ADR-0019). Next on the same route: folder sizes (#12).
 
+## Folder sizes (ADR-0026, issue #12)
+**Built 2026-12-27, checked by the owner on the real library and merged 2026-12-30; not released.**
+A Folder sizes tab: a tree, largest first,
+from the drive's saved index over the search route. No treemap (owner's decision).
+
 ## Data folder name (ADR-0024)
 **Released in v0.3.1 (2026-12-25).** `%LOCALAPPDATA%\PcloudSync` is now `Stratus`; moved at start,
 with a hidden link while an older version can still be rolled back to.

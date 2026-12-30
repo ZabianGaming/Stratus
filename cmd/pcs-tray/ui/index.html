@@ -223,6 +223,20 @@ table.log td { white-space: nowrap; font-size: 13px; padding: 5px 12px; }
 table.log th { padding: 6px 12px; }
 table.log td.d { white-space: normal; width: 100%; color: var(--muted); }
 .badge.info { background: var(--accent); }
+#szCard table { table-layout: fixed; }
+#szCard th:nth-child(2) { width: 90px; } #szCard th:nth-child(3) { width: 190px; } #szCard th:nth-child(4) { width: 90px; } #szCard th:nth-child(5) { width: 46px; }
+#szCard td { vertical-align: middle; padding-top: 5px; padding-bottom: 5px; }
+#szCard td:nth-child(2), #szCard td:nth-child(4), #szCard th:nth-child(2), #szCard th:nth-child(4) { text-align: right; white-space: nowrap; }
+#szCard .nm { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: none; padding: 3px 0; font: inherit; color: var(--text); text-align: left; overflow-wrap: anywhere; }
+#szCard .nm.muted { color: var(--muted); } #szCard button.nm { cursor: pointer; font-weight: 600; } #szCard button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 4px; } #szCard button.nm:hover { color: var(--accent); }
+#szCard .nm svg { width: 14px; height: 14px; flex: none; transition: transform .1s; } #szCard .nm[aria-expanded=true] svg { transform: rotate(90deg); }
+#szCard .nm .gap { width: 14px; flex: none; }
+#szCard .share { display: flex; align-items: center; gap: 8px; } #szCard .share .meter { flex: 1; margin: 0; } #szCard .share span:last-child { width: 40px; text-align: right; }
+#szCard .iconbtn { width: 28px; height: 28px; border-color: transparent; background: none; color: var(--muted); } #szCard .iconbtn:hover { border-color: var(--border); color: var(--text); }
+@media (max-width: 760px) {
+  #szCard th:nth-child(3), #szCard td:nth-child(3), #szCard th:nth-child(4), #szCard td:nth-child(4) { display: none; }
+  #szCard, #searchResults { overflow-x: auto; } #szCard table { min-width: 340px; } #searchResults table { min-width: 480px; }
+}
 @media (max-width: 760px) { .synchead { display: none; } .srow { grid-template-columns: 1fr auto; } .srow .spath, .srow .chip { grid-column: 1 / -1; } .srow .actions { justify-content: flex-start; } }
 
 </style>
@@ -245,6 +259,7 @@ table.log td.d { white-space: normal; width: 100%; color: var(--muted); }
     <button data-page="overview" class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12l9-8 9 8M5 10v10h14V10"/></svg><span class="label">Overview</span></button>
     <button data-page="syncs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19.5 10 4 4 0 0 1 18 18z"/><path d="M10 13h6M13 10l3 3-3 3"/></svg><span class="label">Syncs</span><span class="badge" id="badgeSyncs" hidden></span></button>
     <button data-page="netdrive"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="10" rx="2"/><path d="M12 14v4M7 20h10M7 9h.01"/></svg><span class="label">Network Drive</span><span class="badge" id="badgeNetdrive" hidden></span></button>
+    <button data-page="sizes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16M4 12h11M4 19h6"/></svg><span class="label">Folder sizes</span></button>
     <button data-page="conflicts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3h8v6l-4 3-4-3zM8 21h8v-6l-4-3-4 3z"/></svg><span class="label">Conflicts</span><span class="badge" id="badgeConflicts" hidden></span></button>
     <button data-page="activity"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span class="label">Activity</span></button>
     <span class="navfill"></span>
@@ -275,6 +290,15 @@ table.log td.d { white-space: normal; width: 100%; color: var(--muted); }
     <h2>Network Drive</h2>
     <p class="sub">Your whole pCloud account as a drive in This PC, like the pCloud app's P: drive. Files download when you open them; nothing is kept as a full copy on this PC.</p>
     <div class="card" id="ndCard"><p class="muted">Loading…</p></div>
+  </section>
+
+  <section class="page" id="page-sizes">
+    <div class="pagehead"><div><h2>Folder sizes</h2>
+      <p class="sub">What takes space in your pCloud, largest first. Click a folder to see what is in it.</p></div>
+      <button class="btn" type="button" id="szRefresh">Refresh</button></div>
+    <p class="help" id="szNote" role="status"></p>
+    <div class="card" id="szCard" hidden></div>
+    <p class="help" id="szHelp" hidden>The total can differ from the storage shown on the Account page: Trash and older file versions use storage but are not listed here, and folders shared with you are listed but do not use your storage.</p>
   </section>
 
   <section class="page" id="page-search">
@@ -497,6 +521,7 @@ function show(page) {
   if (page === "overview") loadMachine();
   if (page === "netdrive") loadNetDrive();
   if (page === "search") runSearch();
+  if (page === "sizes") loadSizes();
   if (page === "account") loadAccount();
   if (page === "settings") loadCache(true);
 }
@@ -524,6 +549,7 @@ async function refresh() {
   if ($("page-account").classList.contains("active")) loadAccount(); else renderAccount();
   if ($("page-settings").classList.contains("active")) loadCache();
   if ($("page-search").classList.contains("active") && search.waiting) runSearch();
+  if ($("page-sizes").classList.contains("active") && sizes.waiting) loadSizes();
   if ($("page-netdrive").classList.contains("active")) loadNetDrive();
   else { const m = (status?.mounts || []).find(x => x.name === "pcloud"); setBadge("badgeNetdrive", m && (m.held || m.warning) ? 1 : 0); }
   // Opened by the tray right after an update: confirm with a fresh check once the agent answers.
@@ -587,12 +613,101 @@ $("searchText").onkeydown = e => {
 for (const id of ["searchKind", "searchSize", "searchAge"]) $(id).onchange = () => runSearch();
 $("searchResults").onclick = async ev => {
   const b = ev.target.closest("[data-hit]"); if (!b) return;
-  const x = search.items[+b.dataset.hit], parent = x.path.slice(0, x.path.lastIndexOf("\\") + 1);
-  try { await window.pcsOpen(x.path); }
+  showOnDrive(search.items[+b.dataset.hit].path, "search again");
+};
+// Shows a drive path in Explorer, or its folder when it cannot be reached.
+async function showOnDrive(path, again) {
+  try { await window.pcsOpen(path); }
   catch {
-    try { await window.pcsOpen(parent); toast("That item could not be shown, so its folder was opened."); }
-    catch { toast("That item could not be opened. It may have been moved or deleted; search again."); }
+    try { await window.pcsOpen(path.slice(0, path.lastIndexOf("\\") + 1)); toast("That item could not be shown, so its folder was opened."); }
+    catch { toast(`That item could not be opened. It may have been moved or deleted; ${again}.`); }
   }
+}
+// Folder sizes (ADR-0026): added up by the network drive from its list of files.
+// nodes holds the answer for each opened folder by pCloud ID ("" is the top); open
+// says which are shown. seq drops the answers of an older refresh.
+const sizes = { seq: 0, waiting: false, nodes: {}, open: new Set() };
+const SIZES_STATE = {
+  off: ["Folder sizes need the network drive, which is off.", true],
+  starting: ["The network drive is starting. Sizes appear here when it is ready.", false],
+  unavailable: ["Folder sizes need the network drive, which is not running.", true],
+  building: ["Stratus is listing your pCloud files for the first time. Sizes appear here when it is done.", false],
+  none: ["The network drive has no list of your files at the moment, so sizes are not available.", true],
+};
+function sizesNote(note, offerDrive) {
+  $("szNote").innerHTML = esc(note) + (offerDrive ? ` <button class="btn" type="button" id="szDrive">Open Network Drive page</button>` : "");
+  if (offerDrive) $("szDrive").onclick = () => show("netdrive");
+}
+function sizesNone(note, offerDrive) { // no numbers at all rather than old or partial ones
+  sizes.nodes = {}; sizes.waiting = true;
+  $("szCard").hidden = $("szHelp").hidden = true;
+  sizesNote(note, offerDrive);
+}
+// Reads the top and every open folder again; what is shown changes in one step.
+async function loadSizes() {
+  const seq = ++sizes.seq, nodes = {};
+  if (!sizes.nodes[""] && !sizes.waiting) sizesNote("Adding up folder sizes…"); // a retry keeps its reason
+  sizes.waiting = false;
+  $("szRefresh").disabled = true;
+  try {
+    for (const id of ["", ...sizes.open]) {
+      const r = await call("drive-sizes", { folder: id });
+      if (seq !== sizes.seq) return;
+      const st = SIZES_STATE[r.state];
+      if (st) return sizesNone(st[0], st[1]);
+      if (r.gone) sizes.open.delete(id); else nodes[id] = r;
+    }
+  } catch (e) { if (seq === sizes.seq) sizesNone(String(e.message || e)); return; }
+  finally { if (seq === sizes.seq) $("szRefresh").disabled = false; }
+  // Folders opened while this ran keep the answer they got.
+  for (const id of sizes.open) nodes[id] ||= sizes.nodes[id];
+  sizes.nodes = nodes;
+  sizesNote("");
+  renderSizes();
+}
+const sizeShare = (n, of) => { const p = of ? n / of * 100 : 0; return !n ? "0%" : p < 1 ? "<1%" : Math.round(p) + "%"; };
+function treeRow(x, of, depth, id) {
+  const open = id !== undefined && (id === "" ? !sizes.closed : sizes.open.has(id)), pad = `style="padding-left:${Math.min(depth, 12) * 18 + 4}px"`;
+  const name = x.folder ? `<button class="nm" type="button" data-sz="${esc(id)}" aria-expanded="${open}" ${pad}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg><span>${esc(x.name)}</span></button>`
+    : `<span class="nm${x.rest ? " muted" : ""}" ${pad}><span class="gap"></span><span>${esc(x.name)}</span></span>`;
+  const share = of === null ? "" : `<div class="share"><div class="meter" aria-hidden="true"><span style="width:${of ? (x.size / of * 100).toFixed(1) : 0}%"></span></div><span>${sizeShare(x.size, of)}</span></div>`;
+  const label = x.folder ? "Open in Explorer" : "Show in Explorer";
+  return `<tr><td>${name}</td><td>${fmtBytes(x.size)}</td><td>${share}</td><td class="muted">${x.folder ? (x.files || 0).toLocaleString() : ""}</td><td>${x.path
+    ? `<button class="iconbtn" type="button" data-szopen="${esc(x.path)}" title="${label}" aria-label="${label}: ${esc(x.name)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg></button>` : ""}</td></tr>`;
+}
+function treeRows(id, depth) {
+  const n = sizes.nodes[id]; if (!n) return "";
+  const rows = n.items.map(x => treeRow(x, n.total.size, depth, x.folder ? x.id : undefined) + (x.folder && sizes.open.has(x.id) ? treeRows(x.id, depth + 1) : ""));
+  if (n.rest_items) rows.push(treeRow({ name: `${n.rest_items.toLocaleString()} smaller item${n.rest_items === 1 ? "" : "s"}`, size: n.rest_size, rest: true }, n.total.size, depth));
+  if (!rows.length) rows.push(`<tr><td colspan="5"><span class="nm muted" style="padding-left:${Math.min(depth, 12) * 18 + 24}px">This folder is empty.</span></td></tr>`);
+  return rows.join("");
+}
+function renderSizes() {
+  const top = sizes.nodes[""]; if (!top) return;
+  const f = document.activeElement?.dataset, key = f?.sz !== undefined ? ["sz", f.sz] : f?.szopen ? ["szopen", f.szopen] : null;
+  $("szCard").innerHTML = `<table><thead><tr><th>Name</th><th>Size</th><th>Share of parent</th><th>Files</th><th></th></tr></thead><tbody>${
+    treeRow({ ...top.total, name: "My pCloud", folder: true, path: top.total.path }, null, 0, "")}${sizes.closed ? "" : treeRows("", 1)}</tbody></table>`;
+  $("szCard").hidden = $("szHelp").hidden = false;
+  if (key) [...$("szCard").querySelectorAll(`[data-${key[0]}]`)].find(b => b.dataset[key[0]] === key[1])?.focus();
+}
+$("szRefresh").onclick = () => loadSizes();
+$("szCard").onclick = async ev => {
+  const o = ev.target.closest("[data-szopen]"), b = ev.target.closest("[data-sz]");
+  if (o) return showOnDrive(o.dataset.szopen, "refresh the sizes");
+  if (!b) return;
+  const id = b.dataset.sz;
+  if (id === "") { sizes.closed = !sizes.closed; return renderSizes(); }
+  if (sizes.open.delete(id)) return renderSizes();
+  sizes.open.add(id);
+  if (sizes.nodes[id]) return renderSizes();
+  let r;
+  try { r = await call("drive-sizes", { folder: id }); }
+  catch (e) { sizes.open.delete(id); toast(String(e.message || e)); return; }
+  const st = SIZES_STATE[r.state];
+  if (st) return sizesNone(st[0], st[1]);
+  if (r.gone) { sizes.open.delete(id); renderSizes(); toast("That folder is no longer there. Refresh to see the current sizes."); return; }
+  sizes.nodes[id] = r;
+  renderSizes();
 };
 // Network Drive (ADR-0019): the whole account as a drive letter. Stratus never
 // mounts a second pCloud drive: while the pCloud app runs or another pCloud

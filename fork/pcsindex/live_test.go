@@ -81,6 +81,26 @@ func TestLiveSandbox(t *testing.T) {
 	if err != nil || r.State != SearchReady || len(r.Items) == 0 || r.Items[0].Remote != dir+"/hello.txt" {
 		t.Fatalf("search for the new file: %+v %v", r, err)
 	}
+	// Folder sizes match what pCloud itself lists (ADR-0026).
+	var bytes int64
+	files, folders := 0, 0
+	if err := f.Fs.(fs.ListRer).ListR(ctx, "", func(es fs.DirEntries) error {
+		for _, e := range es {
+			if _, dir := e.(fs.Directory); dir {
+				folders++
+			} else {
+				files, bytes = files+1, bytes+e.Size()
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	z, err := f.Sizes(ctx, "")
+	if err != nil || z.State != SearchReady || z.Total.Size != bytes || z.Total.Files != files || z.Total.Folders != folders {
+		t.Fatalf("sizes %+v %v; pCloud lists %d bytes, %d files, %d folders", z.Total, err, bytes, files, folders)
+	}
+	t.Logf("sizes match: %d bytes, %d files, %d folders", bytes, files, folders)
 	mu.Lock()
 	ok := notified[dir]
 	mu.Unlock()
