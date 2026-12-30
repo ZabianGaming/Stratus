@@ -1,6 +1,6 @@
 # ADR-0026: Folder sizes from the drive's index
 
-Status: **Accepted 2026-12-27 (owner approved the design); built on branch `folder-sizes`, not released.**
+Status: **Accepted 2026-12-27 (owner approved the design); checked by the owner on the real library and merged to `main` 2026-12-30, not released.**
 Issue #12. Builds on ADR-0023 (the saved index) and reuses the route of ADR-0025 (search).
 
 ## Why
@@ -98,8 +98,8 @@ takes 61 ms). If it is missed, keep the calculated totals in memory until the in
 2026-12-27, development PC: the sizes for any folder in a 54,000-item generated index took
 40 ms (target 200 ms; search 90 ms in the same run); listing a 100-file folder meanwhile took
 0.18 ms. Live sandbox check passed: size, files and folders equal pCloud's own listing. The
-page was rendered with made-up data in light, dark and narrow windows. Not checked yet: the
-owner's real library, and shared folders in a real account.
+page was rendered with made-up data in light, dark and narrow windows. 2026-12-30: the owner
+confirmed the page on the real library. Not checked yet: shared folders in a real account.
 
 ## Rollback
 Remove the tab and the allow-listed method; the index and the drive are unchanged.
