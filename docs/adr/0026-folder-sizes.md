@@ -1,6 +1,6 @@
 # ADR-0026: Folder sizes from the drive's index
 
-Status: **Accepted 2026-12-27 (owner approved the design); checked by the owner on the real library and merged to `main` 2026-12-30, not released.**
+Status: **Accepted 2026-12-27 (owner approved the design); checked by the owner on the real library and merged to `main` 2026-12-30; released in v0.4.0 (2027-01-01).**
 Issue #12. Builds on ADR-0023 (the saved index) and reuses the route of ADR-0025 (search).
 
 ## Why

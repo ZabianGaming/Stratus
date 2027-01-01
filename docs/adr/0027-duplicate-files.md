@@ -1,6 +1,6 @@
 # ADR-0027: Duplicate files from the drive's index
 
-Status: **Accepted 2026-12-31 (owner asked for the implementation after the design review); checked by the owner on the real library and merged to `main` 2027-01-01, not released.**
+Status: **Accepted 2026-12-31 (owner asked for the implementation after the design review); checked by the owner on the real library; released in v0.4.0 (2027-01-01).**
 Issue #13. Builds on ADR-0023 (the saved index) and the route of ADR-0025 and ADR-0026.
 
 ## Why
@@ -80,7 +80,7 @@ Generated index of 54,000 files with every file in a group (worst case): 344 ms 
 3 s while a scan runs and the page is open. The hash adds about 25 bytes per file to the index
 (1.4 MB for 54,000).
 
-2027-01-01: the owner confirmed the page on the real library. Not measured: the first listing and the scan
+2027-01-01: the owner confirmed the page on the real library, a US account. Not measured: the first listing and the scan
 time there. Not checked separately: shared folders.
 
 On a copy of that index (81,340 items, 20,750 files left to compare): 224 ms per answer; a folder
