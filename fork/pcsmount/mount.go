@@ -26,6 +26,8 @@ import (
 	"github.com/winfsp/cgofuse/fuse"
 )
 
+var processStart = time.Now() // fork P-23: start-up times in the log
+
 func init() {
 	name := "cmount"
 	cmountOnly := runtime.GOOS != "linux" // rclone mount only works for linux
@@ -131,6 +133,7 @@ func waitFor(fn func() bool) (ok bool) {
 // returns an error, and an error channel for the serve process to
 // report an error when fusermount is called.
 func mount(VFS *vfs.VFS, mountPath string, opt *mountlib.Options) (<-chan error, func() error, string, error) {
+	opened := time.Since(processStart) // fork P-23
 	// Get mountpoint using OS specific logic
 	f := VFS.Fs()
 	mountpoint, err := getMountpoint(f, mountPath, opt)
@@ -224,5 +227,7 @@ func mount(VFS *vfs.VFS, mountPath string, opt *mountlib.Options) (<-chan error,
 		}
 	}
 
+	fs.Infof(nil, "drive %s ready %v after start (pCloud and the cache opened after %v)", mountpoint,
+		time.Since(processStart).Round(time.Millisecond), opened.Round(time.Millisecond)) // fork P-23
 	return errChan, unmount, mountpoint, nil
 }

@@ -844,6 +844,7 @@ function renderNetDrive() {
         <div class="actions" style="margin-top:8px"><button class="btn" type="button" id="ndCacheReset">Reset to default</button></div></div>`
         : m.held ? `<div class="banner bad"><b>Stratus did not mount pCloud, to avoid a second pCloud drive.</b> ${esc(m.held)}</div>` : ""}
       ${m.state === "waiting" ? `<div class="banner">Windows started a moment ago. Stratus waits a few minutes so the pCloud app can start first; if it does not, the drive is mounted then.</div>` : ""}
+      ${m.state === "starting" ? `<p class="help">The drive appears in This PC as soon as it is ready, usually within a few seconds.</p>` : ""}
       ${m.warning ? `<div class="banner bad"><b>Two pCloud drives.</b> ${esc(m.warning)}</div>` : ""}
       ${m.error ? `<p class="err">${esc(m.error)}</p>` : ""}
       <table class="kv"><tbody><tr><td class="muted">State</td><td class="${itemState(m.state)}">${esc(label)}</td></tr>
@@ -1194,7 +1195,8 @@ const hdrPaused = { busy: "paused while the drive is in use", full: "the space f
 function headerBlock(hd) {
   let state = "Off: details download when you open a folder.";
   if (hd.fill && !hd.on) state = "Starts when the network drive is on.";
-  if (hd.on) state = hd.total ? `${Number(hd.stored || 0).toLocaleString()} of ${Number(hd.total).toLocaleString()} photos and videos ready` + (hdrPaused[hd.paused] ? ` (${hdrPaused[hd.paused]})` : "") : "Waiting for the list of your files…";
+  if (hd.loading) state = "Reading what is stored on this PC…";
+  else if (hd.on) state = hd.total ? `${Number(hd.stored || 0).toLocaleString()} of ${Number(hd.total).toLocaleString()} photos and videos ready` + (hdrPaused[hd.paused] ? ` (${hdrPaused[hd.paused]})` : "") : "Waiting for the list of your files…";
   return `<h4>Photo details</h4>
       <div class="cacherow"><label for="hdFill">Download in the background</label><input type="checkbox" id="hdFill"${hd.fill ? " checked" : ""}></div>
       <p class="help">Keeps the start and end of every photo and video (about 128 KB each), downloaded while you are not using the drive, so Explorer shows dates and small previews at once, also in folders you have never opened. It is kept apart from the cache above.</p>

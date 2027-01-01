@@ -199,6 +199,10 @@ type netDriveCacheChange struct {
 
 func cacheDeferredFile() string { return filepath.Join(home(), "cache-deferred.json") }
 
+// mayHoldUploads: the drive's process runs, so it knows what is left to upload,
+// also while its letter does not show yet.
+func mayHoldUploads(s mountStatus) bool { return s.Name == netDriveName && s.PID != 0 }
+
 // uploadsPending: files written to the drive that are not in pCloud yet.
 func (n *netDrive) uploadsPending(cfg settings) (int, bool, error) {
 	if n.pending != nil {
@@ -210,7 +214,7 @@ func (n *netDrive) uploadsPending(cfg settings) (int, bool, error) {
 	}
 	running := false
 	for _, s := range n.rr.mountStatus(cfg) {
-		running = running || (s.Name == netDriveName && s.State == "running")
+		running = running || mayHoldUploads(s)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

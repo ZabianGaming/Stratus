@@ -249,7 +249,7 @@ var (
 	headerMax fs.SizeSuffix
 )
 
-// newHeaderStore opens the header store when --header-cache-max-size is set; a
+// newHeaderStore sets up the header store (startFill loads it) when --header-cache-max-size is set; a
 // store that cannot open leaves the drive working without it.
 func newHeaderStore(v *vfs.VFS) *headerStore {
 	if headerMax <= 0 {
@@ -259,7 +259,7 @@ func newHeaderStore(v *vfs.VFS) *headerStore {
 	if dir == "" {
 		dir = filepath.Join(config.GetCacheDir(), "pcsheaders", v.Fs().Name())
 	}
-	hs, err := openHeaders(dir, int64(headerMax), rangeFetcher(v.Fs()))
+	hs, err := newHeaders(dir, int64(headerMax), rangeFetcher(v.Fs()))
 	if err != nil {
 		fs.Logf(nil, "header store unavailable: %v", err)
 		return nil

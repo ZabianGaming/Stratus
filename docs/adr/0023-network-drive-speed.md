@@ -127,6 +127,33 @@ previews loaded slowly; pCloud Drive has neither problem. Evidence, all read-onl
 The fork keeps its rule of adding packages only: no tracked rclone file is edited; the
 copied `cmount` is re-copied and re-patched on each rclone re-pin.
 
+## Amendment 2027-01-01: the drive does not wait for the header store (P-23)
+**Why:** the owner's drive took 2 to 4 minutes to appear on the first start after a break, and seconds
+on a restart. The store opened each of its 23,500 entries before the mount. The first open of a file
+is slow (most likely the virus scanner), later ones are not.
+
+**Decision:** mount first and read the entries in the background.
+- Until an entry is read, asking for it reads that one file, so stored photo details are still served
+  from this PC and never downloaded again.
+- Whatever is looked up, written or removed meanwhile stands; the loader skips it.
+- The size limit, the trim of old entries (P-18) and the background fill wait for the load, because they need to
+  know everything stored. New entries can pass the limit until then.
+- If the folder cannot be read, nothing is added to it and photo details come from pCloud.
+
+Alternatives: one index file for the store (fastest, but a second record that can disagree with the
+files after a crash); opening files in parallel (still makes the drive wait).
+
+The agent reports the drive as `starting` until Windows has its letter; before, a running process was
+enough. Turning the drive off still checks for uploads left from the last run in that time.
+
+**Evidence** (development PC, real WinFsp mount of a local folder, 23,500 new 4 KB entries, two runs
+each): first start 12.3 s before, 0.15 s after; restart 1.0 s before, 0.14 s after. The background
+read took 11 s and 0.9 s. The minutes seen on the real library were not reproduced; the log now has both
+times (`drive … ready`, `headers: … entries read`).
+
+**Rollback:** call `openHeaders` instead of `newHeaders` in `newHeaderStore` and drop the load in
+`startFill`. The files on disk are unchanged.
+
 ## Consequences
 - The drive moves from the official rclone build to `pcs-rclone.exe`; the official
   `rclone.exe` stays for bisync and mirrors.

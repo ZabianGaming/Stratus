@@ -56,7 +56,7 @@ type agentStatus struct {
 		Name, Local, Letter string
 	} `json:"pairs"`
 	Mounts []struct {
-		Name, Letter string
+		Name, Letter, State string
 	} `json:"mounts"`
 	Update struct {
 		Available *struct {
@@ -119,9 +119,31 @@ func openablePath(p string) (string, bool) {
 	return "", false
 }
 
-func openInExplorer(p string) error {
-	p, ok := openablePath(p)
+// driveNotReady says that p is on one of Stratus's drives and the drive does not
+// answer, or "" when that is not why p cannot be opened.
+func driveNotReady(p string, s *agentStatus, exists func(string) bool) string {
+	if s == nil {
+		return ""
+	}
+	for _, m := range s.Mounts {
+		if m.Letter == "" || !strings.EqualFold(filepath.VolumeName(p), m.Letter+":") || exists(m.Letter+`:\`) {
+			continue
+		}
+		if m.State == "starting" {
+			return "the network drive " + m.Letter + ": is still starting; try again in a moment"
+		}
+		return "the network drive " + m.Letter + ": is not answering; its state is on the Network Drive page"
+	}
+	return ""
+}
+
+func openInExplorer(asked string) error {
+	p, ok := openablePath(asked)
 	if !ok {
+		s, _ := fetchStatus()
+		if why := driveNotReady(asked, s, func(d string) bool { _, err := os.Stat(d); return err == nil }); why != "" {
+			return errors.New(why)
+		}
 		return errors.New("that location is not one of your synced folders")
 	}
 	fi, err := os.Stat(p)
