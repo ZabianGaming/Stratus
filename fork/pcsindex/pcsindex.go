@@ -65,6 +65,8 @@ type Fs struct {
 
 	objMu sync.Mutex
 	objs  map[string]*folderObjs // folder → the wrapped remote's objects in it
+
+	dup dupScan // duplicates.go
 }
 
 // objTTL is how long a folder's wrapped objects are reused to open its files.
@@ -195,6 +197,9 @@ func newIndexFs(ctx context.Context, name string, wrapped fs.Fs, src Lister, api
 			fs.Logf(f, "index unavailable (%v); folders list from pCloud", err)
 		} else {
 			f.st = st
+			if a, ok := api.(*restAPI); ok { // listings with content hashes
+				f.src = &apiLister{api: a, st: st, root: rootID, flush: wrapped.Features().DirCacheFlush}
+			}
 		}
 	}
 	f.features = (&fs.Features{CanHaveEmptyDirectories: true, PartialUploads: true}).Fill(ctx, f).Mask(ctx, wrapped).WrapsFs(f, wrapped)
@@ -279,7 +284,8 @@ func (f *Fs) NewObject(ctx context.Context, remote string) (fs.Object, error) {
 }
 
 // record puts a file the wrapped remote just wrote into the index. A file
-// without an ID is left to the feed.
+// without an ID is left to the feed. Either way its old content hash goes: the
+// feed brings the new one.
 func (f *Fs) record(ctx context.Context, o fs.Object) {
 	if o != nil {
 		f.forgetObjects(o.Remote())
@@ -290,6 +296,12 @@ func (f *Fs) record(ctx context.Context, o fs.Object) {
 	id := idOf(o)
 	parent, ok := f.st.Lookup(parentOf(o.Remote()))
 	if id == "" || !ok {
+		if old, ok := f.st.Lookup(o.Remote()); ok && old.Hash != 0 {
+			old.Hash = 0
+			if err := f.st.Put(old); err != nil {
+				fs.Logf(f, "index: %v", err)
+			}
+		}
 		return
 	}
 	it := Item{ID: id, Parent: parent.ID, Name: path.Base(o.Remote()), Size: o.Size(), Modified: o.ModTime(ctx)}
@@ -495,6 +507,7 @@ func (f *Fs) ChangeNotify(ctx context.Context, notify func(string, fs.EntryType)
 
 // Shutdown stops the feed and closes the index.
 func (f *Fs) Shutdown(ctx context.Context) error {
+	f.stopScan()
 	if f.cancel != nil {
 		f.cancel()
 		<-f.done

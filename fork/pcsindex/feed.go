@@ -225,7 +225,8 @@ func union(a, b map[string][]string) map[string]bool {
 // Follow keeps the index current until ctx ends: it builds the index if needed,
 // long-polls the feed from the saved position, re-lists the folders each batch
 // names and only then advances the position, rebuilds on a feed reset
-// (notifying "" = everything), and re-lists in full every daily.
+// (notifying "" = everything), and re-lists in full every daily, or at once when
+// the last full listing was by a version that kept no content hashes.
 func Follow(ctx context.Context, api API, src Lister, root string, st *Store, notify func(path string), daily time.Duration) {
 	wait := backoffMin
 	var lastBuild time.Time
@@ -267,7 +268,7 @@ func Follow(ctx context.Context, api API, src Lister, root string, st *Store, no
 			}
 			notify("")
 		}
-		if daily > 0 && time.Since(st.ListedAt()) >= daily {
+		if daily > 0 && (time.Since(st.ListedAt()) >= daily || !st.Hashed()) {
 			changed, err := relist(ctx, api, src, root, st)
 			if err != nil {
 				if !fail(err) {

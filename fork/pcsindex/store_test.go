@@ -22,6 +22,7 @@ type fakeEntry struct {
 	remote, id string
 	folder     bool
 	size       int64
+	hash       uint64
 }
 
 func (e fakeEntry) Fs() fs.Info                       { return nil }
@@ -30,6 +31,7 @@ func (e fakeEntry) Remote() string                    { return e.remote }
 func (e fakeEntry) ModTime(context.Context) time.Time { return t0 }
 func (e fakeEntry) Size() int64                       { return e.size }
 func (e fakeEntry) ID() string                        { return e.id }
+func (e fakeEntry) ContentHash() uint64               { return e.hash }
 
 // fakeDir satisfies fs.Directory so Build sees a folder.
 type fakeDir struct{ fakeEntry }

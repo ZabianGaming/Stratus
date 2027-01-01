@@ -13,8 +13,10 @@ import (
 	"time"
 
 	"github.com/rclone/rclone/fs/config/configmap"
+	"github.com/rclone/rclone/fs/config/configstruct"
 	"github.com/rclone/rclone/fs/config/obscure"
 	"github.com/rclone/rclone/fs/fshttp"
+	"github.com/rclone/rclone/lib/encoder"
 	"github.com/rclone/rclone/lib/oauthutil"
 	"github.com/rclone/rclone/lib/rest"
 )
@@ -36,6 +38,18 @@ type restAPI struct {
 	srv    *rest.Client
 	dl     *http.Client
 	scheme string
+	enc    encoder.MultiEncoder // the wrapped remote's name encoding
+}
+
+// refusedError is pCloud refusing this one request (1000–4999, other than the
+// log-in and the rate limit): asking again gives the same answer.
+type refusedError struct {
+	code int
+	msg  string
+}
+
+func (e *refusedError) Error() string {
+	return fmt.Sprintf("pcsindex: pCloud error %d: %s", e.code, e.msg)
 }
 
 func newRestAPI(c *http.Client, root string) *restAPI {
@@ -69,6 +83,13 @@ func newAPI(ctx context.Context, name string, m configmap.Mapper) (API, string, 
 	}
 	a := newRestAPI(client, "https://"+host)
 	a.dl = fshttp.NewClient(ctx)
+	opt := struct {
+		Enc encoder.MultiEncoder `config:"encoding"`
+	}{}
+	if err := configstruct.Set(m, &opt); err != nil {
+		return nil, "", err
+	}
+	a.enc = opt.Enc
 	return a, root, nil
 }
 
@@ -85,6 +106,9 @@ func (r apiResult) err() error {
 		return fmt.Errorf("%w (%d %s)", ErrAuth, r.Result, r.Error)
 	case 4000:
 		return fmt.Errorf("%w (%d %s)", ErrRateLimited, r.Result, r.Error)
+	}
+	if r.Result < 5000 {
+		return &refusedError{r.Result, r.Error}
 	}
 	return fmt.Errorf("pcsindex: pCloud error %d: %s", r.Result, r.Error)
 }

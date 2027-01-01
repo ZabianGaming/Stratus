@@ -171,6 +171,11 @@ turn the drive on before adding a sync; fixed on the same branch (ADR-0019). Nex
 A Folder sizes tab: a tree, largest first,
 from the drive's saved index over the search route. No treemap (owner's decision).
 
+## Duplicate files (ADR-0027, issue #13)
+**Built 2026-12-31, checked by the owner on the real library and merged 2027-01-01; not released.** Sandbox live check passed.
+The index now lists through pCloud's `listfolder` (fork P-22) to keep content hashes.
+Later, separately: clean-up through pCloud's trash.
+
 ## Data folder name (ADR-0024)
 **Released in v0.3.1 (2026-12-25).** `%LOCALAPPDATA%\PcloudSync` is now `Stratus`; moved at start,
 with a hidden link while an older version can still be rolled back to.
