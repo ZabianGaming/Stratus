@@ -131,3 +131,29 @@ func TestExplorerLineQuotesOnlyThePath(t *testing.T) {
 		t.Errorf("drive: %s", got)
 	}
 }
+
+// A drive that does not answer yet is not reported as a folder Stratus does not know.
+func TestOpenSaysWhenTheDriveIsNotReady(t *testing.T) {
+	var s agentStatus
+	if err := json.Unmarshal([]byte(`{"mounts":[{"name":"pcloud","letter":"Q","state":"starting"}]}`), &s); err != nil {
+		t.Fatal(err)
+	}
+	gone := func(string) bool { return false }
+	if m := driveNotReady(`q:\Photos\a.jpg`, &s, gone); !strings.Contains(m, "Q: is still starting") {
+		t.Errorf("starting: %q", m)
+	}
+	s.Mounts[0].State = "running"
+	if m := driveNotReady(`Q:\`, &s, gone); !strings.Contains(m, "Q: is not answering") {
+		t.Errorf("not answering: %q", m)
+	}
+	// The drive is there (the item is not), another drive, or no status: no claim.
+	if m := driveNotReady(`Q:\gone.txt`, &s, func(string) bool { return true }); m != "" {
+		t.Errorf("drive up: %q", m)
+	}
+	if m := driveNotReady(`C:\Windows`, &s, gone); m != "" {
+		t.Errorf("another drive: %q", m)
+	}
+	if m := driveNotReady(`Q:\`, nil, gone); m != "" {
+		t.Errorf("no agent: %q", m)
+	}
+}

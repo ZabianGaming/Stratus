@@ -1,5 +1,5 @@
 // Package supervisor keeps long-running workers alive (ADR-0006): restart on
-// exit or failed health check, exponential backoff with jitter, and a circuit
+// exit or repeated failed health checks, exponential backoff with jitter, and a circuit
 // breaker that marks a crash-looping worker degraded instead of hammering
 // pCloud. Workers run inside the agent's kill-on-close Job Object (jobobj), so
 // they never outlive the agent.
@@ -30,14 +30,17 @@ type Policy struct {
 	BreakerFailures            int           // failures within BreakerWindow that trip the breaker
 	BreakerWindow, Cooldown    time.Duration
 	HealthEvery, HealthTimeout time.Duration
+	HealthFailures             int // checks missed in a row that restart the worker (at least 1)
 }
 
 // DefaultPolicy: first restart after ~1 s (recovery well under 15 s), at most
-// 5 failures per hour before a 15-minute degraded cooldown.
+// 5 failures per hour before a 15-minute degraded cooldown. Three checks missed
+// in a row restart a hung worker, after about 1.5 minutes: a PC that stalls for
+// a moment must not interrupt files open on the drive.
 func DefaultPolicy() Policy {
 	return Policy{InitialBackoff: time.Second, MaxBackoff: 5 * time.Minute, StableAfter: 10 * time.Minute,
 		BreakerFailures: 5, BreakerWindow: time.Hour, Cooldown: 15 * time.Minute,
-		HealthEvery: 30 * time.Second, HealthTimeout: 20 * time.Second}
+		HealthEvery: 30 * time.Second, HealthTimeout: 20 * time.Second, HealthFailures: 3}
 }
 
 func (p Policy) backoff(attempt int) time.Duration {
@@ -195,6 +198,7 @@ func (s *Supervisor) runOnce(ctx context.Context, spec Spec, starts int) (string
 		defer t.Stop()
 		tick = t.C
 	}
+	missed := 0
 	for {
 		select {
 		case err := <-done:
@@ -210,12 +214,22 @@ func (s *Supervisor) runOnce(ctx context.Context, spec Spec, starts int) (string
 			hctx, cancel := context.WithTimeout(ctx, s.p.HealthTimeout)
 			herr := spec.Health(hctx)
 			cancel()
-			if herr != nil && ctx.Err() == nil {
-				s.log.Record("worker-unhealthy", spec.Name, herr.Error())
-				kill()
-				<-done
-				return "killed: unhealthy: " + herr.Error(), -1, nil
+			if herr == nil {
+				missed = 0
+				continue
 			}
+			if ctx.Err() != nil {
+				continue
+			}
+			missed++
+			if missed < s.p.HealthFailures {
+				s.log.Record("worker-health-missed", spec.Name, fmt.Sprintf("%d of %d: %v", missed, s.p.HealthFailures, herr))
+				continue
+			}
+			s.log.Record("worker-unhealthy", spec.Name, herr.Error())
+			kill()
+			<-done
+			return "killed: unhealthy: " + herr.Error(), -1, nil
 		}
 	}
 }

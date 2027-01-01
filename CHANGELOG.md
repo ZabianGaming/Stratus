@@ -13,6 +13,13 @@
   anywhere in your pCloud, whatever their names, with the extra space they take. pCloud compares
   the content, so nothing downloads, and the page never deletes anything. It needs the Network
   Drive, which lists your files once more after this update to learn their content fingerprints.
+- **The Network Drive appears right away.** With many photos stored for quick previews, the first
+  start of the day could take minutes to show the drive. They are now read after the drive is there.
+- The Network Drive page says "Starting…" until the drive is really in This PC, and opening it too
+  early says so, instead of calling it a folder Stratus does not know.
+- **The Network Drive is no longer restarted when the PC stalls for a moment.** Stratus restarts it
+  only after three health checks in a row go unanswered, so files open on it are not interrupted.
+  A drive that stops on its own still comes back within seconds.
 - Opening a file from the dashboard now selects it in Explorer when its name has a comma or
   a space.
 - The Network Drive and the cache settings no longer need a sync to be added first: on a new

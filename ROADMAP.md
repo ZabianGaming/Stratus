@@ -176,6 +176,14 @@ from the drive's saved index over the search route. No treemap (owner's decision
 The index now lists through pCloud's `listfolder` (fork P-22) to keep content hashes.
 Later, separately: clean-up through pCloud's trash.
 
+## Faster drive start (ADR-0023 amendment, fork P-23)
+**Built 2027-01-01, checked by the owner on the real library and merged 2027-01-01; not released.** The drive
+appears before its stored photo details are read. Owner's first start after 14 hours: drive there 0.9 s
+after its process started, with the stored details still being read when Stratus was quit 28 s later
+(the time of a full background read is not measured there yet). Also: a worker is restarted after three health checks
+missed in a row, not one (ADR-0006 amendment); on 2027-01-01 single misses restarted the drive three
+times while the whole PC was stalled.
+
 ## Data folder name (ADR-0024)
 **Released in v0.3.1 (2026-12-25).** `%LOCALAPPDATA%\PcloudSync` is now `Stratus`; moved at start,
 with a hidden link while an older version can still be rolled back to.

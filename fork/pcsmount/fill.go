@@ -154,6 +154,9 @@ func entrySize(name string, size int64) int64 {
 }
 
 func runFill(ctx context.Context, src fillSource, hs *headerStore, idle func(time.Duration) bool, rate float64, st *fillStats, focus *fillFocus) {
+	if !hs.waitLoaded(ctx) { // what is stored decides what to fetch
+		return
+	}
 	st.set(func(s *fillView) { s.On, s.Limit = true, hs.budget })
 	var last time.Time
 	wait := fillBackoff
@@ -281,7 +284,8 @@ func idOf(o fs.Object) string {
 	return ""
 }
 
-// startFill publishes the header store and, with --header-fill over the saved
+// startFill publishes the header store, reads its entries in the background (fork
+// P-23: the mount does not wait for it) and, with --header-fill over the saved
 // index, starts the background fill.
 func (fsys *FS) startFill() {
 	if fsys.headers == nil {
@@ -292,6 +296,11 @@ func (fsys *FS) startFill() {
 	currentMu.Unlock()
 	ctx, cancel := context.WithCancel(context.Background())
 	fsys.fillStop = cancel
+	go func() {
+		if err := fsys.headers.load(ctx); err != nil && ctx.Err() == nil {
+			fs.Logf(nil, "header store unreadable, photo details are not stored: %v", err)
+		}
+	}()
 	src, ok := fsys.VFS.Fs().(fillSource)
 	if !fillOn || !ok {
 		go fsys.headers.trimWhole(ctx) // fork P-18
@@ -346,6 +355,11 @@ func init() {
 			out := rc.Params{"on": false}
 			if hs != nil {
 				out["used"], out["limit"] = hs.Used(), hs.budget
+				select {
+				case <-hs.loaded:
+				default:
+					out["loading"] = true // used is not complete yet
+				}
 			}
 			if st != nil {
 				s := st.snapshot()

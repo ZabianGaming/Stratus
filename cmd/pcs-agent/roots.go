@@ -393,6 +393,15 @@ type mountStatus struct {
 	Warning string `json:"warning,omitempty"` // another pCloud drive appeared while mounted
 }
 
+// mountState is a drive's state as the owner sees it: its process can run for a
+// while before Windows shows the letter, and only then is it mounted.
+func mountState(ws supervisor.Status, letter string) string {
+	if ws.State == "" || ws.State == supervisor.Running && !letterInUse(letter) {
+		return "starting"
+	}
+	return string(ws.State)
+}
+
 func (rr *rootRunner) mountStatus(cfg settings) []mountStatus {
 	sup := rr.sup.Status()
 	var out []mountStatus
@@ -405,10 +414,7 @@ func (rr *rootRunner) mountStatus(cfg settings) []mountStatus {
 		switch {
 		case running:
 			ws := sup["mount-"+m.Name]
-			s.State, s.PID = string(ws.State), ws.PID
-			if s.State == "" {
-				s.State = "starting"
-			}
+			s.State, s.PID = mountState(ws, m.Letter), ws.PID
 			if m.Name == netDriveName {
 				s.Warning = netDriveWarning()
 			}

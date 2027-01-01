@@ -125,39 +125,120 @@ type headerStore struct {
 	ents     map[string]*hdrEntry
 	used     int64
 	inflight map[string]chan struct{}
+	looked   map[string]bool // while loading: entries already read or known missing; nil after
+	broken   bool            // the folder could not be read: nothing is added
+	loaded   chan struct{}   // closed when every entry is read
 
 	afterLookup func() // test hook: between Get's lookup and its read
 }
 
-func openHeaders(dir string, budget int64, fetch fetchFunc) (*headerStore, error) {
+// newHeaders is a store over dir whose entries are not read yet: load reads them.
+// Until then an entry is looked up on disk when it is asked for, so the drive
+// does not wait for thousands of files (fork P-23).
+func newHeaders(dir string, budget int64, fetch fetchFunc) (*headerStore, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	h := &headerStore{dir: dir, budget: budget, fetch: fetch, ents: map[string]*hdrEntry{}, inflight: map[string]chan struct{}{}}
-	des, err := os.ReadDir(dir)
+	return &headerStore{dir: dir, budget: budget, fetch: fetch, ents: map[string]*hdrEntry{}, inflight: map[string]chan struct{}{},
+		looked: map[string]bool{}, loaded: make(chan struct{})}, nil
+}
+
+// openHeaders is newHeaders with every entry read.
+func openHeaders(dir string, budget int64, fetch fetchFunc) (*headerStore, error) {
+	h, err := newHeaders(dir, budget, fetch)
 	if err != nil {
 		return nil, err
 	}
+	return h, h.load(context.Background())
+}
+
+var beforeLoadHook func() // test hook: before the loader reads an entry
+
+// load reads every entry, drops torn ones and the temporary files of interrupted
+// writes, then applies the budget. Entries found, written or removed meanwhile are
+// left as they are. Called once.
+func (h *headerStore) load(ctx context.Context) error {
+	start := time.Now()
+	des, err := os.ReadDir(h.dir)
+	if err != nil { // what it holds is unknown, so nothing may be added
+		h.mu.Lock()
+		h.broken = true
+		h.mu.Unlock()
+		return err
+	}
 	for _, de := range des {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if beforeLoadHook != nil {
+			beforeLoadHook()
+		}
 		name := de.Name()
-		p := filepath.Join(dir, name)
-		if !strings.HasSuffix(name, ".hdr") {
-			_ = os.Remove(p) // temporary files of an interrupted write
+		id, ok := strings.CutSuffix(name, ".hdr")
+		if !ok {
+			h.mu.Lock()
+			if h.inflight[strings.TrimSuffix(name, ".hdr.tmp")] == nil { // not being written now
+				_ = os.Remove(filepath.Join(h.dir, name))
+			}
+			h.mu.Unlock()
 			continue
 		}
-		e, err := readMeta(p)
-		if err != nil {
-			fs.Debugf(nil, "headers: dropping %s: %v", name, err)
-			_ = os.Remove(p)
+		h.mu.Lock()
+		looked := h.looked[id]
+		h.mu.Unlock()
+		if looked {
 			continue
 		}
-		h.ents[strings.TrimSuffix(name, ".hdr")] = e
-		h.used += e.disk()
+		e, err := readMeta(h.file(id)) // without the lock: a first read can be slow
+		h.mu.Lock()
+		if !h.looked[id] {
+			h.add(id, e, err)
+		}
+		h.mu.Unlock()
 	}
 	h.mu.Lock()
+	h.looked = nil
 	h.evict()
+	n := len(h.ents)
+	close(h.loaded)
 	h.mu.Unlock()
-	return h, nil
+	fs.Infof(nil, "headers: %d entries read in %v", n, time.Since(start).Round(time.Millisecond))
+	return nil
+}
+
+// waitLoaded waits until every entry is read; false when ctx ended first.
+func (h *headerStore) waitLoaded(ctx context.Context) bool {
+	select {
+	case <-h.loaded:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+// add records what reading id's file gave. Called with mu held, while loading.
+func (h *headerStore) add(id string, e *hdrEntry, err error) {
+	h.looked[id] = true
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			fs.Debugf(nil, "headers: dropping %s: %v", id, err)
+			_ = os.Remove(h.file(id))
+		}
+		return
+	}
+	h.ents[id] = e
+	h.used += e.disk()
+}
+
+// find is id's entry, read from disk if the loader has not come to it yet. Every
+// use of an entry goes through it, so the loader never undoes a later change.
+// Called with mu held.
+func (h *headerStore) find(id string) *hdrEntry {
+	if h.looked != nil && !h.looked[id] {
+		e, err := readMeta(h.file(id))
+		h.add(id, e, err)
+	}
+	return h.ents[id]
 }
 
 func readMeta(p string) (*hdrEntry, error) {
@@ -196,7 +277,7 @@ func (h *headerStore) Used() int64 {
 // entry returns id's entry if it matches size and modified time; a stale entry
 // is removed. Called with mu held.
 func (h *headerStore) entry(id string, size int64, mod time.Time) *hdrEntry {
-	e := h.ents[id]
+	e := h.find(id)
 	if e == nil {
 		return nil
 	}
@@ -208,7 +289,7 @@ func (h *headerStore) entry(id string, size int64, mod time.Time) *hdrEntry {
 }
 
 func (h *headerStore) remove(id string) {
-	if e := h.ents[id]; e != nil {
+	if e := h.find(id); e != nil {
 		h.used -= e.disk()
 		delete(h.ents, id)
 		_ = os.Remove(h.file(id))
@@ -292,6 +373,10 @@ func (h *headerStore) Fill(ctx context.Context, o fs.Object, id string, size int
 			h.mu.Unlock()
 			return nil
 		}
+		if h.broken {
+			h.mu.Unlock()
+			return errors.New("headers: the store could not be read")
+		}
 		ch, busy := h.inflight[id]
 		if !busy {
 			ch = make(chan struct{})
@@ -359,6 +444,9 @@ func (h *headerStore) Fill(ctx context.Context, o fs.Object, id string, size int
 // hdrWhole, to their start and end, from the bytes on disk (fork P-18). It
 // keeps each entry's last use and returns how many it cut.
 func (h *headerStore) trimWhole(ctx context.Context) int {
+	if !h.waitLoaded(ctx) {
+		return 0
+	}
 	h.mu.Lock()
 	var ids []string
 	for id, e := range h.ents {
@@ -424,9 +512,10 @@ func (h *headerStore) trimWhole(ctx context.Context) int {
 }
 
 // evict removes least recently used entries until the store fits its budget,
-// a twentieth of it at a time. Called with mu held.
+// a twentieth of it at a time. While loading it waits: the oldest is not known
+// yet. Called with mu held.
 func (h *headerStore) evict() {
-	if h.used <= h.budget {
+	if h.looked != nil || h.used <= h.budget {
 		return
 	}
 	ids := make([]string, 0, len(h.ents))

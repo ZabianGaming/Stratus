@@ -36,3 +36,14 @@ recovery target. So the logon task starts `pcs-agent run` (the **keeper**):
   (ADR-0011) rather than SQLite.
 - Rollback: `pcs-agent task uninstall`, then kill `pcs-agent.exe`. Nothing else is
   registered.
+
+## Amendment 2027-01-01: three missed health checks, not one
+- **Problem:** one unanswered check killed the worker. On 2027-01-01 the drive was restarted three
+  times in two minutes while the whole PC was stalled (the agent's own timers ran up to 15 s late).
+  A restart interrupts files open on the drive.
+- **Decision:** `Policy.HealthFailures` = 3 in a row; one good answer starts the count over. It
+  applies to every worker with a health check: the Network Drive and on-demand roots. Each miss
+  below the limit is recorded as `worker-health-missed`, the restart as `worker-unhealthy`.
+- **Cost:** a worker that really hangs is restarted after about 1.5 minutes instead of up to 40 s.
+  A worker that exits is still restarted at once, and the circuit breaker is unchanged.
+- **Rollback:** set `HealthFailures` to 1.

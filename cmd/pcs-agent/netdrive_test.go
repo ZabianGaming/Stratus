@@ -197,3 +197,35 @@ func TestNetDriveEnableWithoutAnySync(t *testing.T) {
 		}
 	}
 }
+
+// The drive's process runs for a while before Windows shows the letter: until then
+// the drive is starting, not mounted.
+func TestDriveIsStartingUntilItsLetterExists(t *testing.T) {
+	pc := &fakePC{winfsp: true, inUse: map[string]bool{}, boot: time.Hour}
+	pc.install(t)
+	up := supervisor.Status{State: supervisor.Running, PID: 5}
+	if s := mountState(up, "p"); s != "starting" {
+		t.Fatalf("process up, no letter: %q", s)
+	}
+	pc.inUse["P"] = true
+	if s := mountState(up, "p"); s != "running" {
+		t.Fatalf("letter there: %q", s)
+	}
+	if s := mountState(supervisor.Status{State: supervisor.Backoff}, "p"); s != "backoff" {
+		t.Fatalf("between restarts: %q", s)
+	}
+	if s := mountState(supervisor.Status{}, "p"); s != "starting" {
+		t.Fatalf("not started yet: %q", s)
+	}
+}
+
+// Files left to upload from the last run count as soon as the process runs, also
+// before the letter shows: turning the drive off then must still wait for them.
+func TestUploadsAreCheckedWhileTheDriveStarts(t *testing.T) {
+	if !mayHoldUploads(mountStatus{Name: netDriveName, State: "starting", PID: 5}) || !mayHoldUploads(mountStatus{Name: netDriveName, State: "running", PID: 5}) {
+		t.Fatal("a running drive process is not asked about its uploads")
+	}
+	if mayHoldUploads(mountStatus{Name: netDriveName, State: "backoff"}) || mayHoldUploads(mountStatus{Name: "other", State: "running", PID: 5}) {
+		t.Fatal("asked a drive that is not running")
+	}
+}
