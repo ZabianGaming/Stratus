@@ -177,9 +177,10 @@ The index now lists through pCloud's `listfolder` (fork P-22) to keep content ha
 Later, separately: clean-up through pCloud's trash.
 
 ## Faster drive start (ADR-0023 amendment, fork P-23)
-**Built 2027-01-01 on branch `fast-mount`; not merged or released.** The drive appears before its stored photo
-details are read. Open: the owner's check, on the first start after the PC was off or idle for a day
-(`mount-pcloud.log` has the times). Same branch: a worker is restarted after three health checks
+**Built 2027-01-01, checked by the owner on the real library and merged 2027-01-01; not released.** The drive
+appears before its stored photo details are read. Owner's first start after 14 hours: drive there 0.9 s
+after its process started, with the stored details still being read when Stratus was quit 28 s later
+(the time of a full background read is not measured there yet). Also: a worker is restarted after three health checks
 missed in a row, not one (ADR-0006 amendment); on 2027-01-01 single misses restarted the drive three
 times while the whole PC was stalled.
 
