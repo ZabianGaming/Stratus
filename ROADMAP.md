@@ -179,8 +179,9 @@ Later, separately: clean-up through pCloud's trash.
 ## Faster drive start (ADR-0023 amendment, fork P-23)
 **Built 2027-01-01 on branch `fast-mount`; not merged or released.** The drive appears before its stored photo
 details are read. Open: the owner's check, on the first start after the PC was off or idle for a day
-(`mount-pcloud.log` has the times). Possible follow-up: the supervisor restarts the drive after one
-unanswered health check; on 2027-01-01 it did so three times while the whole PC was stalled.
+(`mount-pcloud.log` has the times). Same branch: a worker is restarted after three health checks
+missed in a row, not one (ADR-0006 amendment); on 2027-01-01 single misses restarted the drive three
+times while the whole PC was stalled.
 
 ## Data folder name (ADR-0024)
 **Released in v0.3.1 (2026-12-25).** `%LOCALAPPDATA%\PcloudSync` is now `Stratus`; moved at start,

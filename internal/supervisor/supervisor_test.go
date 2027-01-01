@@ -137,6 +137,67 @@ func TestHungWorkerIsKilledAndRestarted(t *testing.T) {
 	waitFor(t, 10*time.Second, func() bool { st := s.Status()["w"]; return st.PID != 0 && st.PID != first }, "restart")
 }
 
+// flaky answers health checks from a fixed list, then always well.
+func flaky(answers ...bool) (func(context.Context) error, func() int) {
+	var mu sync.Mutex
+	n := 0
+	return func(context.Context) error {
+			mu.Lock()
+			defer mu.Unlock()
+			n++
+			if n <= len(answers) && !answers[n-1] {
+				return errors.New("no answer")
+			}
+			return nil
+		}, func() int {
+			mu.Lock()
+			defer mu.Unlock()
+			return n
+		}
+}
+
+// A PC that stalls for a moment must not cost the owner a working drive: only
+// checks missed in a row restart the worker, and a good answer starts over.
+func TestMissedChecksBelowTheLimitKeepTheWorker(t *testing.T) {
+	log := &memLog{}
+	p := fast()
+	p.HealthFailures = 3
+	s := New(p, log)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	health, calls := flaky(false, false, true, false, false, true)
+	go s.Run(ctx, Spec{Name: "w", Command: helper("sleep"), Health: health})
+	waitFor(t, 15*time.Second, func() bool { return calls() >= 7 }, "seven checks")
+	if log.count("worker-start") != 1 || log.count("worker-unhealthy") != 0 {
+		t.Fatalf("worker was restarted: %v", log.ev)
+	}
+	if log.count("worker-health-missed") != 4 {
+		t.Fatalf("missed checks not recorded: %v", log.ev)
+	}
+}
+
+func TestChecksMissedInARowRestartTheWorker(t *testing.T) {
+	log := &memLog{}
+	p := fast()
+	p.HealthFailures = 3
+	s := New(p, log)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	health, calls := flaky(false, false, false)
+	go s.Run(ctx, Spec{Name: "w", Command: helper("sleep"), Health: health})
+	waitFor(t, 10*time.Second, func() bool { return log.count("worker-unhealthy") > 0 }, "unhealthy detection")
+	if n := calls(); n != 3 {
+		t.Fatalf("killed after %d checks, want 3", n)
+	}
+	waitFor(t, 10*time.Second, func() bool { return log.count("worker-start") == 2 }, "restart")
+}
+
+func TestDefaultPolicyToleratesMissedChecks(t *testing.T) {
+	if n := DefaultPolicy().HealthFailures; n != 3 {
+		t.Fatalf("HealthFailures = %d, want 3", n)
+	}
+}
+
 func TestCancelStopsWorkerWithoutRestart(t *testing.T) {
 	log := &memLog{}
 	s := New(fast(), log)
