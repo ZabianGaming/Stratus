@@ -172,9 +172,8 @@ A Folder sizes tab: a tree, largest first,
 from the drive's saved index over the search route. No treemap (owner's decision).
 
 ## Duplicate files (ADR-0027, issue #13)
-**Built 2026-12-31 on branch `duplicate-files`; not merged or released.** Sandbox live check passed.
-The index now lists through pCloud's `listfolder` (fork P-22) to keep content hashes. Open: the owner's
-check on the real library (the one-time full listing after the update, scan time, shared folders).
+**Built 2026-12-31, checked by the owner on the real library and merged 2027-01-01; not released.** Sandbox live check passed.
+The index now lists through pCloud's `listfolder` (fork P-22) to keep content hashes.
 Later, separately: clean-up through pCloud's trash.
 
 ## Data folder name (ADR-0024)

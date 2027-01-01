@@ -1,6 +1,6 @@
 # ADR-0027: Duplicate files from the drive's index
 
-Status: **Accepted 2026-12-31 (owner asked for the implementation after the design review); built on branch `duplicate-files`, not merged.**
+Status: **Accepted 2026-12-31 (owner asked for the implementation after the design review); checked by the owner on the real library and merged to `main` 2027-01-01, not released.**
 Issue #13. Builds on ADR-0023 (the saved index) and the route of ADR-0025 and ADR-0026.
 
 ## Why
@@ -80,8 +80,14 @@ Generated index of 54,000 files with every file in a group (worst case): 344 ms 
 3 s while a scan runs and the page is open. The hash adds about 25 bytes per file to the index
 (1.4 MB for 54,000).
 
-Not checked yet: the real library (first listing with many top-level folders, scan time), shared
-folders, and a US account.
+2027-01-01: the owner confirmed the page on the real library. Not measured: the first listing and the scan
+time there. Not checked separately: shared folders.
+
+On a copy of that index (81,340 items, 20,750 files left to compare): 224 ms per answer; a folder
+listing took under 1 ms with five answers and checksum writes running at once; saving a full listing
+took 11 s. The drive's process was killed three times that night because its health check timed out.
+The agent's own timers ran up to 15 s late at those moments, so the PC was stalled; the index did
+not cause it.
 
 ## Rollback
 Remove the tab and the allow-listed method. To go back to rclone's listings, drop the `apiLister` line
