@@ -161,23 +161,23 @@ the fill's 10-minute full rescan, size-0 and 200-reply edge cases, header store 
 free-space checks and its old folder after a cache move.
 
 ## Account-wide search (ADR-0025, issue #11)
-**Merged 2026-12-27; not released.** Header search bar and results page, answered by the
+**Released in v0.4.0 (2027-01-01); merged 2026-12-27.** Header search bar and results page, answered by the
 drive's saved index (fork P-20). Sandbox live check passed. The owner confirmed it on the
 real library. The owner's check found that a new install could not
 turn the drive on before adding a sync; fixed on the same branch (ADR-0019). Next on the same route: folder sizes (#12).
 
 ## Folder sizes (ADR-0026, issue #12)
-**Built 2026-12-27, checked by the owner on the real library and merged 2026-12-30; not released.**
+**Built 2026-12-27, checked by the owner on the real library and merged 2026-12-30; released in v0.4.0 (2027-01-01).**
 A Folder sizes tab: a tree, largest first,
 from the drive's saved index over the search route. No treemap (owner's decision).
 
 ## Duplicate files (ADR-0027, issue #13)
-**Built 2026-12-31, checked by the owner on the real library and merged 2027-01-01; not released.** Sandbox live check passed.
+**Built 2026-12-31, checked by the owner on the real library (US account); released in v0.4.0 (2027-01-01).** Sandbox live check passed.
 The index now lists through pCloud's `listfolder` (fork P-22) to keep content hashes.
 Later, separately: clean-up through pCloud's trash.
 
 ## Faster drive start (ADR-0023 amendment, fork P-23)
-**Built 2027-01-01, checked by the owner on the real library and merged 2027-01-01; not released.** The drive
+**Built 2027-01-01, checked by the owner on the real library; released in v0.4.0 (2027-01-01).** The drive
 appears before its stored photo details are read. Owner's first start after 14 hours: drive there 0.9 s
 after its process started, with the stored details still being read when Stratus was quit 28 s later
 (the time of a full background read is not measured there yet). Also: a worker is restarted after three health checks

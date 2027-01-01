@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## v0.4.0 (2027-01-01)
+Find any file in your pCloud, see what takes space and find duplicates, all from the dashboard.
+The Network Drive also appears right away. Installed copies update from the tray or Settings →
+Updates; your syncs and settings stay as they are.
+
+**New**
 - **Search your whole pCloud.** The search bar at the top finds files and folders by name
   as you type, from any page, with filters for type, size and date. Click a result to show it in Explorer. It
   answers from the list of files the Network Drive keeps on this PC, so the drive must be on;
@@ -13,6 +18,8 @@
   anywhere in your pCloud, whatever their names, with the extra space they take. pCloud compares
   the content, so nothing downloads, and the page never deletes anything. It needs the Network
   Drive, which lists your files once more after this update to learn their content fingerprints.
+
+**Improved**
 - **The Network Drive appears right away.** With many photos stored for quick previews, the first
   start of the day could take minutes to show the drive. They are now read after the drive is there.
 - The Network Drive page says "Starting…" until the drive is really in This PC, and opening it too

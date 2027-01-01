@@ -1,6 +1,6 @@
 # ADR-0025: Account-wide search from the drive's index
 
-Status: **Accepted 2026-12-27 (owner approved the design); merged into `main`, not released yet.**
+Status: **Accepted 2026-12-27 (owner approved the design); released in v0.4.0 (2027-01-01).**
 Issue #11. Builds on ADR-0023 (the saved index).
 
 ## Why
