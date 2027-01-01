@@ -2,8 +2,10 @@ package pcsindex
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -101,11 +103,86 @@ func TestLiveSandbox(t *testing.T) {
 		t.Fatalf("sizes %+v %v; pCloud lists %d bytes, %d files, %d folders", z.Total, err, bytes, files, folders)
 	}
 	t.Logf("sizes match: %d bytes, %d files, %d folders", bytes, files, folders)
+	// The index's own listing equals rclone's, item by item (ADR-0027).
+	own, theirs := listing(t, f.src, f.root), listing(t, f.Fs.(Lister), f.root)
+	if len(own) == 0 || !slices.Equal(own, theirs) {
+		t.Fatalf("the index lists %d items, rclone %d, or they differ", len(own), len(theirs))
+	}
+	liveDuplicates(t, f, dir)
 	mu.Lock()
 	ok := notified[dir]
 	mu.Unlock()
 	if !ok {
 		t.Fatalf("folder %q not notified (%v)", dir, notified)
+	}
+}
+
+// listing is everything l lists, without hashes, sorted.
+func listing(t *testing.T, l Lister, root string) (out []string) {
+	t.Helper()
+	start := time.Now()
+	var all fs.DirEntries
+	if err := l.ListR(context.Background(), "", func(e fs.DirEntries) error { all = append(all, e...); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("%T listed %d items in %v", l, len(all), time.Since(start).Round(time.Millisecond))
+	for _, it := range itemsOf(context.Background(), "", root, all) {
+		out = append(out, fmt.Sprintf("%s|%s|%s|%v|%d|%d", it.ID, it.Parent, it.Name, it.Folder, it.Size, it.Modified.Unix()))
+	}
+	slices.Sort(out)
+	return out
+}
+
+// liveDuplicates plants copies and a same-size file under dir; only the copies
+// may be reported, and only after a scan.
+func liveDuplicates(t *testing.T, f *Fs, dir string) {
+	ctx := context.Background()
+	if err := f.Fs.Mkdir(ctx, dir+"/sub"); err != nil {
+		t.Fatal(err)
+	}
+	body := "copy " + dir // new to the account, so other sandbox files cannot match
+	for name, b := range map[string]string{"one.txt": body, "sub/two.bin": body, "other.txt": strings.ToUpper(body)} {
+		info := object.NewStaticObjectInfo(dir+"/"+name, time.Now(), int64(len(b)), true, nil, nil)
+		if _, err := f.Fs.Put(ctx, strings.NewReader(b), info); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitFor(t, 2*time.Minute, "planted files with hashes", func() bool {
+		for _, n := range []string{"one.txt", "sub/two.bin", "other.txt"} {
+			if it, ok := f.st.Lookup(dir + "/" + n); !ok || it.Hash == 0 {
+				return false
+			}
+		}
+		return true
+	})
+	if r, err := f.Duplicates(ctx, DupQuery{Scan: "start"}); err != nil || !r.Scan.Running {
+		t.Fatalf("scan: %+v %v", r, err)
+	}
+	var r Duplicates
+	waitFor(t, 5*time.Minute, "the scan", func() bool {
+		var err error
+		if r, err = f.Duplicates(ctx, DupQuery{}); err != nil {
+			t.Fatal(err)
+		}
+		return !r.Scan.Running
+	})
+	t.Logf("scan %+v, %d groups, %d without a hash", r.Scan, r.Total, r.Unknown)
+	found := false
+	for _, g := range r.Groups {
+		var names []string
+		for _, c := range g.Files {
+			if strings.HasPrefix(c.Remote, dir+"/") {
+				names = append(names, strings.TrimPrefix(c.Remote, dir+"/"))
+			}
+		}
+		slices.Sort(names)
+		if len(names) > 0 && !slices.Equal(names, []string{"one.txt", "sub/two.bin"}) {
+			t.Fatalf("group %v", names)
+		}
+		found = found || len(names) == 2
+	}
+	if !found || r.Scan.Stopped != "" {
+		t.Fatalf("the planted copies were not found: %+v", r.Scan)
 	}
 }
 

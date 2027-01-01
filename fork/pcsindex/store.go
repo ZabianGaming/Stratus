@@ -26,6 +26,7 @@ type Item struct {
 	Name     string    `json:"n"`
 	Size     int64     `json:"s,omitempty"`
 	Modified time.Time `json:"m"`
+	Hash     uint64    `json:"h,omitempty"` // pCloud's content hash; 0 is unknown
 }
 
 // Event is one entry of pCloud's diff feed, reduced to what names the folders
@@ -45,7 +46,8 @@ type API interface {
 var (
 	bItems = []byte("items")    // ID → Item
 	bKids  = []byte("children") // parent ID + "/" + name → ID
-	bMeta  = []byte("meta")     // account, root, diffid, built, listed
+	bMeta  = []byte("meta")     // account, root, diffid, built, listed, hashed
+	bSums  = []byte("sums")     // file ID → savedSum (duplicates.go)
 )
 
 // Store is an open index file. Paths are derived from parent links, never stored.
@@ -83,7 +85,7 @@ func open(path, account string) (*Store, error) {
 			return err
 		}
 		if string(m.Get([]byte("account"))) != account {
-			for _, b := range [][]byte{bItems, bKids, bMeta} {
+			for _, b := range [][]byte{bItems, bKids, bMeta, bSums} {
 				if err := tx.DeleteBucket(b); err != nil && !errors.Is(err, bolt.ErrBucketNotFound) {
 					return err
 				}
@@ -95,7 +97,7 @@ func open(path, account string) (*Store, error) {
 				return err
 			}
 		}
-		for _, b := range [][]byte{bItems, bKids} {
+		for _, b := range [][]byte{bItems, bKids, bSums} {
 			if _, err := tx.CreateBucketIfNotExists(b); err != nil {
 				return err
 			}
@@ -134,10 +136,16 @@ func (st *Store) DiffID() int64 {
 
 // SetDiffID records the feed position.
 func (st *Store) SetDiffID(id int64) error {
-	return st.db.Update(func(tx *bolt.Tx) error {
-		return tx.Bucket(bMeta).Put([]byte("diffid"), []byte(strconv.FormatInt(id, 10)))
-	})
+	return st.setMeta("diffid", strconv.FormatInt(id, 10))
 }
+
+func (st *Store) setMeta(key, v string) error {
+	return st.db.Update(func(tx *bolt.Tx) error { return tx.Bucket(bMeta).Put([]byte(key), []byte(v)) })
+}
+
+// Hashed reports whether the last full listing kept content hashes. Versions before
+// P-22 list without them and leave the mark of an older listing.
+func (st *Store) Hashed() bool { return st.Ready() && st.meta("hashed") == st.meta("listed") }
 
 func kidKey(parent, name string) []byte { return []byte(parent + "/" + name) }
 
@@ -203,6 +211,11 @@ func pathOf(tx *bolt.Tx, root, id string) (string, bool) {
 		id = it.Parent
 	}
 	return "", false
+}
+
+func (st *Store) item(id string) (it Item, ok bool) {
+	_ = st.db.View(func(tx *bolt.Tx) error { it, ok = get(tx, id); return nil })
+	return it, ok
 }
 
 // Lookup finds the item at a remote path ("" is the root folder).
@@ -294,9 +307,10 @@ func (st *Store) ReplaceAll(root string, items []Item, diffid int64) error {
 			}
 		}
 		m := tx.Bucket(bMeta)
+		now := strconv.FormatInt(time.Now().Unix(), 10)
 		for k, v := range map[string]string{"account": st.account, "root": root,
 			"diffid": strconv.FormatInt(diffid, 10), "built": "1",
-			"listed": strconv.FormatInt(time.Now().Unix(), 10)} {
+			"listed": now, "hashed": now} {
 			if err := m.Put([]byte(k), []byte(v)); err != nil {
 				return err
 			}

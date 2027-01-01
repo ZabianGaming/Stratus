@@ -47,6 +47,9 @@ func itemsOf(ctx context.Context, dir, dirID string, entries fs.DirEntries) []It
 		it := Item{ID: id, Parent: parent, Folder: folder, Name: path.Base(e.Remote()), Modified: e.ModTime(ctx)}
 		if !folder {
 			it.Size = e.Size()
+			if h, ok := e.(contentHasher); ok {
+				it.Hash = h.ContentHash()
+			}
 		}
 		items = append(items, it)
 	}

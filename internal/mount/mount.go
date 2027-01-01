@@ -204,6 +204,46 @@ type Sizes struct {
 	RestSize  int64     `json:"rest_size"`
 }
 
+// DupQuery, DupFile, DupGroup, DupScan and Duplicates are the fork's rc
+// pcs/duplicates (the pcsindex types of the same names, ADR-0027).
+type DupQuery struct {
+	Offset int    `json:"offset"`
+	Scan   string `json:"scan,omitempty"` // "", start, stop
+}
+
+type DupFile struct {
+	ID       string    `json:"id"`
+	Remote   string    `json:"remote"`
+	Modified time.Time `json:"modified"`
+}
+
+type DupGroup struct {
+	Size      int64     `json:"size"`
+	Extra     int64     `json:"extra"`
+	Files     []DupFile `json:"files"`
+	MoreFiles int       `json:"more_files"`
+}
+
+type DupScan struct {
+	Running bool   `json:"running"`
+	Checked int    `json:"checked"`
+	Skipped int    `json:"skipped"`
+	Total   int    `json:"total"`
+	Stopped string `json:"stopped"` // "", stopped, limited, login, failed
+}
+
+type Duplicates struct {
+	State      string     `json:"state"`
+	Hashing    bool       `json:"hashing"`
+	Scan       DupScan    `json:"scan"`
+	Unchecked  int        `json:"unchecked"`
+	Unknown    int        `json:"unknown"`
+	Groups     []DupGroup `json:"groups"`
+	Total      int        `json:"total"`
+	ExtraFiles int        `json:"extra_files"`
+	ExtraSize  int64      `json:"extra_size"`
+}
+
 // ErrNoSearch: the drive runs on an engine that cannot be asked about its index
 // (the official rclone).
 var ErrNoSearch = errors.New("mount: this engine has no saved index")
@@ -219,6 +259,14 @@ func (w *Worker) Search(ctx context.Context, q SearchQuery) (SearchResult, error
 func (w *Worker) Sizes(ctx context.Context, folder string) (Sizes, error) {
 	var out Sizes
 	err := w.askIndex(ctx, "pcs/sizes", map[string]string{"folder": folder}, &out)
+	return out, err
+}
+
+// Duplicates lists files with identical content, and starts or stops the scan that
+// confirms them.
+func (w *Worker) Duplicates(ctx context.Context, q DupQuery) (Duplicates, error) {
+	var out Duplicates
+	err := w.askIndex(ctx, "pcs/duplicates", q, &out)
 	return out, err
 }
 

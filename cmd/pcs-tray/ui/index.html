@@ -237,6 +237,11 @@ table.log td.d { white-space: normal; width: 100%; color: var(--muted); }
   #szCard th:nth-child(3), #szCard td:nth-child(3), #szCard th:nth-child(4), #szCard td:nth-child(4) { display: none; }
   #szCard, #searchResults { overflow-x: auto; } #szCard table { min-width: 340px; } #searchResults table { min-width: 480px; }
 }
+#dpCard table { table-layout: fixed; } #dpCard td { vertical-align: middle; padding-top: 5px; padding-bottom: 5px; overflow-wrap: anywhere; }
+#dpCard th:nth-child(2) { width: 130px; } #dpCard th:nth-child(3) { width: 46px; }
+#dpCard tr.g td { padding-top: 14px; font-weight: 600; } #dpCard tr.g .muted { font-weight: 400; } #dpCard small { display: block; color: var(--muted); font-size: 13px; }
+#dpCard .iconbtn { width: 28px; height: 28px; border-color: transparent; background: none; color: var(--muted); } #dpCard .iconbtn:hover { border-color: var(--border); color: var(--text); } #dpCard .iconbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (max-width: 760px) { #dpCard th:nth-child(2), #dpCard tr:not(.g) td:nth-child(2) { display: none; } #dpCard table { table-layout: auto; } #dpCard td:first-child { width: 100%; } }
 @media (max-width: 760px) { .synchead { display: none; } .srow { grid-template-columns: 1fr auto; } .srow .spath, .srow .chip { grid-column: 1 / -1; } .srow .actions { justify-content: flex-start; } }
 
 </style>
@@ -260,6 +265,7 @@ table.log td.d { white-space: normal; width: 100%; color: var(--muted); }
     <button data-page="syncs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19.5 10 4 4 0 0 1 18 18z"/><path d="M10 13h6M13 10l3 3-3 3"/></svg><span class="label">Syncs</span><span class="badge" id="badgeSyncs" hidden></span></button>
     <button data-page="netdrive"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="10" rx="2"/><path d="M12 14v4M7 20h10M7 9h.01"/></svg><span class="label">Network Drive</span><span class="badge" id="badgeNetdrive" hidden></span></button>
     <button data-page="sizes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16M4 12h11M4 19h6"/></svg><span class="label">Folder sizes</span></button>
+    <button data-page="duplicates"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2"/></svg><span class="label">Duplicate files</span></button>
     <button data-page="conflicts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3h8v6l-4 3-4-3zM8 21h8v-6l-4-3-4 3z"/></svg><span class="label">Conflicts</span><span class="badge" id="badgeConflicts" hidden></span></button>
     <button data-page="activity"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span class="label">Activity</span></button>
     <span class="navfill"></span>
@@ -299,6 +305,17 @@ table.log td.d { white-space: normal; width: 100%; color: var(--muted); }
     <p class="help" id="szNote" role="status"></p>
     <div class="card" id="szCard" hidden></div>
     <p class="help" id="szHelp" hidden>The total can differ from the storage shown on the Account page: Trash and older file versions use storage but are not listed here, and folders shared with you are listed but do not use your storage.</p>
+  </section>
+
+  <section class="page" id="page-duplicates">
+    <div class="pagehead"><div><h2>Duplicate files</h2>
+      <p class="sub">Files with identical content anywhere in your pCloud, whatever their names.</p></div>
+      <button class="btn primary" type="button" id="dpScan" disabled>Find duplicates</button></div>
+    <p class="help" id="dpNote" role="status"></p>
+    <p id="dpSum" hidden></p>
+    <div class="card" id="dpCard" hidden></div>
+    <button class="btn" type="button" id="dpMore" hidden>Show more</button>
+    <p class="help" id="dpHelp" hidden>This page only lists files; it never deletes or moves them. Copies in folders shared with you do not use your storage. Trash and older file versions are not included.</p>
   </section>
 
   <section class="page" id="page-search">
@@ -522,6 +539,7 @@ function show(page) {
   if (page === "netdrive") loadNetDrive();
   if (page === "search") runSearch();
   if (page === "sizes") loadSizes();
+  if (page === "duplicates") loadDups();
   if (page === "account") loadAccount();
   if (page === "settings") loadCache(true);
 }
@@ -550,6 +568,7 @@ async function refresh() {
   if ($("page-settings").classList.contains("active")) loadCache();
   if ($("page-search").classList.contains("active") && search.waiting) runSearch();
   if ($("page-sizes").classList.contains("active") && sizes.waiting) loadSizes();
+  if ($("page-duplicates").classList.contains("active") && dups.waiting) loadDups();
   if ($("page-netdrive").classList.contains("active")) loadNetDrive();
   else { const m = (status?.mounts || []).find(x => x.name === "pcloud"); setBadge("badgeNetdrive", m && (m.held || m.warning) ? 1 : 0); }
   // Opened by the tray right after an update: confirm with a fresh check once the agent answers.
@@ -709,6 +728,83 @@ $("szCard").onclick = async ev => {
   sizes.nodes[id] = r;
   renderSizes();
 };
+// Duplicate files (ADR-0027): found by the network drive in its list of files and
+// confirmed by pCloud's checksums. The scan runs in the drive, so it goes on while
+// this page is closed; waiting asks again while there is something to wait for.
+const dups = { seq: 0, waiting: false, busy: false, pages: 1, html: "" };
+const DUPS_STATE = {
+  off: ["Finding duplicates needs the network drive, which is off.", true],
+  starting: ["The network drive is starting. Duplicates appear here when it is ready.", false],
+  unavailable: ["Finding duplicates needs the network drive, which is not running.", true],
+  building: ["Stratus is listing your pCloud files for the first time. You can find duplicates when it is done.", false],
+  none: ["The network drive has no list of your files at the moment, so duplicates are not available.", true],
+};
+const DUPS_STOPPED = {
+  stopped: "Stopped. Find duplicates continues where it left off.",
+  limited: "pCloud asked Stratus to slow down, so comparing stopped. Continue in an hour; what was compared is kept.",
+  login: "pCloud refused the login, so comparing stopped. Check the Account page, then restart the network drive.",
+  failed: "pCloud could not be reached, so comparing stopped. Find duplicates continues where it left off.",
+};
+const count = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many || one + "s"}`;
+function dupsNone(note, offerDrive) {
+  dups.waiting = true; dups.html = "";
+  $("dpCard").hidden = $("dpSum").hidden = $("dpMore").hidden = $("dpHelp").hidden = $("dpScan").disabled = true;
+  $("dpNote").innerHTML = esc(note) + (offerDrive ? ` <button class="btn" type="button" id="dpDrive">Open Network Drive page</button>` : "");
+  if (offerDrive) $("dpDrive").onclick = () => show("netdrive");
+}
+function dupsNote(r) {
+  const s = r.scan, late = r.unknown ? ` ${count(r.unknown, "file")} changed too recently to compare.` : "";
+  if (r.hashing) return "Stratus is getting the content fingerprints of your files from pCloud. This is needed once; you can find duplicates when it is done.";
+  if (s.running) return `Comparing files: ${(s.checked + s.skipped).toLocaleString()} of ${s.total.toLocaleString()}. This goes on if you leave the page.`;
+  if (s.stopped) return DUPS_STOPPED[s.stopped] || DUPS_STOPPED.failed;
+  if (s.skipped) return `${count(s.skipped, "file")} changed or could not be compared. Find duplicates tries again.${late}`;
+  if (r.unchecked) return `${count(r.unchecked, "file")} may have copies. Find duplicates has pCloud compare their content; nothing is downloaded.${late}`;
+  return (r.total ? "" : "No duplicate files found.") + late;
+}
+// Reads every page shown so far; scan is "start", "stop" or "" when a button asked for it.
+async function loadDups(scan) {
+  if (dups.busy && scan === undefined) return; // a slow answer is not asked for twice
+  const seq = ++dups.seq;
+  dups.busy = true;
+  let first, groups = [], next = 0;
+  try {
+    for (let i = 0; i < dups.pages; i++) {
+      const r = await call("drive-duplicates", { offset: next, ...(scan && !i ? { scan } : {}) });
+      if (seq !== dups.seq) return;
+      const st = DUPS_STATE[r.state];
+      if (st) return dupsNone(st[0], st[1]);
+      first ||= r; groups = groups.concat(r.groups); next = r.next;
+      if (!next) break;
+    }
+  } catch (e) { if (seq === dups.seq) dupsNone(String(e.message || e)); return; }
+  finally { if (seq === dups.seq) dups.busy = false; }
+  dups.waiting = first.hashing || first.scan.running;
+  dups.running = first.scan.running;
+  const note = dupsNote(first);
+  if ($("dpNote").textContent !== note) $("dpNote").textContent = note;
+  $("dpScan").textContent = dups.running ? "Stop" : "Find duplicates";
+  $("dpScan").classList.toggle("primary", !dups.running);
+  $("dpScan").disabled = first.hashing;
+  $("dpSum").hidden = $("dpCard").hidden = !groups.length;
+  $("dpSum").innerHTML = `<b>${fmtBytes(first.extra_size)}</b> in ${count(first.extra_files, "extra copy", "extra copies")} of ${count(first.total, "file")}`;
+  $("dpMore").hidden = !next; $("dpHelp").hidden = false;
+  renderDups(groups);
+}
+function renderDups(groups) {
+  const html = `<table><thead><tr><th>File</th><th>Modified</th><th></th></tr></thead><tbody>${groups.map(g => {
+    const n = g.files.length + (g.more_files || 0);
+    return `<tr class="g"><td colspan="3">${count(n, "copy", "copies")} of ${fmtBytes(g.size)} <span class="muted">· ${fmtBytes(g.extra)} extra</span></td></tr>${g.files.map(x => {
+      const cut = x.path.lastIndexOf("\\") + 1, name = x.path.slice(cut);
+      return `<tr><td>${esc(name)}<small>${esc(x.path.slice(0, cut))}</small></td><td class="muted">${esc(new Date(x.modified).toLocaleDateString())}</td><td><button class="iconbtn" type="button" data-dpopen="${esc(x.path)}" title="Show in Explorer" aria-label="Show in Explorer: ${esc(x.path)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg></button></td></tr>`; }).join("")}${
+      g.more_files ? `<tr><td colspan="3" class="muted">and ${count(g.more_files, "more copy", "more copies")}</td></tr>` : ""}`; }).join("")}</tbody></table>`;
+  if (html === dups.html) return; // keeps the focus and any selected text
+  const key = document.activeElement?.dataset.dpopen;
+  $("dpCard").innerHTML = dups.html = html;
+  if (key) [...$("dpCard").querySelectorAll("[data-dpopen]")].find(b => b.dataset.dpopen === key)?.focus();
+}
+$("dpScan").onclick = () => loadDups(dups.running ? "stop" : "start");
+$("dpMore").onclick = () => { dups.pages++; loadDups(""); };
+$("dpCard").onclick = ev => { const o = ev.target.closest("[data-dpopen]"); if (o) showOnDrive(o.dataset.dpopen, "open this page again"); };
 // Network Drive (ADR-0019): the whole account as a drive letter. Stratus never
 // mounts a second pCloud drive: while the pCloud app runs or another pCloud
 // drive is mounted, turning it on is refused and a configured drive is held.

@@ -9,6 +9,10 @@
   largest first, with each folder's total. Open folders in place to follow the big ones down,
   and show any of them in Explorer. Like search, it needs the Network Drive and does not ask
   pCloud.
+- **Find duplicate files.** The new Duplicate files page lists files with identical content
+  anywhere in your pCloud, whatever their names, with the extra space they take. pCloud compares
+  the content, so nothing downloads, and the page never deletes anything. It needs the Network
+  Drive, which lists your files once more after this update to learn their content fingerprints.
 - Opening a file from the dashboard now selects it in Explorer when its name has a comma or
   a space.
 - The Network Drive and the cache settings no longer need a sync to be added first: on a new
